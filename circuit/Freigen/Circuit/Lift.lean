@@ -102,11 +102,11 @@ def language : Language where
     | .constraint, .assertR1C, b => nomatch b
     | .constraint, .rangeCheck _, b => nomatch b
     | .constraint, .assertSpread _, b => nomatch b
-  finEnumBlock := fun
-    | .constraint, .hint _ _ => inferInstanceAs (FinEnum Unit)
-    | .constraint, .assertR1C => inferInstanceAs (FinEnum Empty)
-    | .constraint, .rangeCheck _ => inferInstanceAs (FinEnum Empty)
-    | .constraint, .assertSpread _ => inferInstanceAs (FinEnum Empty)
+  enumBlock := fun
+    | .constraint, .hint _ _ => inferInstanceAs (Enum Unit)
+    | .constraint, .assertR1C => inferInstanceAs (Enum Empty)
+    | .constraint, .rangeCheck _ => inferInstanceAs (Enum Empty)
+    | .constraint, .assertSpread _ => inferInstanceAs (Enum Empty)
 
 /-! ## Printing -/
 

@@ -411,12 +411,12 @@ def Ext (ρ : Refs) (h₁ h₂ : Heap L M) (ρ' : Refs) (h₁' h₂' : Heap L M)
   (∀ a b, ρ a b → ρ' a b) ∧ h₁ ≤ h₁' ∧ h₂ ≤ h₂'
 
 theorem Ext.refl (ρ : Refs) (h₁ h₂ : Heap L M) : Ext ρ h₁ h₂ ρ h₁ h₂ :=
-  ⟨fun _ _ h => h, le_rfl, le_rfl⟩
+  ⟨fun _ _ h => h, Std.le_refl _, Std.le_refl _⟩
 
 theorem Ext.trans {ρ ρ' ρ'' : Refs} {h₁ h₂ h₁' h₂' h₁'' h₂'' : Heap L M}
     (h : Ext ρ h₁ h₂ ρ' h₁' h₂') (h' : Ext ρ' h₁' h₂' ρ'' h₁'' h₂'') :
     Ext ρ h₁ h₂ ρ'' h₁'' h₂'' :=
-  ⟨fun a b hab => h'.1 a b (h.1 a b hab), le_trans h.2.1 h'.2.1, le_trans h.2.2 h'.2.2⟩
+  ⟨fun a b hab => h'.1 a b (h.1 a b hab), Std.le_trans h.2.1 h'.2.1, Std.le_trans h.2.2 h'.2.2⟩
 
 mutual
 
@@ -524,10 +524,10 @@ theorem build {γ : L.Ctx} {o o' : L.Tp} {Δ : WfCtx L M.V M.V} {m : RMode M.V �
   | JP.sync s => .expr s hH hΔ hK hP
   | @JP.elim _ _ _ _ _ _ _ _ b _ _ _ hb hk =>
     have hle := Heap.le_alloc h₁ fun _ x => b x
-    .alloc <| build (hk _) (hH.mono hle le_rfl) hΔ
+    .alloc <| build (hk _) (hH.mono hle (Std.le_refl _)) hΔ
       (.scope (Heap.lookup_alloc ..) fun ρ' h₁' h₂' he hH' y₁ y₂ hy K₁x hpad =>
         build (hb y₁ y₂) hH' ((hΔ.mono he.1).cons hy)
-          (hK.mono (Ext.trans ⟨fun _ _ h => h, hle, le_rfl⟩ he))
+          (hK.mono (Ext.trans ⟨fun _ _ h => h, hle, Std.le_refl _⟩ he))
           (hP.trans hpad))
       (.refl _)
   | JP.jump hy => by
