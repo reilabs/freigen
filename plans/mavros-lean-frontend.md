@@ -9,11 +9,18 @@ Compile a circuit written in Lean with mavros, and prove and verify it with
 ProveKit:
 
 ```
-main(preimage : [u8; 32] private) -> pub [u8; 32]     -- returns blake2s(preimage)
+main(input : [u8; 32] private) -> pub [u8; 32]     -- returns blake2s(input)
 ```
 
 The digest is the return value. Mavros pins return columns as public, so the
 verifier fixes the digest.
+
+**Freigen has no notion of visibility.** Nothing in the DSL, the AST or the
+format says what is public or private; that will be designed later. Until then
+mavros applies a fixed convention for Freigen programs: main's single input is
+**one private parameter named `input`**, and the return is public. This matters:
+a seeded driver makes every parameter public by default, which would publish the
+preimage.
 
 **Freigen** is a Lean 4 circuit DSL. A circuit is written and certified in Lean,
 then lifted to a small first-order AST and printed as an S-expression. Freigen
@@ -79,8 +86,7 @@ pub struct Program<L> { pub vars: VarTable<L>,   // VarId -> { name: "v12", tp }
                         pub defines: Vec<Define<L>>,   // FnId = index, in order
                         pub main: Main<L>, pub header: Header }
 pub struct Define<L> { pub var: VarId, pub ctx: L::Ctx, pub param: VarId, pub out: Tp<L>, pub body: Stmts<L> }
-pub struct Main<L>   { pub ctx: L::Ctx, pub param: VarId, pub out: Tp<L>,
-                       pub params: Vec<Visibility>, pub body: Stmts<L> }
+pub struct Main<L>   { pub ctx: L::Ctx, pub param: VarId, pub out: Tp<L>, pub body: Stmts<L> }
 pub struct Stmts<L>  { pub lets: Vec<Let<L>>, pub ret: VarId }
 pub struct Let<L>    { pub var: VarId, pub rhs: Rhs<L>, pub span: Span }
 pub enum Rhs<L> {
@@ -184,8 +190,8 @@ say so and Freigen will mirror it.
 | prims `WAdd WSub WNeg WScale` | linear combinations of wires | ordinary field ops on witnesses |
 
 **Main:**
-- Main's single input is a right-nested `Prod` split into `params.len()`
-  parameters, each with its `Visibility`.
+- Main has a single input. Mavros lowers it as one private parameter named
+  `input` (it may be a `Prod`/`Vec`, which becomes a tuple/array parameter).
 - The return is public, and `PrepareEntryPoint` pins it.
 
 ### What the printed form looks like
@@ -195,7 +201,7 @@ Only for reading fixtures and debug dumps. The lowering never parses.
 ```
 ; freigen-sexp v1 handwritten
 (program
-  (main constraint (v0 (prod (wint 32) (wint 32))) (wint 32) (visibility private private)
+  (main constraint (v0 (prod (wint 32) (wint 32))) (wint 32)
     (let v1 (fst v0))
     (let v2 (snd v0))
     (let v3 (op (Cast 32 33) v1))
@@ -212,7 +218,8 @@ A loop prints as `(loop vInit (fun (vState tp) …stmts))`.
 
 ### The blake2s program
 
-- `main` takes one private `Vec(N, WInt 8)` and returns `Vec(32, WInt 8)`.
+- `main` takes one `Vec(32, WInt 8)` (private by the convention above) and returns
+  `Vec(32, WInt 8)`.
 - Bytes are packed into little-endian `WInt 32` words with `Cast`, `UShl` and `Or`;
   padding and `t` are constants.
 - It starts from `h = IV ^ param`, with constants via `ToWitness`.
@@ -288,7 +295,7 @@ One match over `Rhs` and `Op`:
 Replaces `make_struct_access_static` and `monomorphize` for Freigen input:
 
 1. `InstructionLowering::operand_shapes`
-2. `PrepareEntryPoint` with `Main::params` visibilities
+2. `PrepareEntryPoint` with visibility `vec![false]` (the convention above)
 3. `ElideTuples`
 4. `NormalizeAsserts`, SCS, `Simplifier`, DCE (normal configs; `preserve_blocks()`
    exists only for untaint)
@@ -305,9 +312,9 @@ and WASM.
   - `WInt(k)`/`Int(k)` → `Integer{Unsigned, k}` (check how widths beyond what Noir
     writes are handled);
   - `Prod` → `Tuple`;
-  - plus visibility and the return type.
+  - one private parameter `input`, plus the return type.
 
-  With it, `Prover.toml` (`preimage = [...]`, `return = [...]`),
+  With it, `Prover.toml` (`input = [...]`, `return = [...]`),
   `witness_manifest`, `artifact` and the WASM metadata work unchanged.
 - **CLI:**
   - `mavros --lean <file.sexp> [--field …]` runs like `--root`;
@@ -403,4 +410,6 @@ This is not blocking. L1–L6 rely on `Prover.toml` expected returns.
 - The preimage is 32 bytes.
 - The digest is the return value (public). There is no digest parameter and no
   equality op.
+- Freigen carries no visibility. Mavros uses the fixed convention (input private,
+  return public) until visibility is designed.
 - End to end includes proving and verifying with ProveKit (L6).

@@ -6,10 +6,11 @@ Write this circuit in the circuit DSL, lift it to the AST, compile it with
 mavros, and prove and verify it with ProveKit:
 
 ```
-main(preimage : Vector (WI 8) 32, private) -> Vector (WI 8) 32   -- = blake2s preimage
+main(preimage : Vector (WI 8) 32) -> Vector (WI 8) 32   -- = blake2s preimage
 ```
 
-The digest is the return value, which mavros makes public. The source is generic
+The digest is the return value. Freigen has no notion of public or private:
+which data is public is left to mavros for now and will be designed later. The source is generic
 in the preimage length; the fixture is 32 bytes.
 
 Freigen owns everything up to a typed, checked AST in Rust. Mavros only lowers
@@ -56,7 +57,6 @@ Keep the two files in sync.
 | Literals of base types | `(lit (int n) <decimal>)` |
 | Witness-integer ops (constraint scope) | `(op (UAdd n) p)`, `USub`, `Xor`, `And`, `Or` on `(prod (wint n) (wint n))`; `(op (UShr n k) x)`, `(op (UShl n k) x)` with a constant shift; `(op (Cast n m) x)`; `(op (ToWitness n) x)` from `(int n)` to `(wint n)` |
 | Vectors | `(vecSet i v x)` with a static index; `(vecGetAt v i)`, `(vecSetAt v i x)` with a `u32` index |
-| Main | `(visibility public\|private …)` after main's output type. The input is a right-nested `prod`, split into that many parameters. The return is always public. |
 | Header | first line `; freigen-sexp v1 <commit>` |
 
 **Receive D1 from the mavros side:** the `int-semantics` meaning of each op above,
@@ -85,8 +85,7 @@ Done when: grammar v1 and the D1 table are written down. The grammar goes in the
     `Ast.Builtin`. Primitives, ops and base types are injected by the language.
 - **The syntax tree.** It is flat and has the same shape as the printed form.
   - `Program { vars: VarTable, defines, main, header }`, where the var table maps
-    each `VarId` to its name and type, and `main` carries the parameter
-    visibilities.
+    each `VarId` to its name and type.
   - `Stmts { lets, ret }` and `Let { var, rhs, span }`.
   - `Rhs` is `Lit | Builtin(b, args) | App(FnId, arg) | If | Loop { init, param,
     body } | Op { op, input, blocks }`.
@@ -147,9 +146,8 @@ on a branch that mavros can pin.
    docstring, the lift rules and the `Ast/Eval` tests.
 6. **Vectors:** `vecSet` (static index), and `vecGetAt`/`vecSetAt` with a `u32`
    index and a bound proof.
-7. **Main visibility:** per-parameter visibility on `Program.main`, printed as above.
-8. **Print header.**
-9. **`freigen-circuit` updated** with each new op and type, and **new fixtures**
+7. **Print header.**
+8. **`freigen-circuit` updated** with each new op and type, and **new fixtures**
    (`add_xor`, `wide_add`, a `wint` counted loop) round-tripping in Rust.
 
 Done when: the build is green, the printed outputs are updated, and the `add_xor`
@@ -214,6 +212,8 @@ Done when: every fixture evaluates in Rust and agrees with Lean.
 ## Settled scope
 
 - The preimage is 32 bytes. The source stays generic in the length.
-- The digest is the return value (public). No `AssertEq` op is needed.
+- The digest is the return value. No `AssertEq` op is needed.
+- No visibility in Freigen: no public/private markers in the DSL, the AST or the
+  grammar. Mavros decides for now; this gets designed later.
 - End to end includes proving and verifying with ProveKit. That work is on the
   mavros side (their L6); Freigen's part ends at a correct fixture.
