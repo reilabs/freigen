@@ -267,8 +267,15 @@ Line numbers below are approximate.
   - whether `UShl` truncates or rejects;
   - whether there is a wrapping add;
   - narrowing casts.
+- Generate **D1 test vectors** from the `int-semantics` crate: for each op, at the
+  widths used (8, 32, 33, and one wide width such as 300), operands including
+  the edge cases (0, max, overflow boundaries, every shift amount for width 32),
+  and the result or rejection. Use a simple format, for example JSON lines
+  `{op, width, args, result | "reject"}`. Freigen turns these into Lean tests and
+  changes its own semantics until they all pass; the same vectors can later
+  drive mavros-side fixture tests.
 
-Done when: D1 is written and the op list is agreed.
+Done when: the D1 table and vectors are written, and the op list is agreed.
 
 ### L1. Lowering: `lean_import::lower(&freigen_circuit::Program, FieldConfig) -> HLSSA`
 
@@ -399,7 +406,8 @@ This is not blocking. L1–L6 rely on `Prover.toml` expected returns.
 
 ## Deliverables back to Freigen
 
-- **D1:** the semantics table (L0).
+- **D1:** the semantics table and the test vectors (L0). Freigen changes its
+  own semantics to pass them.
 - **D2:** amendments to the op list or type mapping, if mavros wants something
   different (L0).
 - **D3:** blake2s row counts and the confirm-list answers (L5), plus ProveKit

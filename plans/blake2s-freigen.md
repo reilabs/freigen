@@ -32,7 +32,8 @@ Keep the two files in sync.
 - **Witness integers in Lean.** They are an abstract sort `ctx.WI n` whose
   valuation gives `BitVec n`. Splitting into limbs and spilling are mavros' job.
 - **Integer semantics.** They follow mavros' `int-semantics` exactly, including
-  rejections. The mavros side writes down the table (D1).
+  rejections. The mavros side writes down the table and test vectors (D1), and
+  M0 makes Freigen's definitions match them.
 - **New DSL ops.** They are named after the mavros ops, and only those blake2s
   needs are added.
 - **No hints in the blake2s program.** It uses only witness-integer ops, so it is
@@ -47,7 +48,7 @@ Keep the two files in sync.
 
 ## Milestones
 
-### M0. Grammar v1 and semantics (with the mavros side)
+### M0. Grammar v1, and semantics fixed in Lean
 
 **Grammar v1 additions over today's printer:**
 
@@ -60,14 +61,36 @@ Keep the two files in sync.
 | Header | first line `; freigen-sexp v1 <commit>` |
 
 **Receive D1 from the mavros side:** the `int-semantics` meaning of each op above,
-and of the pure `Int(32)` ops behind `u32`. That covers:
+and of the pure `Int(32)` ops behind `u32`, plus test vectors generated from the
+`int-semantics` crate (operands, width, result or rejection). The meaning covers:
 - results and rejections;
 - whether `UShl` truncates;
 - whether a wrapping add exists;
 - what narrowing casts do.
 
-Done when: grammar v1 and the D1 table are written down. The grammar goes in the
-`freigen-ast` and `freigen-circuit` crate documentation and in `Ast/Print.lean`.
+**Fix the semantics in Lean:**
+1. **One definition per op.** A module (for example `Freigen/Circuit/IntSemantics.lean`)
+   defines each op as a function on `BitVec`, returning `Option` (`none` for
+   rejection), for example `uAdd (n) : BitVec n → BitVec n → Option (BitVec n)`.
+   This is the only definition: the certificates in M2, `Ast/Eval` and the
+   `freigen-circuit` documentation all refer to it.
+2. **Change the pure `u32` builtins to match.** `Builtin.denote` (`Ast/Defs.lean`)
+   currently wraps and has `x / 0 = 0`.
+   - Make `uAdd … uMod` (and the comparisons, if D1 differs) return exactly what
+     mavros' pure `Int(32)` ops return, with `none` where mavros rejects.
+   - Add explicit wrapping variants if anything needs them.
+   - Update the docstring, the lift rules and certificates that depend on the
+     old behaviour, the `Ast/Eval` tests, and any printed outputs that change.
+     The counted-loop lowering's `uAdd` on the counter must stay provably
+     non-overflowing.
+3. **Check against mavros.** The D1 vectors become Lean tests (`#guard`) for both
+   the new op definitions and the changed `u32` builtins.
+
+Done when:
+- grammar v1 is written down, in the crate documentation and in `Ast/Print.lean`;
+- the Lean op definitions exist and the `u32` builtins are changed;
+- the build is green;
+- all D1 vectors pass in Lean.
 
 ### M1. Rust crates: `freigen-ast` and `freigen-circuit`
 
@@ -130,7 +153,7 @@ on a branch that mavros can pin.
    Assertions can mention integer values. Main's `WI n` parameters are assumed in
    range; mavros' entry wrapper range-checks them.
 2. **Witness-integer ops at constraint scope.** Each gets an AST `ConstraintOp`, a
-   lift rule, a certificate stating the D1 semantics (rejection meaning
+   lift rule, a certificate stating the M0 definition (rejection meaning
    unsatisfiable), and a printer case.
    - Helpers: `wrappingAdd32 = Cast 32 33 ; UAdd 33 ; Cast 33 32`, and
      `rotr k = UShr k ∨ UShl (32-k)` (subject to D1).
@@ -140,14 +163,10 @@ on a branch that mavros can pin.
    IV, the parameter word, `t`, the final-block mask and `SIGMA`. Add a
    language-level literal hook. The ROADMAP's "field literals" item is the same
    problem.
-5. **Pure `u32` semantics aligned with D1.** `Builtin.denote` (`Ast/Defs.lean`)
-   currently wraps and has `x / 0 = 0`. Change it to return `none` exactly where
-   mavros rejects, and add explicit wrapping variants if needed. Update the
-   docstring, the lift rules and the `Ast/Eval` tests.
-6. **Vectors:** `vecSet` (static index), and `vecGetAt`/`vecSetAt` with a `u32`
+5. **Vectors:** `vecSet` (static index), and `vecGetAt`/`vecSetAt` with a `u32`
    index and a bound proof.
-7. **Print header.**
-8. **`freigen-circuit` updated** with each new op and type, and **new fixtures**
+6. **Print header.**
+7. **`freigen-circuit` updated** with each new op and type, and **new fixtures**
    (`add_xor`, `wide_add`, a `wint` counted loop) round-tripping in Rust.
 
 Done when: the build is green, the printed outputs are updated, and the `add_xor`
