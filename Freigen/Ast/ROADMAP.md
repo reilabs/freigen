@@ -199,9 +199,8 @@ Join-point elimination (`Program.joinPoints`) is proved to preserve
   called more than once outside tail position, stays a closure. Single-use
   closures could be inlined; join points with several arguments (from
   `let mut`) need the macro to support them first (item 3).
-- **Hypotheses.** The pass needs `Language.Blocks`, which repeats
-  `Language.Print.blocks`, and the theorem needs `Language.PrimFnFree`
-  (primitives neither take nor return references).
+- **Hypotheses.** The theorem needs `Language.PrimFnFree` (primitives
+  neither take nor return references).
 - **Shared infrastructure.** Further passes reuse `Eutt`, `Wf` and the
   reference-relating simulation of `Ast/JoinPoints/Rel.lean`, which is
   specific to this pass today.

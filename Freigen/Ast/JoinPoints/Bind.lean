@@ -11,19 +11,16 @@ point's own mode through this equation.
 
 namespace Freigen.Ast.JoinPoints
 
-variable {L : Language} [L.Blocks] {V : L.Tp → Type}
+variable {L : Language} {V : L.Tp → Type}
 
-omit [L.Blocks] in
 theorem stuck_bind {γ : L.Ctx} {t a b : L.Tp} (k₀ : V t → Expr L V γ a)
     (κ : V a → Expr L V γ b) : (stuck t k₀).bind κ = stuck t fun v => (k₀ v).bind κ :=
   rfl
 
-omit [L.Blocks] in
 theorem var_bind {γ : L.Ctx} {t a b : L.Tp} (x : PVar V t) (k₀ : V t → Expr L V γ a)
     (κ : V a → Expr L V γ b) : (var x k₀).bind κ = var x fun v => (k₀ v).bind κ := by
   rcases x with _ | _ <;> rfl
 
-omit [L.Blocks] in
 theorem vars_bind {γ : L.Ctx} {a b : L.Tp} {ts : List L.Tp} (xs : HList (PVar V) ts)
     (k₀ : HList V ts → Expr L V γ a) (κ : V a → Expr L V γ b) :
     (vars xs k₀).bind κ = vars xs fun vs => (k₀ vs).bind κ := by

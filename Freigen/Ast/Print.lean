@@ -110,7 +110,6 @@ class Language.Print (L : Language) where
   primSexp : {inp : List L.Tp} → {out : L.Tp} → L.Prim inp out → List Sexp → Sexp
   ctxName : L.Ctx → String
   opSexp : (γ : L.Ctx) → L.Op γ → Sexp
-  blocks : (γ : L.Ctx) → (e : L.Op γ) → List (L.Block γ e)
   blockName : (γ : L.Ctx) → (e : L.Op γ) → L.Block γ e → String
 
 /-! ## Types, values and builtins -/
@@ -218,7 +217,7 @@ def Expr.sexps {γ tp} (n : Nat) : Expr L (fun _ => String) γ tp → List Sexp 
     (.letS x (.list [.atom "loop", .atom init, .funS y c bs]) :: ss, n)
 | .op (γ := γ) e inp blocks k =>
     let x := varName (L.output γ e).val n
-    let (bs, n) := (Language.Print.blocks γ e).attach.foldl (init := ([], n + 1))
+    let (bs, n) := (FinEnum.toList (L.Block γ e)).attach.foldl (init := ([], n + 1))
       fun (bs, n) ⟨b, _⟩ =>
         let y := varName (L.blockInputs γ e b).val n
         let (ss, n) := (blocks b y).sexps (n + 1)

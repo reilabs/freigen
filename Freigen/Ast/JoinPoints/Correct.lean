@@ -13,7 +13,7 @@ namespace Freigen.Ast
 
 open JoinPoints
 
-variable {L : Language} [L.Blocks] {γ : L.Ctx} {iT oT : L.AbiTp}
+variable {L : Language} {γ : L.Ctx} {iT oT : L.AbiTp}
 
 /-- Join-point elimination does not change what a program does. -/
 theorem Program.joinPoints_eutt (hprim : L.PrimFnFree) {M : L.Model}

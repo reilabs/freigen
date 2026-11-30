@@ -18,7 +18,7 @@ of join points in scope, each of one variable.
 
 namespace Freigen.Ast.JoinPoints
 
-variable {L : Language} [L.Blocks]
+variable {L : Language}
 
 /-! ## Deciding is invariant -/
 
@@ -34,7 +34,6 @@ def Compat (n : Nat) (J : List Nat) {t : L.Tp} (x : PVar V t) (y : PVar V' t) : 
 def CompatCtx (n : Nat) (J : List Nat) (Δ : WfCtx L (PVar V) (PVar V')) : Prop :=
   ∀ {t : L.Tp} {x : PVar V t} {y : PVar V' t}, ⟨t, x, y⟩ ∈ Δ → Compat n J x y
 
-omit [L.Blocks] in
 theorem Compat.free_eq {n : Nat} {J : List Nat} {t : L.Tp} {x : PVar V t} {y : PVar V' t}
     (h : Compat n J x y) : free J x = free J y := by
   rcases x with x | l <;> rcases y with y | l'
@@ -53,13 +52,11 @@ theorem Compat.free_eq {n : Nat} {J : List Nat} {t : L.Tp} {x : PVar V t} {y : P
         rfl
       · simp [free, hl, hl']
 
-omit [L.Blocks] in
 theorem Compat.isLabel_eq {n : Nat} {J : List Nat} {ℓ : Nat} (hℓ : ℓ ∈ J) {t : L.Tp}
     {x : PVar V t} {y : PVar V' t} (h : Compat n J x y) : isLabel ℓ x = isLabel ℓ y := by
   have := h.2.2 ℓ hℓ
   rcases x with x | l <;> rcases y with y | l' <;> simp_all [isLabel]
 
-omit [L.Blocks] in
 theorem Compat.fresh {n : Nat} {J : List Nat} (t : L.Tp) :
     Compat (n + 1) J (.inr n : PVar V t) (.inr n : PVar V' t) := by
   refine ⟨fun l hl => ?_, fun l hl => ?_, fun l _ => ?_⟩
@@ -69,12 +66,10 @@ theorem Compat.fresh {n : Nat} {J : List Nat} (t : L.Tp) :
     omega
   · simp
 
-omit [L.Blocks] in
 theorem Compat.succ {n : Nat} {J : List Nat} {t : L.Tp} {x : PVar V t} {y : PVar V' t}
     (h : Compat n J x y) : Compat (n + 1) J x y :=
   ⟨fun l hl => Nat.lt_succ_of_lt (h.1 l hl), fun l hl => Nat.lt_succ_of_lt (h.2.1 l hl), h.2.2⟩
 
-omit [L.Blocks] in
 /-- Old variables, once a fresh label becomes a join point's. -/
 theorem Compat.jp {n : Nat} {J : List Nat} {t : L.Tp} {x : PVar V t} {y : PVar V' t}
     (h : Compat n J x y) : Compat (n + 1) (n :: J) x y := by
@@ -88,7 +83,6 @@ theorem Compat.jp {n : Nat} {J : List Nat} {t : L.Tp} {x : PVar V t} {y : PVar V
       exact (Nat.lt_irrefl _ (h.2.1 _ hy)).elim
   · exact h.2.2 l hl
 
-omit [L.Blocks] in
 theorem CompatCtx.cons {n : Nat} {J : List Nat} {Δ : WfCtx L (PVar V) (PVar V')}
     (h : CompatCtx n J Δ) {t : L.Tp} {x : PVar V t} {y : PVar V' t} (hxy : Compat n J x y) :
     CompatCtx n J (⟨t, x, y⟩ :: Δ) := by
@@ -98,17 +92,14 @@ theorem CompatCtx.cons {n : Nat} {J : List Nat} {Δ : WfCtx L (PVar V) (PVar V')
     exact hxy
   · exact h he
 
-omit [L.Blocks] in
 theorem CompatCtx.succ {n : Nat} {J : List Nat} {Δ : WfCtx L (PVar V) (PVar V')}
     (h : CompatCtx n J Δ) : CompatCtx (n + 1) J Δ :=
   fun he => (h he).succ
 
-omit [L.Blocks] in
 theorem CompatCtx.jp {n : Nat} {J : List Nat} {Δ : WfCtx L (PVar V) (PVar V')}
     (h : CompatCtx n J Δ) : CompatCtx (n + 1) (n :: J) Δ :=
   fun he => (h he).jp
 
-omit [L.Blocks] in
 theorem freeArgs_eq {n : Nat} {J : List Nat} {Δ : WfCtx L (PVar V) (PVar V')}
     (hc : CompatCtx n J Δ) {ts : List L.Tp} {aA : HList (PVar V) ts} {aB : HList (PVar V') ts}
     (h : WfArgs Δ aA aB) : freeArgs J aA = freeArgs J aB := by
@@ -118,7 +109,6 @@ theorem freeArgs_eq {n : Nat} {J : List Nat} {Δ : WfCtx L (PVar V) (PVar V')}
     simp only [freeArgs]
     rw [(hc hx).free_eq, ih]
 
-omit [L.Blocks] in
 theorem isRet_eq {n : Nat} {J : List Nat} {Δ : WfCtx L (PVar V) (PVar V')} {γ : L.Ctx}
     {t o : L.Tp} {kA : PVar V t → Expr L (PVar V) γ o} {kB : PVar V' t → Expr L (PVar V') γ o}
     (h : ∀ x y, Expr.Wf (⟨t, x, y⟩ :: Δ) (kA x) (kB y)) (hc : CompatCtx n J Δ) :
@@ -241,17 +231,14 @@ structure Good (n : Nat) (J : List Nat) (Δw : WfCtx L V (PVar V))
     ⟨t, v, .inr l⟩ ∈ Δw → ⟨t', v', .inr l⟩ ∈ Δw → (⟨t, v⟩ : Σ t, V t) = ⟨t', v'⟩
   diag : CompatCtx n J Δd
 
-omit [L.Blocks] in
 theorem Good.nil : Good (V := V) 0 [] [] [] [] :=
   ⟨nofun, nofun, nofun, nofun, nofun⟩
 
-omit [L.Blocks] in
 theorem Good.succ {n : Nat} {J : List Nat} {Δw : WfCtx L V (PVar V)}
     {Δd : WfCtx L (PVar V) (PVar V)} {Δ : WfCtx L V V} (h : Good n J Δw Δd Δ) :
     Good (n + 1) J Δw Δd Δ :=
   ⟨fun l hl => Nat.lt_succ_of_lt (h.lt l hl), h.inl, h.inr, h.uniq, CompatCtx.succ h.diag⟩
 
-omit [L.Blocks] in
 /-- A variable of the translation's input, paired with the evaluator's. -/
 theorem Good.var {n : Nat} {J : List Nat} {Δw : WfCtx L V (PVar V)}
     {Δd : WfCtx L (PVar V) (PVar V)} {Δ : WfCtx L V V} (h : Good n J Δw Δd Δ) {t : L.Tp}
@@ -272,7 +259,6 @@ theorem Good.var {n : Nat} {J : List Nat} {Δw : WfCtx L V (PVar V)}
     exact h.uniq hm hm'
   · exact CompatCtx.cons h.diag ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun _ _ => Iff.rfl⟩
 
-omit [L.Blocks] in
 /-- A join point: its label is fresh. -/
 theorem Good.jp {n : Nat} {J : List Nat} {Δw : WfCtx L V (PVar V)}
     {Δd : WfCtx L (PVar V) (PVar V)} {Δ : WfCtx L V V} (h : Good n J Δw Δd Δ) {t : L.Tp}
@@ -302,7 +288,6 @@ theorem Good.jp {n : Nat} {J : List Nat} {Δw : WfCtx L V (PVar V)}
     · exact h.uniq hm hm'
   · exact CompatCtx.cons (CompatCtx.jp h.diag) (.fresh _)
 
-omit [L.Blocks] in
 theorem Good.free {n : Nat} {J : List Nat} {Δw : WfCtx L V (PVar V)}
     {Δd : WfCtx L (PVar V) (PVar V)} {Δ : WfCtx L V V} (h : Good n J Δw Δd Δ) {t : L.Tp}
     {v : V t} {x : PVar V t} (hm : ⟨t, v, x⟩ ∈ Δw) (hf : JoinPoints.free J x = true) :
@@ -312,7 +297,6 @@ theorem Good.free {n : Nat} {J : List Nat} {Δw : WfCtx L V (PVar V)}
   · simp [JoinPoints.free] at hf
     exact absurd (h.inr hm) hf
 
-omit [L.Blocks] in
 theorem Good.vars {n : Nat} {J : List Nat} {Δw : WfCtx L V (PVar V)}
     {Δd : WfCtx L (PVar V) (PVar V)} {Δ : WfCtx L V V} (h : Good n J Δw Δd Δ)
     {ts : List L.Tp} {a₁ : HList V ts} {aC : HList (PVar V) ts} (ha : WfArgs Δw a₁ aC)
@@ -336,7 +320,6 @@ inductive ModeRel (J : List Nat) (Δw : WfCtx L V (PVar V)) :
 | jump {γ : L.Ctx} {o o' τ : L.Tp} {ℓ : Nat} {j : V (.fn τ o)} {κ : V τ → Expr L V γ o'} :
     ⟨.fn τ o, j, .inr ℓ⟩ ∈ Δw → ℓ ∈ J → ModeRel J Δw (.jump ℓ κ) (.jump j κ)
 
-omit [L.Blocks] in
 theorem ModeRel.mono {J J' : List Nat} {Δw Δw' : WfCtx L V (PVar V)} {γ : L.Ctx} {o o' : L.Tp}
     {tm : Mode V γ o o'} {rm : RMode V γ o o'} (h : ModeRel J Δw tm rm)
     (hJ : ∀ l ∈ J, l ∈ J') (hΔ : ∀ x ∈ Δw, x ∈ Δw') : ModeRel J' Δw' tm rm := by
@@ -344,7 +327,6 @@ theorem ModeRel.mono {J J' : List Nat} {Δw Δw' : WfCtx L V (PVar V)} {γ : L.C
   | normal => exact .normal
   | jump hm hℓ => exact .jump (hΔ _ hm) (hJ _ hℓ)
 
-omit [L.Blocks] in
 theorem ModeRel.act {J : List Nat} {Δw : WfCtx L V (PVar V)} {γ : L.Ctx} {o o' : L.Tp}
     {tm : Mode V γ o o'} {rm : RMode V γ o o'} (h : ModeRel J Δw tm rm) :
     ∀ ℓ, tm.act = some ℓ → ℓ ∈ J := by
@@ -355,7 +337,6 @@ theorem ModeRel.act {J : List Nat} {Δw : WfCtx L V (PVar V)} {γ : L.Ctx} {o o'
     cases h
     exact hℓ
 
-omit [L.Blocks] in
 theorem ModeRel.cons {J : List Nat} {Δw : WfCtx L V (PVar V)} {γ : L.Ctx} {o o' : L.Tp}
     {tm : Mode V γ o o'} {rm : RMode V γ o o'} (h : ModeRel J Δw tm rm)
     (x : Σ t : L.Tp, V t × PVar V t) : ModeRel J (x :: Δw) tm rm :=
@@ -381,7 +362,6 @@ theorem ok_inst {n : Nat} {J : List Nat} {a : Option Nat} {Δd : WfCtx L (PVar V
     (fun l hl => Nat.lt_succ_of_lt (hJ l hl)) ha]
   exact h
 
-omit [L.Blocks] in
 /-- A continuation the pass tests as returning returns. -/
 theorem isRet_ret {n : Nat} {J : List Nat} {Δw : WfCtx L V (PVar V)}
     {Δd : WfCtx L (PVar V) (PVar V)} {Δ : WfCtx L V V} (hg : Good n J Δw Δd Δ) {γ : L.Ctx}
@@ -582,11 +562,10 @@ theorem tr_jp {γ : L.Ctx} {o : L.Tp} {Δw : WfCtx L V (PVar V)} {e₁ : Expr L 
       obtain ⟨i₂, rfl, hi₂⟩ := hg.free hi hfi
       simp only [tr]
       exact .sync (.op hi₂ (fun b x₁ x₂ => ihb b x₁ (.inl x₂) (hdb b _ _) (hg.var x₁ x₂).succ
-          .normal (ok_inst (hdb b) hg.diag hg.lt hnone (hbl b (Language.Blocks.complete _ _ b)) x₂))
+          .normal (ok_inst (hdb b) hg.diag hg.lt hnone (hbl b (FinEnum.mem_toList b)) x₂))
         fun r₁ r₂ => ihk r₁ (.inl r₂) (hdk _ _) (hg.var r₁ r₂).succ (hm.cons _)
           (ok_inst hdk hg.diag hg.lt hm.act hok' r₂))
 
-omit [L.Blocks] in
 theorem freeArgs_nil : ∀ {ts : List L.Tp} (a : HList (PVar V) ts), freeArgs [] a = true
   | [], .nil => rfl
   | _ :: _, .cons x xs => by

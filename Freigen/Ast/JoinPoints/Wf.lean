@@ -8,7 +8,7 @@ the translation's input decide alike (`ok_congr`) and build the same shapes.
 
 namespace Freigen.Ast.JoinPoints
 
-variable {L : Language} [L.Blocks] {V₁ V₂ : L.Tp → Type}
+variable {L : Language} {V₁ V₂ : L.Tp → Type}
 
 /-- Corresponding variables of two instantiations of the translation's
 input: variables of the outputs, corresponding in `Δo`, or the same label
@@ -24,8 +24,6 @@ def KW {γ : L.Ctx} {t o : L.Tp} (Δo : WfCtx L V₁ V₂) (kA : V₁ t → Expr
   ∀ Δ' a b, (∀ z ∈ Δo, z ∈ Δ') → ⟨t, a, b⟩ ∈ Δ' → Expr.Wf Δ' (kA a) (kB b)
 
 section
-
-omit [L.Blocks]
 
 theorem Sim.nil : Sim (V₁ := V₁) (V₂ := V₂) (L := L) 0 [] [] := nofun
 
@@ -109,19 +107,16 @@ inductive MRel (Δo : WfCtx L V₁ V₂) : {γ : L.Ctx} → {o o' : L.Tp} → Mo
     {κB : V₂ τ → Expr L V₂ γ o'} :
     KW Δo κA κB → MRel Δo (o := o) (.jump ℓ κA) (.jump ℓ κB)
 
-omit [L.Blocks] in
 theorem MRel.mono {Δo Δo' : WfCtx L V₁ V₂} {γ : L.Ctx} {o o' : L.Tp} {tmA : Mode V₁ γ o o'}
     {tmB : Mode V₂ γ o o'} (h : MRel Δo tmA tmB) (hΔ : ∀ z ∈ Δo, z ∈ Δo') : MRel Δo' tmA tmB := by
   cases h with
   | normal => exact .normal
   | jump hk => exact .jump (hk.mono hΔ)
 
-omit [L.Blocks] in
 theorem MRel.act {Δo : WfCtx L V₁ V₂} {γ : L.Ctx} {o o' : L.Tp} {tmA : Mode V₁ γ o o'}
     {tmB : Mode V₂ γ o o'} (h : MRel Δo tmA tmB) : tmA.act = tmB.act := by
   cases h <;> rfl
 
-omit [L.Blocks] in
 private theorem sub_cons {Δ : WfCtx L V₁ V₂} (z : Σ t : L.Tp, V₁ t × V₂ t) :
     ∀ x ∈ Δ, x ∈ z :: Δ := fun _ h => List.mem_cons_of_mem _ h
 
@@ -301,7 +296,7 @@ theorem trProg_wf {mainCtx : L.Ctx} {iT oT : L.AbiTp} {Δx : WfCtx L (PVar V₁)
 end Freigen.Ast.JoinPoints
 
 /-- Join-point elimination keeps programs well-formed. -/
-theorem Freigen.Ast.Program.joinPoints_wf {L : Language} [L.Blocks] {γ : L.Ctx}
+theorem Freigen.Ast.Program.joinPoints_wf {L : Language} {γ : L.Ctx}
     {iT oT : L.AbiTp} {p : ∀ {V : L.Tp → Type}, Program L γ iT oT V} (hp : Program.Wf p) :
     Program.Wf (Program.joinPoints p) :=
   fun _ _ => JoinPoints.trProg_wf (hp _ _) JoinPoints.Sim.nil

@@ -63,6 +63,11 @@ def language : Language where
     | .main, .print, b => nomatch b
     | .main, .input, b => nomatch b
     | .hint, e, _ => nomatch e
+  finEnumBlock := fun
+    | .main, .hint => inferInstanceAs (FinEnum Unit)
+    | .main, .print => inferInstanceAs (FinEnum Empty)
+    | .main, .input => inferInstanceAs (FinEnum Empty)
+    | .hint, e => nomatch e
 
 /-- The test language has no base types or primitives, so its model is
 trivial. -/
@@ -80,11 +85,6 @@ instance : Language.Print language where
     | .main, .print => .atom "print"
     | .main, .input => .atom "input"
     | .main, .hint => .atom "hint"
-    | .hint, e => nomatch e
-  blocks := fun
-    | .main, .hint => [()]
-    | .main, .print => []
-    | .main, .input => []
     | .hint, e => nomatch e
   blockName := fun
     | .main, .hint, _ => "body"

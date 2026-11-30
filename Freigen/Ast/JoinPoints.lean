@@ -41,12 +41,6 @@ no variable to use.
 
 namespace Freigen.Ast
 
-/-- An enumeration of each operation's blocks. The pass needs it to look for
-join points used inside blocks, which are calls, not tail calls. -/
-class Language.Blocks (L : Language) where
-  blocks : (γ : L.Ctx) → (e : L.Op γ) → List (L.Block γ e)
-  complete : ∀ γ e b, b ∈ blocks γ e
-
 namespace JoinPoints
 
 variable {L : Language} {V : L.Tp → Type}
@@ -78,8 +72,6 @@ def isRet {γ : L.Ctx} {t o : L.Tp} (n : Nat)
   | .ret x => isLabel n x
   | _ => false
 
-variable [L.Blocks]
-
 /-- Whether an expression can be translated in a mode: normal (`act = none`),
 or in the scope of the join point `ℓ` (`act = some ℓ`), where returning is
 calling it in tail position. Variables labelled by `J`, the join points in
@@ -107,7 +99,7 @@ def ok : {γ : L.Ctx} → {o : L.Tp} → (n : Nat) → (J : List Nat) → (act :
   | _, _, n, J, a, .loop body init k =>
     free J init && ok (n + 1) J none (body (.inr n)) && ok (n + 1) J a (k (.inr n))
   | γ, _, n, J, a, .op e inp blocks k =>
-    free J inp && (Language.Blocks.blocks γ e).all (fun b => ok (n + 1) J none (blocks b (.inr n))) &&
+    free J inp && (FinEnum.toList (L.Block γ e)).all (fun b => ok (n + 1) J none (blocks b (.inr n))) &&
       ok (n + 1) J a (k (.inr n))
 
 /-- Whether `lam b k` is a join point in the mode `act`. -/
@@ -237,7 +229,7 @@ def trProg {γ : L.Ctx} {iT oT : L.AbiTp} : Program L γ iT oT (PVar V) → Prog
 end JoinPoints
 
 /-- Join-point elimination (see `Freigen.Ast.JoinPoints`). -/
-def Program.joinPoints {L : Language} [L.Blocks] {γ : L.Ctx} {iT oT : L.AbiTp}
+def Program.joinPoints {L : Language} {γ : L.Ctx} {iT oT : L.AbiTp}
     (p : ∀ {V : L.Tp → Type}, Program L γ iT oT V) {V : L.Tp → Type} :
     Program L γ iT oT V :=
   JoinPoints.trProg (p (V := JoinPoints.PVar V))

@@ -10,17 +10,6 @@ is kept.
 
 namespace Freigen.Ast.Examples
 
-instance : Language.Blocks language where
-  blocks := fun
-    | .main, .hint => [()]
-    | .main, .print => []
-    | .main, .input => []
-    | .hint, e => nomatch e
-  complete := by
-    intro γ e b
-    cases γ <;> cases e <;> cases b
-    simp
-
 theorem language_primFnFree : language.PrimFnFree := nofun
 
 /-! ## Translations -/

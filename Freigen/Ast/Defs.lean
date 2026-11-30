@@ -3,6 +3,7 @@ import Freigen.Free.Basic
 import Freigen.CompM.Basic
 import Freigen.CompM.Implements
 import Freigen.Wheels
+import Mathlib.Data.FinEnum
 import Std.Data.ExtHashMap.Lemmas
 
 namespace Freigen.Ast
@@ -94,8 +95,11 @@ structure Language where
   blockCtx : (γ : Ctx) → (e : Op γ) → Block γ e → Ctx
   blockInputs : (γ : Ctx) → (e : Op γ) → Block γ e → AbiTp Base abi
   blockOutputs : (γ : Ctx) → (e : Op γ) → Block γ e → AbiTp Base abi
+  /-- Each operation has finitely many blocks, since compiling it compiles
+  each of them, in this order. -/
+  [finEnumBlock : ∀ γ e, FinEnum (Block γ e)]
 
-attribute [instance] Language.decidableEqCtx Language.decidableEqBase
+attribute [instance] Language.decidableEqCtx Language.decidableEqBase Language.finEnumBlock
 
 abbrev Language.Tp (L : Language) : Type := Ast.Tp L.Base
 abbrev Language.AbiTp (L : Language) : Type := Ast.AbiTp L.Base L.abi
