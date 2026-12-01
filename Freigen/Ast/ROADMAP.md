@@ -166,9 +166,9 @@ The goal of the whole roadmap. It needs its own design pass, which items
 
 - An F2Z language, and a handler that encodes AST operations as
   circuit gadgets.
-- **Decision:** how payloads that are not ABI values today, such as linear
-  combinations, cross effect boundaries: an ABI encoding, or an extension
-  of the ABI.
+- **Decision:** how payloads that are not data today, such as linear
+  combinations, cross effect boundaries: an encoding as data, or new data
+  types.
 - **Decision:** the numeric types (field elements, bit-vectors of other
   widths) and their builtins.
 - Macro support for the F2Z source language, including whatever iteration

@@ -69,7 +69,7 @@ theorem run_ret {i : L.Tp} (v : M.V i)
     (cont s (.ret v) K).run = tick >>= fun _ => (K s v).run :=
   run_eq_tau rfl
 
-theorem run_lit {o : L.Tp} (tp : L.AbiTp) (v : tp.val.Lit)
+theorem run_lit {o : L.Tp} (tp : L.DataTp) (v : tp.val.Lit)
     (k : M.V tp.val → Expr L M.V γ o)
     (K : Heap L M → M.V o → EvalState L M (γ, R)) :
     (cont s (.lit tp v k) K).run = tick >>= fun _ => (cont s (k (tp.val.embed v)) K).run :=
@@ -250,7 +250,7 @@ theorem denote_ret (v : M.V o) :
       tick >>= fun _ => pure (s, v) := by
   rw [denote_eq, run_ret, run_done]
 
-theorem denote_lit (tp : L.AbiTp) (v : tp.val.Lit)
+theorem denote_lit (tp : L.DataTp) (v : tp.val.Lit)
     (k : M.V tp.val → Expr L M.V γ o) :
     (Expr.lit tp v k).denote s = tick >>= fun _ => (k (tp.val.embed v)).denote s :=
   run_lit ..
@@ -361,7 +361,7 @@ end Expr
 
 namespace Program
 
-variable {mainCtx : L.Ctx} {iT oT : L.AbiTp}
+variable {mainCtx : L.Ctx} {iT oT : L.DataTp}
 
 /-- Defining a function allocates its closure, which refers to its own
 reference, and continues in the extended heap. -/
