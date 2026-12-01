@@ -10,8 +10,6 @@ is kept.
 
 namespace Freigen.Ast.Examples
 
-theorem language_primFnFree : language.PrimFnFree := nofun
-
 /-! ## Translations -/
 
 -- A branch followed by code: `f1` is the join point.
@@ -258,11 +256,11 @@ example : Program.Wf liftedBranch.ast := by ast_wf [liftedBranch.ast]
 
 example : ProgramCert (Lift.id language model) (fun _ => .self _)
     (Program.joinPoints liftedBranch.ast) srcBranch :=
-  .joinPoints language_primFnFree (by ast_wf [liftedBranch.ast]) liftedBranch.cert
+  .joinPoints (by ast_wf [liftedBranch.ast]) liftedBranch.cert
 
 example : ProgramCert (Lift.id language model) (fun _ => .self _)
     (Program.joinPoints liftedLog.ast) srcLog :=
-  .joinPoints language_primFnFree (by ast_wf [liftedLog.ast]) liftedLog.cert
+  .joinPoints (by ast_wf [liftedLog.ast]) liftedLog.cert
 
 /-- The output is well-formed, so the pass can run again. -/
 example : Program.Wf (Program.joinPoints liftedLog.ast) :=

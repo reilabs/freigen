@@ -30,7 +30,6 @@ abbrev Tag : Scope → Type
 def language : Language where
   Ctx := Scope
   Base := Empty
-  abi := nofun
   Prim := fun _ _ => Empty
   Op := Tag
   input := fun

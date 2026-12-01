@@ -8,7 +8,7 @@ must be made before work starts, where there is one.
 ## 0. Lifting `Circuit` programs: open points
 
 `lift_program … via lift` lifts simple circuits
-(`Circuit/Examples/Sqrt.lean`). Still missing or rough:
+(`Circuit/Examples/Div.lean`). Still missing or rough:
 
 - **Field literals.** There is no primitive for `(2 : ZMod P)`. `0` and `1`
   are not definitionally casts of naturals when `P` is a variable, so they
@@ -40,8 +40,6 @@ must be made before work starts, where there is one.
     `(P : ℕ) [ctx : Context P]`.
   - Hand-written certificates need many explicit arguments, because Lean cannot
     infer the source context, and elaborates rule arguments before the goal.
-- **`fsqrt`** is a circuit-specific primitive and classical for now. Once loops
-  exist, it is to be implemented by exponentiation in the AST.
 
 ## 1. Recursive definitions
 
@@ -168,9 +166,9 @@ The goal of the whole roadmap. It needs its own design pass, which items
 
 - An F2Z language, and a handler that encodes AST operations as
   circuit gadgets.
-- **Decision:** how payloads that are not ABI values today, such as linear
-  combinations, cross effect boundaries: an ABI encoding, or an extension
-  of the ABI.
+- **Decision:** how payloads that are not data today, such as linear
+  combinations, cross effect boundaries: an encoding as data, or new data
+  types.
 - **Decision:** the numeric types (field elements, bit-vectors of other
   widths) and their builtins.
 - Macro support for the F2Z source language, including whatever iteration
@@ -199,8 +197,6 @@ Join-point elimination (`Program.joinPoints`) is proved to preserve
   called more than once outside tail position, stays a closure. Single-use
   closures could be inlined; join points with several arguments (from
   `let mut`) need the macro to support them first (item 3).
-- **Hypotheses.** The theorem needs `Language.PrimFnFree` (primitives
-  neither take nor return references).
 - **Shared infrastructure.** Further passes reuse `Eutt`, `Wf` and the
   reference-relating simulation of `Ast/JoinPoints/Rel.lean`, which is
   specific to this pass today.

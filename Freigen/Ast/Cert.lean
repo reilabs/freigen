@@ -92,7 +92,7 @@ def FnCert {γ : L.Ctx} {γ' : Γ'} {inp out : L.Tp} {α : Type} {β : α → Ty
 input once the final heap is dropped, with results erased by `eo` (at the end,
 the erasure at the result's representation). The result type, and so its
 erasure, may depend on the input. -/
-def ProgCert {γ : L.Ctx} {γ' : Γ'} {iT oT : L.AbiTp} {β : M.V iT.val → Type} (h : Heap L M)
+def ProgCert {γ : L.Ctx} {γ' : Γ'} {iT oT : L.DataTp} {β : M.V iT.val → Type} (h : Heap L M)
     (p : Program L γ iT oT M.V) (eo : (i : M.V iT.val) → β i → M.V oT.val)
     (t : (i : M.V iT.val) → Free F γ' (β i)) : Prop :=
   ∀ i, Corr spec (eo i) (Prod.snd <$> Program.denote'.go i h p) (t i)
@@ -154,7 +154,7 @@ theorem ret {v : M.V o} {a : α} (hR : R v a) :
   simpa using Corr.tick (hK h' le_rfl v a hR)
 
 /-- A literal: the continuation is certified at its value. -/
-theorem lit {tp : L.AbiTp} {v : tp.val.Lit} {k : M.V tp.val → Expr L M.V γ o}
+theorem lit {tp : L.DataTp} {v : tp.val.Lit} {k : M.V tp.val → Expr L M.V γ o}
     {t : Free F γ' α} (hk : ExprCert spec h (k (tp.val.embed v)) R t) :
     ExprCert spec h (.lit tp v k) R t := by
   intro h' hle β β' S K tK hK
@@ -325,7 +325,7 @@ end ExprCert
 
 namespace ProgCert
 
-variable {iT oT : L.AbiTp} {β : M.V iT.val → Type} {eo : (i : M.V iT.val) → β i → M.V oT.val}
+variable {iT oT : L.DataTp} {β : M.V iT.val → Type} {eo : (i : M.V iT.val) → β i → M.V oT.val}
   {t : (i : M.V iT.val) → Free F γ' (β i)}
 
 theorem main {body : M.V iT.val → Expr L M.V γ oT.val}
@@ -356,7 +356,7 @@ end ProgCert
 
 /-- The public program certificate, from the empty heap, with the result
 erased at its representation. -/
-theorem ProgramCert.of_progCert {ℓ : Lift.{u, w} L M} {iT oT : L.AbiTp}
+theorem ProgramCert.of_progCert {ℓ : Lift.{u, w} L M} {iT oT : L.DataTp}
     {α : M.V iT.val → Type} {r : (i : M.V iT.val) → ℓ.Rep oT (α i)}
     {p : ∀ {V}, Program L γ iT oT V} {t : (i : M.V iT.val) → Free ℓ.SrcOp γ (α i)}
     (hp : ProgCert ℓ.simSpec (Heap.empty L M) p (fun i => ℓ.erase (r i)) t) :

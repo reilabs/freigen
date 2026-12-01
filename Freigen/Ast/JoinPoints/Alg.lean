@@ -584,7 +584,7 @@ theorem ok_nil {γ : L.Ctx} {o : L.Tp} (e : Expr L (PVar V) γ o) (n : Nat) :
   | loop _ i _ ihb ihk => rcases i with _ | _ <;> simp [ok, JoinPoints.free, ihb, ihk]
   | op _ i _ _ ihb ihk => rcases i with _ | _ <;> simp [ok, JoinPoints.free, ihb, ihk]
 
-theorem trProg_jp {mainCtx : L.Ctx} {iT oT : L.AbiTp} {Δw : WfCtx L V (PVar V)}
+theorem trProg_jp {mainCtx : L.Ctx} {iT oT : L.DataTp} {Δw : WfCtx L V (PVar V)}
     {p₁ : Program L mainCtx iT oT V} {pC : Program L mainCtx iT oT (PVar V)}
     (hw : Program.WfIn Δw p₁ pC) :
     ∀ {Δd : WfCtx L (PVar V) (PVar V)} {Δ : WfCtx L V V}, Program.WfIn Δd pC pC →
@@ -606,7 +606,7 @@ theorem trProg_jp {mainCtx : L.Ctx} {iT oT : L.AbiTp} {Δw : WfCtx L V (PVar V)}
 end Translation
 
 /-- A well-formed program is related to its translation. -/
-theorem _root_.Freigen.Ast.Program.joinPoints_jp {mainCtx : L.Ctx} {iT oT : L.AbiTp}
+theorem _root_.Freigen.Ast.Program.joinPoints_jp {mainCtx : L.Ctx} {iT oT : L.DataTp}
     {p : ∀ {V : L.Tp → Type}, Program L mainCtx iT oT V} (hp : Ast.Program.Wf p)
     (V : L.Tp → Type) :
     Program.JP [] (p (V := V)) (Ast.Program.joinPoints p (V := V)) :=

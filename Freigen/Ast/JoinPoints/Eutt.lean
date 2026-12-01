@@ -33,12 +33,12 @@ private theorem sync_fail {γ : L.Ctx} {α : Type} :
 
 /-- Continuations that finish a block or a program: their results are
 equal, at ABI types. -/
-private theorem kr_done {γ : L.Ctx} {t : L.AbiTp} {ρ : Refs} {h₁ h₂ : Heap L M} :
+private theorem kr_done {γ : L.Ctx} {t : L.DataTp} {ρ : Refs} {h₁ h₂ : Heap L M} :
     KR (R := M.V t.val) (γ := γ) .normal ρ h₁ h₂ (fun _ r => .done r) (fun _ r => .done r) :=
-  .normal fun _ _ _ _ _ _ _ hv => VRel.eq_abi hv ▸ .done _
+  .normal fun _ _ _ _ _ _ _ hv => VRel.eq_data hv ▸ .done _
 
 /-- One step of the simulation, for states evaluating related nodes. -/
-theorem step_expr (hprim : L.PrimFnFree) {γ : L.Ctx} {R : Type} {o o' : L.Tp}
+theorem step_expr {γ : L.Ctx} {R : Type} {o o' : L.Tp}
     {m : RMode M.V γ o o'} {Δ : WfCtx L M.V M.V} {ρ : Refs} {h₁ h₂ : Heap L M}
     {e₁ : Expr L M.V γ o} {e₂ : Expr L M.V γ o'}
     {K₁ K₁' : Heap L M → M.V o → EvalState L M (γ, R)}
@@ -54,9 +54,9 @@ theorem step_expr (hprim : L.PrimFnFree) {γ : L.Ctx} {R : Type} {o o' : L.Tp}
       exact sync_tick (.of (SR.padL hP (hk ρ h₁ h₂ (.refl ..) hH _ _ (hΔ _ hx))))
   | lit hk =>
     rw [run_lit, run_lit]
-    exact sync_tick (.of (build (hk _ _) hH (hΔ.cons (VRel.refl_abi _)) hK hP))
+    exact sync_tick (.of (build (hk _ _) hH (hΔ.cons (VRel.refl_data _)) hK hP))
   | @builtin _ _ _ _ _ _ _ b a₁ a₂ _ _ ha hk =>
-    have hr := Builtin.denote_rel hprim b (hΔ.args ha)
+    have hr := Builtin.denote_rel b (hΔ.args ha)
     rcases hb₁ : b.denote M a₁ with _ | r₁ <;> rcases hb₂ : b.denote M a₂ with _ | r₂ <;>
       rw [hb₁, hb₂] at hr
     · rw [run_builtin_none _ hb₁, run_builtin_none _ hb₂]
@@ -132,15 +132,15 @@ theorem step_expr (hprim : L.PrimFnFree) {γ : L.Ctx} {R : Type} {o o' : L.Tp}
         (fun x₁ x₂ => (hb x₁ x₂).weaken (cons_sub hsub _))
         fun r₁ r₂ => (hk r₁ r₂).weaken (cons_sub hsub _)) hH' hΔ' (hK.mono he) hP
   | @op _ _ _ _ _ e i₁ i₂ bl₁ bl₂ _ _ hi hb hk =>
-    have hi' : i₁ = i₂ := VRel.eq_abi (hΔ _ hi)
+    have hi' : i₁ = i₂ := VRel.eq_data (hΔ _ hi)
     subst hi'
     rw [run_op, run_op]
     exact .op _
-      (fun t x => .of (build (hb t x x) hH (hΔ.cons (VRel.refl_abi x)) kr_done (.refl _)))
-      fun r => .of (build (hk r r) hH (hΔ.cons (VRel.refl_abi r)) hK hP)
+      (fun t x => .of (build (hb t x x) hH (hΔ.cons (VRel.refl_data x)) kr_done (.refl _)))
+      fun r => .of (build (hk r r) hH (hΔ.cons (VRel.refl_data r)) hK hP)
 
 /-- `SR` is a simulation. -/
-theorem step (hprim : L.PrimFnFree) {i : L.Ctx × Type} {st₁ st₂ : EvalState L M i}
+theorem step {i : L.Ctx × Type} {st₁ st₂ : EvalState L M i}
     (h : SR st₁ st₂) : EuttF Rc st₁.run st₂.run := by
   induction h using SR.rec (motive_2 := fun _ _ _ _ _ _ _ => True) with
   | done r =>
@@ -158,18 +158,18 @@ theorem step (hprim : L.PrimFnFree) {i : L.Ctx × Type} {st₁ st₂ : EvalState
   | call hl _ ih =>
     rw [run_app _ hl]
     exact .tauL ih
-  | expr s hH hΔ hK hP _ => exact step_expr hprim s hH hΔ hK hP
+  | expr s hH hΔ hK hP _ => exact step_expr s hH hΔ hK hP
   | normal => trivial
   | scope => trivial
   | branch => trivial
 
-theorem SR.eutt (hprim : L.PrimFnFree) {γ : L.Ctx} {α : Type} {st₁ st₂ : EvalState L M (γ, α)}
+theorem SR.eutt {γ : L.Ctx} {α : Type} {st₁ st₂ : EvalState L M (γ, α)}
     (h : SR st₁ st₂) : Eutt st₁.run st₂.run :=
-  Eutt.coind Rc (fun ⟨_, _, h, hx, hy⟩ => hx ▸ hy ▸ step hprim h) (.of h)
+  Eutt.coind Rc (fun ⟨_, _, h, hx, hy⟩ => hx ▸ hy ▸ step h) (.of h)
 
 /-! ## Programs -/
 
-theorem Program.JP.eutt_go (hprim : L.PrimFnFree) {mainCtx : L.Ctx} {iT oT : L.AbiTp}
+theorem Program.JP.eutt_go {mainCtx : L.Ctx} {iT oT : L.DataTp}
     {Δ : WfCtx L M.V M.V} {p₁ p₂ : Program L mainCtx iT oT M.V} (hp : Program.JP Δ p₁ p₂)
     {ρ : Refs} {h₁ h₂ : Heap L M} (hH : HRel ρ h₁ h₂) (hΔ : VRelCtx ρ Δ) (x : M.V iT.val) :
     Eutt (Prod.snd <$> Program.denote'.go x h₁ p₁) (Prod.snd <$> Program.denote'.go x h₂ p₂) := by
@@ -189,13 +189,13 @@ theorem Program.JP.eutt_go (hprim : L.PrimFnFree) {mainCtx : L.Ctx} {iT oT : L.A
       rw [Expr.run_cont]
       simp only [run_done, bind_pure_comp]
     rw [hrun, hrun]
-    exact SR.eutt hprim (build (hb x x) hH (hΔ.cons (VRel.refl_abi x)) kr_done (.refl _))
+    exact SR.eutt (build (hb x x) hH (hΔ.cons (VRel.refl_data x)) kr_done (.refl _))
 
 /-- Related programs are equivalent on every input. -/
-theorem Program.JP.eutt (hprim : L.PrimFnFree) {mainCtx : L.Ctx} {iT oT : L.AbiTp}
+theorem Program.JP.eutt {mainCtx : L.Ctx} {iT oT : L.DataTp}
     {p₁ p₂ : Program L mainCtx iT oT M.V} (hp : Program.JP [] p₁ p₂) (x : M.V iT.val) :
     Eutt (p₁.denote x) (p₂.denote x) := by
   rw [Program.denote_eq, Program.denote_eq]
-  exact hp.eutt_go hprim (ρ := fun _ _ => False) (fun _ _ h => h.elim) (fun _ h => nomatch h) x
+  exact hp.eutt_go (ρ := fun _ _ => False) (fun _ _ h => h.elim) (fun _ h => nomatch h) x
 
 end Freigen.Ast.JoinPoints

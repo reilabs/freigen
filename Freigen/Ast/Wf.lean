@@ -29,7 +29,7 @@ inductive Expr.Wf : {γ : L.Ctx} → {o : L.Tp} → WfCtx L V₁ V₂ →
     Expr L V₁ γ o → Expr L V₂ γ o → Prop
 | ret {γ o Δ} {x₁ : V₁ o} {x₂ : V₂ o} :
     ⟨o, x₁, x₂⟩ ∈ Δ → Wf (γ := γ) Δ (.ret x₁) (.ret x₂)
-| lit {γ o Δ} {tp : L.AbiTp} {v : tp.val.Lit} {k₁ : V₁ tp.val → Expr L V₁ γ o}
+| lit {γ o Δ} {tp : L.DataTp} {v : tp.val.Lit} {k₁ : V₁ tp.val → Expr L V₁ γ o}
     {k₂ : V₂ tp.val → Expr L V₂ γ o} :
     (∀ x₁ x₂, Wf (⟨tp.val, x₁, x₂⟩ :: Δ) (k₁ x₁) (k₂ x₂)) →
     Wf Δ (.lit tp v k₁) (.lit tp v k₂)
@@ -70,7 +70,7 @@ inductive Expr.Wf : {γ : L.Ctx} → {o : L.Tp} → WfCtx L V₁ V₂ →
     Wf Δ (.op e i₁ bl₁ k₁) (.op e i₂ bl₂ k₂)
 
 /-- Well-formedness of programs, with the definitions in scope in `Δ`. -/
-inductive Program.WfIn {mainCtx : L.Ctx} {iT oT : L.AbiTp} :
+inductive Program.WfIn {mainCtx : L.Ctx} {iT oT : L.DataTp} :
     WfCtx L V₁ V₂ → Program L mainCtx iT oT V₁ → Program L mainCtx iT oT V₂ → Prop
 | define {Δ γ inp out} {body₁ : V₁ (.fn inp out) → V₁ inp → Expr L V₁ γ out}
     {body₂ : V₂ (.fn inp out) → V₂ inp → Expr L V₂ γ out}
@@ -86,7 +86,7 @@ inductive Program.WfIn {mainCtx : L.Ctx} {iT oT : L.AbiTp} :
     WfIn Δ (.main body₁) (.main body₂)
 
 /-- A program is well-formed when any two of its instantiations are. -/
-def Program.Wf {mainCtx : L.Ctx} {iT oT : L.AbiTp}
+def Program.Wf {mainCtx : L.Ctx} {iT oT : L.DataTp}
     (p : ∀ {V : L.Tp → Type}, Program L mainCtx iT oT V) : Prop :=
   ∀ (V₁ V₂ : L.Tp → Type), Program.WfIn [] (p (V := V₁)) (p (V := V₂))
 

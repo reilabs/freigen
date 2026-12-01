@@ -49,30 +49,32 @@ abbrev Tp.Lit {B : Type} (tp : Tp B) : Type := Tp.denote (fun _ => Empty) tp
 | .prod a b, v => (Tp.embed a v.1, Tp.embed b v.2)
 | .fn _ _, v => v
 
-/-- Types that may cross effect boundaries and program entry points, given
-which base types may. -/
-inductive IsAbiTp {B : Type} (abi : B → Bool) : Tp B → Prop
-| base {b} : abi b = true → IsAbiTp abi (.base b)
-| uInt32 : IsAbiTp abi .uInt32
-| bool : IsAbiTp abi .bool
-| unit : IsAbiTp abi .unit
-| array {tp} : IsAbiTp abi tp → IsAbiTp abi (Tp.array tp)
-| vec {n tp} : IsAbiTp abi tp → IsAbiTp abi (Tp.vec n tp)
-| prod {fst snd} : IsAbiTp abi fst → IsAbiTp abi snd → IsAbiTp abi (Tp.prod fst snd)
+/-- Types without functions anywhere in them. -/
+inductive Tp.FnFree {B : Type} : Tp B → Prop
+| base {b} : FnFree (.base b)
+| uInt32 : FnFree .uInt32
+| bool : FnFree .bool
+| unit : FnFree .unit
+| array {tp} : FnFree tp → FnFree (.array tp)
+| vec {n tp} : FnFree tp → FnFree (.vec n tp)
+| prod {fst snd} : FnFree fst → FnFree snd → FnFree (.prod fst snd)
 
-abbrev AbiTp (B : Type) (abi : B → Bool) := {tp : Tp B // IsAbiTp abi tp}
+/-- Data types: types without functions. Functions are closures, referred to
+by heap references, which are the evaluator's own: only data crosses effect
+boundaries, primitives and program entry points. -/
+abbrev DataTp (B : Type) := {tp : Tp B // tp.FnFree}
 
 section
-variable {B : Type} {abi : B → Bool}
-abbrev AbiTp.base (b : B) (h : abi b = true := by rfl) : AbiTp B abi := ⟨.base b, .base h⟩
-abbrev AbiTp.uInt32 : AbiTp B abi := ⟨.uInt32, .uInt32⟩
-abbrev AbiTp.bool : AbiTp B abi := ⟨.bool, .bool⟩
-abbrev AbiTp.unit : AbiTp B abi := ⟨.unit, .unit⟩
-abbrev AbiTp.array (tp : AbiTp B abi) : AbiTp B abi :=
+variable {B : Type}
+abbrev DataTp.base (b : B) : DataTp B := ⟨.base b, .base⟩
+abbrev DataTp.uInt32 : DataTp B := ⟨.uInt32, .uInt32⟩
+abbrev DataTp.bool : DataTp B := ⟨.bool, .bool⟩
+abbrev DataTp.unit : DataTp B := ⟨.unit, .unit⟩
+abbrev DataTp.array (tp : DataTp B) : DataTp B :=
   ⟨.array tp.val, .array tp.property⟩
-abbrev AbiTp.vec (n : Nat) (tp : AbiTp B abi) : AbiTp B abi :=
+abbrev DataTp.vec (n : Nat) (tp : DataTp B) : DataTp B :=
   ⟨.vec n tp.val, .vec tp.property⟩
-abbrev AbiTp.prod (fst snd : AbiTp B abi) : AbiTp B abi :=
+abbrev DataTp.prod (fst snd : DataTp B) : DataTp B :=
   ⟨.prod fst.val snd.val, .prod fst.property snd.property⟩
 end
 
@@ -86,15 +88,15 @@ structure Language where
   [decidableEqCtx : DecidableEq Ctx]
   Base : Type
   [decidableEqBase : DecidableEq Base]
-  abi : Base → Bool
-  Prim : List (Tp Base) → Tp Base → Type
+  /-- Primitives, over data. -/
+  Prim : List (DataTp Base) → DataTp Base → Type
   Op : Ctx → Type
-  input : (γ : Ctx) → Op γ → AbiTp Base abi
-  output : (γ : Ctx) → Op γ → AbiTp Base abi
+  input : (γ : Ctx) → Op γ → DataTp Base
+  output : (γ : Ctx) → Op γ → DataTp Base
   Block : (γ : Ctx) → Op γ → Type
   blockCtx : (γ : Ctx) → (e : Op γ) → Block γ e → Ctx
-  blockInputs : (γ : Ctx) → (e : Op γ) → Block γ e → AbiTp Base abi
-  blockOutputs : (γ : Ctx) → (e : Op γ) → Block γ e → AbiTp Base abi
+  blockInputs : (γ : Ctx) → (e : Op γ) → Block γ e → DataTp Base
+  blockOutputs : (γ : Ctx) → (e : Op γ) → Block γ e → DataTp Base
   /-- Each operation has finitely many blocks, since compiling it compiles
   each of them, in this order. -/
   [finEnumBlock : ∀ γ e, FinEnum (Block γ e)]
@@ -102,15 +104,15 @@ structure Language where
 attribute [instance] Language.decidableEqCtx Language.decidableEqBase Language.finEnumBlock
 
 abbrev Language.Tp (L : Language) : Type := Ast.Tp L.Base
-abbrev Language.AbiTp (L : Language) : Type := Ast.AbiTp L.Base L.abi
+abbrev Language.DataTp (L : Language) : Type := Ast.DataTp L.Base
 
 /-- The meaning of a language's base types, primitives and operation results.
 Models may depend on parameters (a field, a circuit context); the syntax does
 not. -/
 structure Language.Model (L : Language) where
   denote : L.Base → Type
-  prim : {inp : List L.Tp} → {out : L.Tp} → L.Prim inp out →
-    HList (Tp.denote denote) inp → Option (Tp.denote denote out)
+  prim : {inp : List L.DataTp} → {out : L.DataTp} → L.Prim inp out →
+    HList (Tp.denote denote) (inp.map Subtype.val) → Option (Tp.denote denote out.val)
 
 /-- Values of a type in a model: the evaluator's variables. -/
 abbrev Language.Model.V {L : Language} (M : L.Model) : L.Tp → Type :=
@@ -167,7 +169,7 @@ inductive Builtin (L : Language) : List L.Tp → L.Tp → Type
 /-- The element at a static index, which cannot be out of bounds. -/
 | vecGet {a} (n i : Nat) (h : i < n) : Builtin L [.vec n a] a
 
-| prim {inp out} : L.Prim inp out → Builtin L inp out
+| prim {inp out} : L.Prim inp out → Builtin L (inp.map Subtype.val) out.val
 
 /-- Semantics of builtins in a model. `none` means the evaluator fails
 (out-of-bounds array access, or a failing primitive). Division and remainder
@@ -204,7 +206,7 @@ inductive Expr
     (L : Language) (Var : L.Tp → Type) :
     (γ : L.Ctx) → L.Tp → Type where
 | ret {γ tp} : Var tp → Expr L Var γ tp
-| lit {γ outK} : (tp : L.AbiTp) → (v : tp.val.Lit) →
+| lit {γ outK} : (tp : L.DataTp) → (v : tp.val.Lit) →
     (Var tp → Expr L Var γ outK) → Expr L Var γ outK
 | builtin {γ inp out outK} :
     (b : Builtin L inp out) → HList Var inp →
@@ -230,7 +232,7 @@ inductive Expr
 inductive Program
     (L : Language)
     (mainCtx : L.Ctx)
-    (mainInput mainOutput : L.AbiTp)
+    (mainInput mainOutput : L.DataTp)
     (Var : L.Tp → Type) : Type where
 | define {γ inp out} :
     (Var (.fn inp out) → Var inp → Expr L Var γ out) →
@@ -371,9 +373,9 @@ certified for all of them. -/
 structure Lift (L : Language) (M : L.Model) where
   SrcOp : L.Ctx → Type u
   [srcSpec : Eff.Spec.{0, u, 0} SrcOp]
-  Rep : L.AbiTp → Type → Type
-  erase : {t : L.AbiTp} → {α : Type} → Rep t α → α → M.V t.val
-  erase_injective : ∀ {t : L.AbiTp} {α : Type} (r : Rep t α), Function.Injective (erase r)
+  Rep : L.DataTp → Type → Type
+  erase : {t : L.DataTp} → {α : Type} → Rep t α → α → M.V t.val
+  erase_injective : ∀ {t : L.DataTp} {α : Type} (r : Rep t α), Function.Injective (erase r)
   OpRep : (γ : L.Ctx) → SrcOp γ → Type w
   op : {γ : L.Ctx} → {e : SrcOp γ} → OpRep γ e → L.Op γ
   input : {γ : L.Ctx} → {e : SrcOp γ} → (c : OpRep γ e) → M.V (L.input γ (op c)).val
@@ -412,8 +414,8 @@ def simSpec (ℓ : Lift L M) : Free.SimSpec (L.denote M) ℓ.SrcOp where
   res_injective | .mk _ _ => ℓ.erase_injective _
 
 /-- The identity lift's representations: AST values only, by themselves. -/
-inductive IdRep (L : Language) (M : L.Model) : L.AbiTp → Type → Type
-| self (t : L.AbiTp) : IdRep L M t (M.V t.val)
+inductive IdRep (L : Language) (M : L.Model) : L.DataTp → Type → Type
+| self (t : L.DataTp) : IdRep L M t (M.V t.val)
 
 /-- The identity lift's operation representations: each operation by itself. -/
 inductive IdOpRep (L : Language) (M : L.Model) : (γ : L.Ctx) → L.denote M γ → Type
@@ -444,7 +446,7 @@ returns a value that erases no source output (a certificate for a false
 assertion), it is unconstrained. The source's result type `α i`, and so its
 representation `r i`, may depend on the input. -/
 def ProgramCert {L : Language} {M : L.Model} (ℓ : Lift.{u, w} L M)
-    {iTp oTp : L.AbiTp} {γ : L.Ctx} {α : M.V iTp.val → Type}
+    {iTp oTp : L.DataTp} {γ : L.Ctx} {α : M.V iTp.val → Type}
     (r : (i : M.V iTp.val) → ℓ.Rep oTp (α i))
     (p : ∀{V}, Program L γ iTp oTp V)
     (t : (i : M.V iTp.val) → Free ℓ.SrcOp γ (α i)) : Prop :=

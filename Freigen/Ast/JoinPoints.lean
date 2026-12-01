@@ -114,7 +114,7 @@ def elimOk {γ : L.Ctx} {o inp out : L.Tp} (n : Nat) (J : List Nat) (act : Optio
 an empty array. -/
 def stuck {γ : L.Ctx} {o : L.Tp} (t : L.Tp) (k : V t → Expr L V γ o) : Expr L V γ o :=
   .builtin .arrEmpty .nil fun xs =>
-    .lit AbiTp.uInt32 (0 : UInt32) fun i =>
+    .lit DataTp.uInt32 (0 : UInt32) fun i =>
       .builtin .arrGet h![xs, i] k
 
 /-- A variable of the output, or `stuck` for a label. -/
@@ -221,7 +221,7 @@ theorem tr_lam_keep {γ : L.Ctx} {o o' inp out : L.Tp} (n : Nat) (J : List Nat)
   · rfl
 
 /-- Translates a program: its definitions and entry point, from no labels. -/
-def trProg {γ : L.Ctx} {iT oT : L.AbiTp} : Program L γ iT oT (PVar V) → Program L γ iT oT V
+def trProg {γ : L.Ctx} {iT oT : L.DataTp} : Program L γ iT oT (PVar V) → Program L γ iT oT V
   | .define body k =>
     .define (fun f x => tr 0 [] .normal (body (.inl f) (.inl x))) fun f => trProg (k (.inl f))
   | .main body => .main fun x => tr 0 [] .normal (body (.inl x))
@@ -229,7 +229,7 @@ def trProg {γ : L.Ctx} {iT oT : L.AbiTp} : Program L γ iT oT (PVar V) → Prog
 end JoinPoints
 
 /-- Join-point elimination (see `Freigen.Ast.JoinPoints`). -/
-def Program.joinPoints {L : Language} {γ : L.Ctx} {iT oT : L.AbiTp}
+def Program.joinPoints {L : Language} {γ : L.Ctx} {iT oT : L.DataTp}
     (p : ∀ {V : L.Tp → Type}, Program L γ iT oT V) {V : L.Tp → Type} :
     Program L γ iT oT V :=
   JoinPoints.trProg (p (V := JoinPoints.PVar V))

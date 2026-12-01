@@ -68,7 +68,7 @@ inductive JPs : {γ : L.Ctx} → {o o' : L.Tp} → WfCtx L V V → RMode V γ o 
     Expr L V γ o → Expr L V γ o' → Prop
 | ret {γ o Δ} {x₁ x₂ : V o} :
     ⟨o, x₁, x₂⟩ ∈ Δ → JPs (γ := γ) Δ .normal (.ret x₁) (.ret x₂)
-| lit {γ o o' Δ} {m : RMode V γ o o'} {tp : L.AbiTp} {v : tp.val.Lit}
+| lit {γ o o' Δ} {m : RMode V γ o o'} {tp : L.DataTp} {v : tp.val.Lit}
     {k₁ : V tp.val → Expr L V γ o} {k₂ : V tp.val → Expr L V γ o'} :
     (∀ x₁ x₂, JP (⟨tp.val, x₁, x₂⟩ :: Δ) m (k₁ x₁) (k₂ x₂)) →
     JPs Δ m (.lit tp v k₁) (.lit tp v k₂)
@@ -115,7 +115,7 @@ point, and the translation's continuation is `κ`. -/
 end
 
 /-- A program and its translation: definitions by congruence. -/
-inductive Program.JP {mainCtx : L.Ctx} {iT oT : L.AbiTp} :
+inductive Program.JP {mainCtx : L.Ctx} {iT oT : L.DataTp} :
     WfCtx L V V → Program L mainCtx iT oT V → Program L mainCtx iT oT V → Prop
 | define {Δ γ inp out} {body₁ body₂ : V (.fn inp out) → V inp → Expr L V γ out}
     {k₁ k₂ : V (.fn inp out) → Program L mainCtx iT oT V} :
@@ -173,29 +173,6 @@ end Relation
 
 variable {M : L.Model}
 
-/-- Types without functions, whose values contain no references. -/
-def _root_.Freigen.Ast.Tp.FnFree {B : Type} : Ast.Tp B → Prop
-  | .base _ => True
-  | .uInt32 => True
-  | .bool => True
-  | .unit => True
-  | .array t => t.FnFree
-  | .vec _ t => t.FnFree
-  | .prod a b => a.FnFree ∧ b.FnFree
-  | .fn _ _ => False
-
-theorem _root_.Freigen.Ast.IsAbiTp.fnFree {B : Type} {abi : B → Bool} {t : Ast.Tp B}
-    (h : IsAbiTp abi t) : t.FnFree := by
-  induction h with
-  | base _ | uInt32 | bool | unit => trivial
-  | array _ ih | vec _ ih => exact ih
-  | prod _ _ iha ihb => exact ⟨iha, ihb⟩
-
-/-- Primitives neither take nor return references. The models of such
-languages cannot observe how references are numbered. -/
-def _root_.Freigen.Ast.Language.PrimFnFree (L : Language) : Prop :=
-  ∀ {inp : List L.Tp} {out : L.Tp}, L.Prim inp out → (∀ t ∈ inp, t.FnFree) ∧ out.FnFree
-
 /-- References related across the two heaps. -/
 abbrev Refs := FnRef → FnRef → Prop
 
@@ -224,26 +201,25 @@ theorem VRel.iff_eq {ρ : Refs} : ∀ {t : L.Tp}, t.FnFree → ∀ {x y : M.V t}
     VRel ρ t x y ↔ x = y
   | .base _, _, _, _ | .uInt32, _, _, _ | .bool, _, _, _ => Iff.rfl
   | .unit, _, _, _ => ⟨fun _ => rfl, fun _ => trivial⟩
-  | .array t, h, xs, ys => by
+  | .array t, .array h, xs, ys => by
     refine ⟨fun ⟨hs, hx⟩ => Array.ext hs fun i h₁ h₂ =>
       (VRel.iff_eq (t := t) h).mp (hx i h₁ h₂), ?_⟩
     rintro rfl
     exact ⟨rfl, fun i h₁ _ => (VRel.iff_eq (t := t) h).mpr rfl⟩
-  | .vec _ t, h, xs, ys => by
+  | .vec _ t, .vec h, xs, ys => by
     refine ⟨fun hx => Vector.ext fun i hi => (VRel.iff_eq (t := t) h).mp (hx i hi), ?_⟩
     rintro rfl
     exact fun i _ => (VRel.iff_eq (t := t) h).mpr rfl
-  | .prod _ _, ⟨ha, hb⟩, x, y => by
+  | .prod _ _, .prod ha hb, x, y => by
     rw [show VRel ρ (.prod _ _) x y = (VRel ρ _ x.1 y.1 ∧ VRel ρ _ x.2 y.2) from rfl,
       VRel.iff_eq ha, VRel.iff_eq hb]
     exact ⟨fun ⟨h₁, h₂⟩ => Prod.ext h₁ h₂, fun h => h ▸ ⟨rfl, rfl⟩⟩
-  | .fn _ _, h, _, _ => h.elim
 
-theorem VRel.refl_abi {ρ : Refs} {t : L.AbiTp} (x : M.V t.val) : VRel ρ t.val x x :=
-  (VRel.iff_eq t.property.fnFree).mpr rfl
+theorem VRel.refl_data {ρ : Refs} {t : L.DataTp} (x : M.V t.val) : VRel ρ t.val x x :=
+  (VRel.iff_eq t.property).mpr rfl
 
-theorem VRel.eq_abi {ρ : Refs} {t : L.AbiTp} {x y : M.V t.val} (h : VRel ρ t.val x y) : x = y :=
-  (VRel.iff_eq t.property.fnFree).mp h
+theorem VRel.eq_data {ρ : Refs} {t : L.DataTp} {x y : M.V t.val} (h : VRel ρ t.val x y) : x = y :=
+  (VRel.iff_eq t.property).mp h
 
 /-- Arguments, pairwise related. -/
 def VArgs (ρ : Refs) : {ts : List L.Tp} → HList M.V ts → HList M.V ts → Prop
@@ -269,16 +245,15 @@ theorem VArgs.elems {ρ : Refs} {t : L.Tp} : ∀ (n : Nat) {xs ys : HList M.V (L
       (by rw [HList.length_elems] at h₂ ⊢; omega)
 
 /-- Builtins map related arguments to related results, and fail together. -/
-theorem Builtin.denote_rel (hprim : L.PrimFnFree) {ρ : Refs} {inp : List L.Tp} {out : L.Tp}
+theorem Builtin.denote_rel {ρ : Refs} {inp : List L.Tp} {out : L.Tp}
     (b : Builtin L inp out) {a₁ a₂ : HList M.V inp} (ha : VArgs ρ a₁ a₂) :
     Option.Rel (VRel ρ out) (b.denote M a₁) (b.denote M a₂) := by
   cases b with
   | prim p =>
-    obtain ⟨hi, ho⟩ := hprim p
-    cases (VArgs.iff_eq hi).mp ha
+    cases (VArgs.iff_eq (by simp only [List.mem_map]; rintro _ ⟨t, _, rfl⟩; exact t.property)).mp ha
     rcases h : Builtin.denote M (.prim p) a₁ with _ | r
     · exact .none
-    · exact .some ((VRel.iff_eq ho).mpr rfl)
+    · exact .some ((VRel.iff_eq (Subtype.property _)).mpr rfl)
   | pair =>
     rcases a₁ with _ | ⟨x₁, _ | ⟨y₁, _ | _⟩⟩
     rcases a₂ with _ | ⟨x₂, _ | ⟨y₂, _ | _⟩⟩

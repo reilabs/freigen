@@ -255,7 +255,7 @@ theorem tr_wf {γ : L.Ctx} {o : L.Tp} {Δx : WfCtx L (PVar V₁) (PVar V₂)}
       .op hi' (fun b x₁ x₂ => ihb b _ _ (Sim.var (Sim.mono hs hΔ') x₁ x₂) (hJs hJ) .normal hnone)
         fun r₁ r₂ => ihk _ _ (Sim.var (Sim.mono hs hΔ') r₁ r₂) (hJs hJ) ((hm.mono hΔ').mono (sub_cons _)) ha
 
-theorem trProg_wf {mainCtx : L.Ctx} {iT oT : L.AbiTp} {Δx : WfCtx L (PVar V₁) (PVar V₂)}
+theorem trProg_wf {mainCtx : L.Ctx} {iT oT : L.DataTp} {Δx : WfCtx L (PVar V₁) (PVar V₂)}
     {pA : Program L mainCtx iT oT (PVar V₁)} {pB : Program L mainCtx iT oT (PVar V₂)}
     (h : Program.WfIn Δx pA pB) :
     ∀ {Δo : WfCtx L V₁ V₂}, Sim 0 Δx Δo → Program.WfIn Δo (trProg pA) (trProg pB) := by
@@ -297,6 +297,6 @@ end Freigen.Ast.JoinPoints
 
 /-- Join-point elimination keeps programs well-formed. -/
 theorem Freigen.Ast.Program.joinPoints_wf {L : Language} {γ : L.Ctx}
-    {iT oT : L.AbiTp} {p : ∀ {V : L.Tp → Type}, Program L γ iT oT V} (hp : Program.Wf p) :
+    {iT oT : L.DataTp} {p : ∀ {V : L.Tp → Type}, Program L γ iT oT V} (hp : Program.Wf p) :
     Program.Wf (Program.joinPoints p) :=
   fun _ _ => JoinPoints.trProg_wf (hp _ _) JoinPoints.Sim.nil

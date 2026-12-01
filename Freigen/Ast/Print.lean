@@ -107,7 +107,7 @@ order. Operations may carry syntactic data, such as a type. -/
 class Language.Print (L : Language) where
   baseSexp : L.Base → Sexp
   /-- A primitive applied to its arguments. -/
-  primSexp : {inp : List L.Tp} → {out : L.Tp} → L.Prim inp out → List Sexp → Sexp
+  primSexp : {inp : List L.DataTp} → {out : L.DataTp} → L.Prim inp out → List Sexp → Sexp
   ctxName : L.Ctx → String
   opSexp : (γ : L.Ctx) → L.Op γ → Sexp
   blockName : (γ : L.Ctx) → (e : L.Op γ) → L.Block γ e → String
@@ -151,12 +151,12 @@ def Builtin.name : Builtin L inp out → String
 none to infer their element type from, so they carry it; `vecGet` carries its
 index. Primitives print as the language says. -/
 def Builtin.sexp (b : Builtin L inp out) (args : List Sexp) : Sexp :=
-  match out, b with
-  | .array a, .arrEmpty => .list [.atom b.name, Tp.sexp a]
-  | .vec n a, .vecLit _ => if n = 0 then .list [.atom b.name, Tp.sexp a] else .list (.atom b.name :: args)
-  | _, .vecGet _ i _ => .list (.atom b.name :: .atom (toString i) :: args)
-  | _, .prim p => Language.Print.primSexp p args
-  | _, _ => .list (.atom b.name :: args)
+  match b with
+  | .arrEmpty (a := a) => .list [.atom b.name, Tp.sexp a]
+  | .vecLit (a := a) n => if n = 0 then .list [.atom b.name, Tp.sexp a] else .list (.atom b.name :: args)
+  | .vecGet _ i _ => .list (.atom b.name :: .atom (toString i) :: args)
+  | .prim p => Language.Print.primSexp p args
+  | _ => .list (.atom b.name :: args)
 
 def HList.atoms : HList (fun _ : L.Tp => String) ts → List Sexp
 | .nil => []
