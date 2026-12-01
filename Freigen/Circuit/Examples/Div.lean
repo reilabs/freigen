@@ -21,11 +21,11 @@ def srcDiv (xy : ctx.W × ctx.W) : Circuit P ctx.W := do
   let _ ← Circuit.assertR1C q[0] xy.2 xy.1
   pure q[0]
 
-abbrev wireAbi : Lift.AbiTp := .base .wire
+abbrev wireTp : Lift.DataTp := .base .wire
 
-abbrev pairAbi : Lift.AbiTp := .prod wireAbi wireAbi
+abbrev pairTp : Lift.DataTp := .prod wireTp wireTp
 
-def divAst {V : language.Tp → Type} : Program language Scope.constraint pairAbi wireAbi V :=
+def divAst {V : language.Tp → Type} : Program language Scope.constraint pairTp wireTp V :=
   .main fun xy =>
     .builtin .fst h![xy] fun x =>
     .builtin .snd h![xy] fun y =>
@@ -44,7 +44,7 @@ def divAst {V : language.Tp → Type} : Program language Scope.constraint pairAb
     assertR1CAst q y x fun _ =>
     .builtin (.vecGet 1 0 (by decide)) h![qs] fun q' => .ret q'
 
-theorem divCert : ProgramCert (lift P) (fun _ => Rep.self (P := P) wireAbi) divAst (srcDiv (P := P)) := by
+theorem divCert : ProgramCert (lift P) (fun _ => Rep.self (P := P) wireTp) divAst (srcDiv (P := P)) := by
   refine .of_progCert <| .main (fun xy => ?_)
   refine ExprCert.builtin (spec := simSpec P) (γ := Scope.constraint) (o := .base .wire)
     (R := Eq) (b := .fst (a := Tp.wire) (b := Tp.wire)) (args := h![xy]) (r := xy.1) rfl ?_
@@ -123,7 +123,7 @@ lift_program liftedDiv := srcDiv via lift
 
 /--
 info: Freigen.Circuit.Examples.Div.liftedDiv.cert (P : ℕ) [ctx : Context P] :
-  ProgramCert (lift P) (fun xy => Rep.self (AbiTp.base Base.wire ⋯)) (fun {V} => liftedDiv.ast) srcDiv
+  ProgramCert (lift P) (fun xy => Rep.self (DataTp.base Base.wire)) (fun {V} => liftedDiv.ast) srcDiv
 -/
 #guard_msgs in #check liftedDiv.cert
 
@@ -150,7 +150,7 @@ lift_program liftedMore := srcMore via lift
 
 /--
 info: Freigen.Circuit.Examples.Div.liftedMore.cert (P : ℕ) [ctx : Context P] :
-  ProgramCert (lift P) (fun x => Rep.self (AbiTp.base Base.wire ⋯)) (fun {V} => liftedMore.ast) srcMore
+  ProgramCert (lift P) (fun x => Rep.self (DataTp.base Base.wire)) (fun {V} => liftedMore.ast) srcMore
 -/
 #guard_msgs in #check liftedMore.cert
 
@@ -371,7 +371,7 @@ lift_program liftedUseDependent := srcUseDependent via lift using [srcDependent]
 
 /--
 info: Freigen.Circuit.Examples.Div.liftedUseDependent.cert (P : ℕ) [ctx : Context P] :
-  ProgramCert (lift P) (fun x => Rep.self (AbiTp.base Base.wire ⋯)) (fun {V} => liftedUseDependent.ast) srcUseDependent
+  ProgramCert (lift P) (fun x => Rep.self (DataTp.base Base.wire)) (fun {V} => liftedUseDependent.ast) srcUseDependent
 -/
 #guard_msgs in #check liftedUseDependent.cert
 
