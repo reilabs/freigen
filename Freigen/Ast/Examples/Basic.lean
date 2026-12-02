@@ -114,14 +114,14 @@ def addInputs : Program language Scope.main .unit (.int 32) V :=
   .main fun u =>
     input u fun x =>
     input u fun y =>
-    .builtin (.arith .uAdd 32) h![x, y] fun s =>
+    .builtin (.bv .add 32) h![x, y] fun s =>
     print s fun _ =>
     .ret s
 
 /-- A helper definition called twice. -/
 def doubleTwice : Program language Scope.main (.int 32) (.int 32) V :=
   .define (γ := (Scope.main : Scope)) (inp := (.int 32)) (out := (.int 32))
-    (fun _self x => .builtin (.arith .uAdd 32) h![x, x] .ret) fun double =>
+    (fun _self x => .builtin (.bv .add 32) h![x, x] .ret) fun double =>
   .main fun x =>
     .app double x fun y =>
     .app double y .ret
@@ -129,7 +129,7 @@ def doubleTwice : Program language Scope.main (.int 32) (.int 32) V :=
 /-- Square the input inside a hint block. -/
 def hintSquare : Program language Scope.main (.int 32) (.int 32) V :=
   .main fun x =>
-    hint x (fun y => .builtin (.arith .uMul 32) h![y, y] .ret) .ret
+    hint x (fun y => .builtin (.bv .mul 32) h![y, y] .ret) .ret
 
 /-- `max` of a pair, via branching and projections. -/
 def maxPair : Program language Scope.main (.prod (.int 32) (.int 32)) (.int 32) V :=
@@ -149,8 +149,8 @@ def sumTo : Program language Scope.main (.int 32) (.int 32) V :=
         .builtin .fst h![st] fun i =>
         .builtin .snd h![st] fun acc =>
         .lit (.int 32) 1 fun one =>
-        .builtin (.arith .uAdd 32) h![i, one] fun i' =>
-        .builtin (.arith .uAdd 32) h![acc, i'] fun acc' =>
+        .builtin (.bv .add 32) h![i, one] fun i' =>
+        .builtin (.bv .add 32) h![acc, i'] fun acc' =>
         .builtin .pair h![i', acc'] fun st' =>
         .builtin (.cmp .uLt 32) h![i', n] fun more =>
         .builtin .pair h![st', more] .ret)
@@ -163,7 +163,7 @@ def arrayGet : Program language Scope.main (.prod (.int 32) (.int 32)) (.int 32)
     .builtin .fst h![p] fun x =>
     .builtin .snd h![p] fun i =>
     .lit (.int 32) 1 fun one =>
-    .builtin (.arith .uAdd 32) h![x, one] fun y =>
+    .builtin (.bv .add 32) h![x, one] fun y =>
     .builtin (.arrEmpty (a := (.int 32))) h![] fun e =>
     .builtin .arrPush h![e, x] fun a =>
     .builtin .arrPush h![a, y] fun a =>
@@ -173,28 +173,35 @@ def arrayGet : Program language Scope.main (.prod (.int 32) (.int 32)) (.int 32)
 def lamApply : Program language Scope.main (.int 32) (.int 32) V :=
   .main fun x =>
     .lam (inp := (.int 32)) (out := (.int 32))
-      (fun y => .builtin (.arith .uMul 32) h![y, x] .ret) fun f =>
+      (fun y => .builtin (.bv .mul 32) h![y, x] .ret) fun f =>
     .app f x .ret
 
 end
 
 /-! ## Builtin semantics -/
 
--- Integer builtins are mavros': they reject rather than wrap.
-#guard (Builtin.arith (L := language) .uAdd 32).denote model h![0xFFFFFFFE#32, 1] == some 0xFFFFFFFF
-#guard (Builtin.arith (L := language) .uAdd 32).denote model h![0xFFFFFFFF#32, 1] == none
-#guard (Builtin.arith (L := language) .uDiv 32).denote model h![7#32, 0] == none
-#guard (Builtin.arith (L := language) .uRem 32).denote model h![7#32, 0] == none
-#guard (Builtin.arith (L := language) .shl 8).denote model h![200#8, 1] == some 144
-#guard (Builtin.cmp (L := language) .uLt 32).denote model h![3#32, 9] == some true
-#guard (Builtin.cmp (L := language) .sLt 8).denote model h![0xFB#8, 2] == some true
-#guard (Builtin.cast (L := language) 8 4).denote model h![0xAB#8] == some 0xB
-#guard (Builtin.sext (L := language) 4 8).denote model h![0xB#4] == some 0xFB
 #guard ((Builtin.pair (L := language) (a := (.int 32)) (b := .bool))).denote model h![3, true] == some (3, true)
 #guard ((Builtin.arrGet (L := language) (a := (.int 32)))).denote model h![#[7, 8], 1] == some 8
 #guard ((Builtin.arrGet (L := language) (a := (.int 32)))).denote model h![#[7, 8], 2] == none
 #guard ((Builtin.arrSet (L := language) (a := (.int 32)))).denote model h![#[7, 8], 0, 5] == some #[5, 8]
 #guard ((Builtin.arrSet (L := language) (a := (.int 32)))).denote model h![#[7, 8], 2, 5] == none
 #guard ((Builtin.arrLen (L := language) (a := .bool))).denote model h![#[true, false]] == some 2
+-- `BitVec n`: Lean's operations wrap and divide by zero; mavros' reject.
+#guard (Builtin.bv (L := language) .add 32).denote model h![0xFFFFFFFF#32, 1] == some 0
+#guard (Builtin.bv (L := language) .udiv 32).denote model h![7#32, 0] == some 0
+#guard (Builtin.bv (L := language) .umod 32).denote model h![7#32, 0] == some 7
+#guard (Builtin.bv (L := language) .shl 8).denote model h![200#8, 9] == some 0
+#guard (Builtin.ule (L := language) 8).denote model h![3#8, 3] == some true
+#guard (Builtin.sle (L := language) 8).denote model h![0xFB#8, 2] == some true
+#guard (Builtin.arith (L := language) .uAdd 32).denote model h![0xFFFFFFFE#32, 1] == some 0xFFFFFFFF
+#guard (Builtin.arith (L := language) .uAdd 32).denote model h![0xFFFFFFFF#32, 1] == none
+#guard (Builtin.arith (L := language) .uDiv 32).denote model h![7#32, 0] == none
+#guard (Builtin.arith (L := language) .uRem 32).denote model h![7#32, 0] == none
+#guard (Builtin.arith (L := language) .shl 8).denote model h![200#8, 1] == some 144
+#guard (Builtin.arith (L := language) .shl 8).denote model h![200#8, 9] == none
+#guard (Builtin.cmp (L := language) .uLt 32).denote model h![3#32, 9] == some true
+#guard (Builtin.cmp (L := language) .sLt 8).denote model h![0xFB#8, 2] == some true
+#guard (Builtin.cast (L := language) 8 4).denote model h![0xAB#8] == some 0xB
+#guard (Builtin.sext (L := language) 4 8).denote model h![0xB#4] == some 0xFB
 
 end Freigen.Ast.Examples

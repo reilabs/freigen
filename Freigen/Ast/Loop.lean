@@ -1,13 +1,14 @@
 import Freigen.Ast.Cert
 
 /-!
-Counted loops: source loops `for h : i in lo...<hi` with a `BitVec n` counter,
-over a state, and their AST `Expr.forRange`, a closure for the body called
-from an `Expr.loop` that advances the counter. Their certificate rules
-(`ExprCert.forIn'`) step the AST and the source in lockstep, so they need no
-invariant: the body is certified on every counter in the range and every
-related state. The source is unfolded one iteration at a time by
-`Rco.forIn'_bv_step`.
+Counted loops: source loops `for h : i in lo...<hi` with a `BitVec n` or
+`UInt32` counter, over a state, and their AST `Expr.forRange`, a closure for
+the body called from an `Expr.loop` that advances the counter. Their
+certificate rules (`ExprCert.forIn'`) step the AST and the source in lockstep,
+so they need no invariant: the body is certified on every counter in the range
+and every related state. The source is unfolded one iteration at a time by
+`Rco.forIn'_bv_step`. A `UInt32` loop is the loop over the counters' bits
+(`Rco.forIn'_ofBitVec`), certified as such (`ExprCert.forIn'_u32`).
 -/
 
 namespace Freigen.Ast
@@ -73,6 +74,92 @@ theorem Rco.forIn'_bv_empty {m : Type → Type w} [Monad m] [LawfulMonad m] {σ 
     {f : (i : BitVec n) → i ∈ (lo...<hi) → σ → m (ForInStep σ)} :
     forIn' (lo...<hi) init f = pure init := by
   rw [Rco.forIn'_eq_if, dif_neg h]
+
+/-! ### `UInt32` counters, as their bits -/
+
+theorem Rco.mem_u32 {lo hi i : UInt32} : i ∈ (lo...<hi) ↔ lo ≤ i ∧ i < hi := Iff.rfl
+
+/-- Below a bound, the successor does not wrap. -/
+theorem UInt32.toNat_add_one_of_lt {lo hi : UInt32} (h : lo < hi) :
+    (lo + 1).toNat = lo.toNat + 1 := by
+  have := UInt32.lt_iff_toNat_lt.mp h
+  have := UInt32.toNat_lt hi
+  rw [UInt32.toNat_add, UInt32.toNat_one, Nat.mod_eq_of_lt (by omega)]
+
+theorem Rco.toList_u32_cons {lo hi : UInt32} (h : lo < hi) :
+    (lo...<hi).toList = lo :: ((lo + 1)...<hi).toList := by
+  rw [Rco.toList_eq_if_roo, if_pos h, Roo.toList_eq_match_rco]
+  have : PRange.succ? lo = some (lo + 1) := by
+    show (if lo + 1 = 0 then none else some (lo + 1)) = _
+    rw [if_neg]
+    intro h0
+    have := congrArg UInt32.toNat h0
+    rw [UInt32.toNat_add_one_of_lt h] at this
+    simp at this
+  simp [this]
+
+theorem Rco.mem_of_mem_succ_u32 {lo hi i : UInt32} (h : lo < hi) (hi' : i ∈ ((lo + 1)...<hi)) :
+    i ∈ (lo...<hi) := by
+  obtain ⟨h1, h2⟩ := Rco.mem_u32.mp hi'
+  refine Rco.mem_u32.mpr ⟨?_, h2⟩
+  have := UInt32.le_iff_toNat_le.mp h1
+  rw [UInt32.toNat_add_one_of_lt h] at this
+  exact UInt32.le_iff_toNat_le.mpr (by omega)
+
+theorem Rco.forIn'_u32_step {m : Type → Type w} [Monad m] [LawfulMonad m] {σ : Type}
+    {lo hi : UInt32} (h : lo < hi) {init : σ}
+    {f : (i : UInt32) → i ∈ (lo...<hi) → σ → m (ForInStep σ)} :
+    forIn' (lo...<hi) init f =
+      f lo (Rco.mem_u32.mpr ⟨UInt32.le_refl _, h⟩) init >>= fun
+        | .yield b => forIn' ((lo + 1)...<hi) b fun i hi' => f i (Rco.mem_of_mem_succ_u32 h hi')
+        | .done b => pure b := by
+  simp only [Rco.forIn'_eq_forIn'_toList]
+  rw [List.forIn'_congr (Rco.toList_u32_cons h) rfl
+    (g := fun a m b => f a (Rco.mem_toList_iff_mem.mp (by rw [Rco.toList_u32_cons h]; exact m)) b)
+    (fun _ _ _ => rfl)]
+  rw [List.forIn'_cons]
+  congr 1
+  funext st
+  cases st <;> rfl
+
+theorem Rco.forIn'_u32_empty {m : Type → Type w} [Monad m] [LawfulMonad m] {σ : Type}
+    {lo hi : UInt32} (h : ¬ lo < hi) {init : σ}
+    {f : (i : UInt32) → i ∈ (lo...<hi) → σ → m (ForInStep σ)} :
+    forIn' (lo...<hi) init f = pure init := by
+  rw [Rco.forIn'_eq_if, dif_neg h]
+
+theorem Rco.mem_ofBitVec {lo hi i : BitVec 32} :
+    UInt32.ofBitVec i ∈ ((UInt32.ofBitVec lo)...<(UInt32.ofBitVec hi)) ↔ i ∈ (lo...<hi) := Iff.rfl
+
+/-- A loop over a `UInt32` range is the loop over its bits. -/
+theorem Rco.forIn'_ofBitVec {m : Type → Type w} [Monad m] [LawfulMonad m] {σ : Type}
+    {lo hi : BitVec 32} {init : σ}
+    {f : (i : UInt32) → i ∈ ((UInt32.ofBitVec lo)...<(UInt32.ofBitVec hi)) → σ → m (ForInStep σ)} :
+    forIn' ((UInt32.ofBitVec lo)...<(UInt32.ofBitVec hi)) init f =
+      forIn' (lo...<hi) init fun i hm => f (UInt32.ofBitVec i) (Rco.mem_ofBitVec.mpr hm) := by
+  suffices ∀ k (lo : BitVec 32), hi.toNat - lo.toNat = k → ∀ (init : σ)
+      (f : (i : UInt32) → i ∈ ((UInt32.ofBitVec lo)...<(UInt32.ofBitVec hi)) → σ → m (ForInStep σ)),
+      forIn' ((UInt32.ofBitVec lo)...<(UInt32.ofBitVec hi)) init f =
+        forIn' (lo...<hi) init fun i hm => f (UInt32.ofBitVec i) (Rco.mem_ofBitVec.mpr hm) from
+    this _ lo rfl init f
+  intro k
+  induction k with
+  | zero =>
+    intro lo hk init f
+    have h : ¬ lo < hi := fun h => by have := BitVec.lt_def.mp h; omega
+    rw [Rco.forIn'_u32_empty (lo := UInt32.ofBitVec lo) h, Rco.forIn'_bv_empty h]
+  | succ k ih =>
+    intro lo hk init f
+    by_cases h : lo < hi
+    · rw [Rco.forIn'_u32_step (lo := UInt32.ofBitVec lo) h, Rco.forIn'_bv_step h]
+      congr 1
+      funext st
+      cases st with
+      | done b => rfl
+      | yield b =>
+        have := BitVec.toNat_add_one_of_lt h
+        exact ih (lo + 1) (by omega) b _
+    · rw [Rco.forIn'_u32_empty (lo := UInt32.ofBitVec lo) h, Rco.forIn'_bv_empty h]
 
 /-! ## The AST of a counted loop -/
 
@@ -142,7 +229,7 @@ namespace ExprCert
 variable {R : M.V o → α → Prop}
 
 /-- A branch on a known condition. -/
-private theorem ite_const {out : L.Tp} {α' : Type} {Ri : M.V out → α' → Prop} (c : Bool)
+theorem ite_const {out : L.Tp} {α' : Type} {Ri : M.V out → α' → Prop} (c : Bool)
     {t e : Expr L M.V γ out} {s : Free F γ' α'}
     (hs : ExprCert spec h (if c then t else e) Ri s)
     {k : M.V out → Expr L M.V γ o} {tk : α' → Free F γ' α}
@@ -297,6 +384,57 @@ theorem forIn_tail {c : L.Tp} {σ : Type} {lo hi : BitVec n} {R : M.V c → σ �
     ExprCert spec h (Expr.forRange lo hi body init fun v => .ret v) R
       (ForIn.forIn (lo...<hi) a₀ f) :=
   forIn'_tail (f := fun i _ a => f i a) hb hinit
+
+/-- A counted loop over a `UInt32` range, as the loop over its bits: the body
+is certified on every counter's bits. -/
+theorem forIn'_u32 {c : L.Tp} {σ : Type} {Ri : M.V c → σ → Prop} {lo hi : BitVec 32}
+    {body : M.V (.int 32) → M.V c → Expr L M.V γ (.prod c .bool)}
+    {f : (i : UInt32) → i ∈ ((UInt32.ofBitVec lo)...<(UInt32.ofBitVec hi)) → σ →
+      Free F γ' (ForInStep σ)}
+    (hb : ∀ (i : M.V (.int 32)) (hm : UInt32.ofBitVec i ∈ ((UInt32.ofBitVec lo)...<(UInt32.ofBitVec hi)))
+      x a, Ri x a → ExprCert spec h (body i x) (StepRel Ri) (f (UInt32.ofBitVec i) hm a))
+    {init : M.V c} {a₀ : σ} (hinit : Ri init a₀)
+    {k : M.V c → Expr L M.V γ o} {tk : σ → Free F γ' α}
+    (hk : ∀ x a, Ri x a → ExprCert spec h (k x) R (tk a)) :
+    ExprCert spec h (Expr.forRange lo hi body init k) R
+      (ForIn'.forIn' ((UInt32.ofBitVec lo)...<(UInt32.ofBitVec hi)) a₀ f >>= tk) := by
+  have := Rco.forIn'_ofBitVec (m := Free F γ') (init := a₀) (f := f)
+  simp only [ForIn'.forIn'] at this ⊢
+  rw [this]
+  exact forIn' (fun i hm x a hR => hb i (Rco.mem_ofBitVec.mpr hm) x a hR) hinit hk
+
+theorem forIn'_u32_tail {c : L.Tp} {σ : Type} {lo hi : BitVec 32} {R : M.V c → σ → Prop}
+    {body : M.V (.int 32) → M.V c → Expr L M.V γ (.prod c .bool)}
+    {f : (i : UInt32) → i ∈ ((UInt32.ofBitVec lo)...<(UInt32.ofBitVec hi)) → σ →
+      Free F γ' (ForInStep σ)}
+    (hb : ∀ (i : M.V (.int 32)) (hm : UInt32.ofBitVec i ∈ ((UInt32.ofBitVec lo)...<(UInt32.ofBitVec hi)))
+      x a, R x a → ExprCert spec h (body i x) (StepRel R) (f (UInt32.ofBitVec i) hm a))
+    {init : M.V c} {a₀ : σ} (hinit : R init a₀) :
+    ExprCert spec h (Expr.forRange lo hi body init fun v => .ret v) R
+      (ForIn'.forIn' ((UInt32.ofBitVec lo)...<(UInt32.ofBitVec hi)) a₀ f) := by
+  simpa using forIn'_u32 (tk := pure) hb hinit fun _ _ hR => ret hR
+
+theorem forIn_u32 {c : L.Tp} {σ : Type} {Ri : M.V c → σ → Prop} {lo hi : BitVec 32}
+    {body : M.V (.int 32) → M.V c → Expr L M.V γ (.prod c .bool)}
+    {f : UInt32 → σ → Free F γ' (ForInStep σ)}
+    (hb : ∀ (i : M.V (.int 32)) (_ : UInt32.ofBitVec i ∈ ((UInt32.ofBitVec lo)...<(UInt32.ofBitVec hi)))
+      x a, Ri x a → ExprCert spec h (body i x) (StepRel Ri) (f (UInt32.ofBitVec i) a))
+    {init : M.V c} {a₀ : σ} (hinit : Ri init a₀)
+    {k : M.V c → Expr L M.V γ o} {tk : σ → Free F γ' α}
+    (hk : ∀ x a, Ri x a → ExprCert spec h (k x) R (tk a)) :
+    ExprCert spec h (Expr.forRange lo hi body init k) R
+      (ForIn.forIn ((UInt32.ofBitVec lo)...<(UInt32.ofBitVec hi)) a₀ f >>= tk) :=
+  forIn'_u32 (f := fun i _ a => f i a) hb hinit hk
+
+theorem forIn_u32_tail {c : L.Tp} {σ : Type} {lo hi : BitVec 32} {R : M.V c → σ → Prop}
+    {body : M.V (.int 32) → M.V c → Expr L M.V γ (.prod c .bool)}
+    {f : UInt32 → σ → Free F γ' (ForInStep σ)}
+    (hb : ∀ (i : M.V (.int 32)) (_ : UInt32.ofBitVec i ∈ ((UInt32.ofBitVec lo)...<(UInt32.ofBitVec hi)))
+      x a, R x a → ExprCert spec h (body i x) (StepRel R) (f (UInt32.ofBitVec i) a))
+    {init : M.V c} {a₀ : σ} (hinit : R init a₀) :
+    ExprCert spec h (Expr.forRange lo hi body init fun v => .ret v) R
+      (ForIn.forIn ((UInt32.ofBitVec lo)...<(UInt32.ofBitVec hi)) a₀ f) :=
+  forIn'_u32_tail (f := fun i _ a => f i a) hb hinit
 
 /-- A loop body asking to continue with the state `x`. -/
 theorem yield {c : L.Tp} {σ : Type} {Ri : M.V c → σ → Prop} {x : M.V c} {a : σ}

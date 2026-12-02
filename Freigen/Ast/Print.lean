@@ -41,7 +41,9 @@ rhs      = "(" "lit" tp val ")"
          | "(" "loop" var "(" "fun" param stmts ")" ")"
          | "(" "op" op var { block } ")" ;
 block    = "(" "block" name "(" var ")" stmts ")" ;
-builtin  = "UAdd" | "SAdd" | "USub" | "SSub" | "UMul" | "SMul" | "UDiv" | "SDiv"
+builtin  = "bvAdd" | "bvSub" | "bvMul" | "bvUDiv" | "bvUMod" | "bvShl" | "bvUShr"
+         | "bvULe" | "bvSLe"
+         | "UAdd" | "SAdd" | "USub" | "SSub" | "UMul" | "SMul" | "UDiv" | "SDiv"
          | "URem" | "SRem" | "And" | "Or" | "Xor" | "UShl" | "UShr" | "SShr"
          | "Eq" | "ULt" | "SLt" | "Not"
          | "not" | "and" | "or" | "bEq" | "pair" | "fst" | "snd"
@@ -66,10 +68,14 @@ and in everything after it, a parameter in its body, and a `let`-bound
 variable in the statements after it, including nested ones. A `val` has the
 shape of its literal's type, with integers as their unsigned value in decimal.
 
-The integer builtins are mavros' operations, with its names and semantics
-(`Freigen.IntSemantics`): `UAdd` … `SShr` are `BinaryArithOp`s, `Eq`, `ULt`,
-`SLt` are `Cmp`s, and `Not` is the bitwise complement. Their width is their
-operands'. `Cast` and `SExt` carry the width they produce.
+`(int n)` is `BitVec n`, and a source's `UInt32` is `(int 32)`. Its `bv`
+builtins are Lean's operations, which wrap (division by zero gives `0`,
+remainder by zero the dividend, a shift past the width `0`), and its
+capitalized builtins are mavros' operations, with its names and semantics
+(`Freigen.IntSemantics`): `UAdd` … `SShr` are `BinaryArithOp`s, which may
+reject, `Eq`, `ULt`, `SLt` are `Cmp`s, and `Not` is the bitwise complement.
+Their width is their operands'. `Cast` and `SExt` carry the width they
+produce.
 -/
 
 namespace Freigen.Ast
@@ -146,6 +152,10 @@ def Tp.valSexp : (tp : L.Tp) → tp.Lit → Sexp
 | .fn _ _, r => .atom ("fn#" ++ toString (show Nat from r))
 
 def Builtin.name : Builtin L inp out → String
+| .bv op _ => match op with
+  | .add => "bvAdd" | .sub => "bvSub" | .mul => "bvMul" | .udiv => "bvUDiv"
+  | .umod => "bvUMod" | .shl => "bvShl" | .ushr => "bvUShr"
+| .ule _ => "bvULe" | .sle _ => "bvSLe"
 | .arith op _ => op.name | .cmp op _ => op.name
 | .cast _ _ => "Cast" | .sext _ _ => "SExt" | .bnot _ => "Not"
 | .not => "not" | .and => "and" | .or => "or" | .bEq => "bEq"

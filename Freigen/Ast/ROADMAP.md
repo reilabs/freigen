@@ -57,9 +57,9 @@ that calls itself cannot be certified.
 
 ## 2. Loops
 
-`for h : i in lo...<hi` with a `BitVec n` counter and step 1 lifts to
-`Expr.forRange` (`Ast/Loop.lean`), with `break` in a branch that has an
-`else`. Still missing:
+`for h : i in lo...<hi` with a `BitVec n` or `UInt32` counter and step 1
+lifts to `Expr.forRange` (`Ast/Loop.lean`), with `break` in a branch that has
+an `else`. Still missing:
 
 - **Several mutable variables.** The do-elaborator threads them through the
   loop as one `MProd` state, which has no AST type. Needs a representation
@@ -92,7 +92,7 @@ The macro rejects constructs that ordinary source code produces:
   exactly one argument. Either curry through tuples automatically, or
   extend definitions.
 - **More array forms.** `xs[i.toNat]'h` and `xs.set i.toNat v h` are
-  supported, with `BitVec 32` indices and a bounds proof. Missing: `xs[i]!` and
+  supported, with `BitVec 32` or `UInt32` indices and a bounds proof. Missing: `xs[i]!` and
   `getD` (a builtin with a default, or a bounds check in the AST), indices
   of other types, and array literals (`#[a, b]`).
 
@@ -152,6 +152,9 @@ result. Still missing:
 - Program inputs of non-object types. Inputs are AST values today; the
   certificate would hold for erasures of source inputs, so invariants become
   preconditions.
+- `UInt32`s are represented by their bits (`int 32`), through pairs but not
+  in arrays or vectors: `Array UInt32` is rejected. Representations through
+  arrays and vectors (by `Array.map`), for `UInt32` and erased types alike.
 - A source type may have several representations (`Fin n` kept or as
   `int 32`). Each has a default, overridable explicitly. The macro inserts
   conversions where two choices meet.
@@ -179,9 +182,9 @@ The goal of the whole roadmap. It needs its own design pass, which items
 Still needed:
 
 - The format's semantics written down for the external compiler, in terms of
-  the evaluator. Integers follow mavros (`Freigen/IntSemantics.lean`, a
-  transcription of its `int-semantics` crate); what is left is array lengths
-  modulo 2^32 and when evaluation fails (out-of-bounds access).
+  the evaluator: division and remainder by zero, `bv…` wrap-around,
+  array lengths modulo 2^32, and when evaluation fails (out-of-bounds access,
+  and mavros' operations where mavros rejects them, `Freigen/IntSemantics.lean`).
 - A parser and a round-trip test, since the printer promises the format
   can be parsed back.
 

@@ -124,6 +124,13 @@ def cast {n : Nat} (m : Nat) (a : BitVec n) : BitVec m := a.setWidth m
 /-- A sign extension (or truncation) to `m` bits. -/
 def sext {n : Nat} (m : Nat) (a : BitVec n) : BitVec m := a.signExtend m
 
+/-- An operation on operands mavros accepts. This is how a source program asks
+for mavros' operation (it is lifted to `Ast.Builtin.arith`): like an array
+access, it carries its proof that the operation is accepted. -/
+def checked {n : Nat} (op : IntOp) (a b : BitVec n) (h : (eval op a b).isOk) : BitVec n :=
+  match eval op a b, h with
+  | .ok v, _ => v
+
 /-- An integer's unsigned reading, reduced into the field. -/
 def intToField {n : Nat} (p : Nat) (a : BitVec n) : ZMod p := (a.toNat : ZMod p)
 
@@ -132,12 +139,22 @@ def fieldToInt {p : Nat} (m : Nat) (x : ZMod p) : BitVec m := BitVec.ofNat m x.v
 
 /-! ## Facts -/
 
+theorem eval_eq_checked {n : Nat} {op : IntOp} {a b : BitVec n} (h : (eval op a b).isOk) :
+    eval op a b = .ok (checked op a b h) := by
+  unfold checked
+  revert h
+  cases eval op a b <;> simp [Except.isOk, Except.toBool]
+
 /-- A sum that fits is accepted, as the wrapping sum. -/
 theorem eval_uAdd_of_lt {n : Nat} {a b : BitVec n} (h : a.toNat + b.toNat < 2 ^ n) :
     eval .uAdd a b = .ok (a + b) := by
   simp only [eval, fitU, if_pos h, Except.ok.injEq]
   apply BitVec.eq_of_toNat_eq
   simp [BitVec.toNat_add, Nat.mod_eq_of_lt h]
+
+theorem isOk_uAdd_of_lt {n : Nat} {a b : BitVec n} (h : a.toNat + b.toNat < 2 ^ n) :
+    (eval .uAdd a b).isOk := by
+  simp [eval_uAdd_of_lt h, Except.isOk, Except.toBool]
 
 /-- A product that fits is accepted, as the wrapping product. -/
 theorem eval_uMul_of_lt {n : Nat} {a b : BitVec n} (h : a.toNat * b.toNat < 2 ^ n) :

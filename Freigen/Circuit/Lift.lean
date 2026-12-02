@@ -21,6 +21,14 @@ crossing between them at a `Rep`: operations that return a `Cert` in the DSL
 return `unit` in the AST.
 -/
 
+namespace Freigen.Mavros
+
+/-- `ZMod`'s inverse, `0⁻¹ = 0`, lifted to mavros' division (which rejects a
+zero divisor) behind a test of the divisor. -/
+def inv {p : Nat} (a : ZMod p) : ZMod p := a⁻¹
+
+end Freigen.Mavros
+
 namespace Freigen.Circuit.Lift
 
 open Ast
@@ -44,15 +52,16 @@ abbrev DataTp.field : DataTp := .base .field
 abbrev DataTp.wire : DataTp := .base .wire
 abbrev DataTp.wint (n : Nat) : DataTp := .base (.wint n)
 
-/-- Circuit primitives: mavros' field arithmetic, and linear combinations of
-wires. As in mavros, `fDiv` rejects a zero divisor. `fNeg` is `0 - a`, and
-`fLit n` the field element `n`. -/
+/-- Circuit primitives: field arithmetic, and linear combinations of wires.
+`fInv` is the inverse in `ZMod P`, with `0⁻¹ = 0`. `fDiv` is mavros'
+division, which rejects a zero divisor. `fLit n` is the field element `n`. -/
 inductive Prim : List DataTp → DataTp → Type
 | fAdd : Prim [.field, .field] .field
 | fSub : Prim [.field, .field] .field
 | fMul : Prim [.field, .field] .field
 | fDiv : Prim [.field, .field] .field
 | fNeg : Prim [.field] .field
+| fInv : Prim [.field] .field
 | fEq : Prim [.field, .field] .bool
 | fLit (n : Nat) : Prim [] .field
 | wAdd : Prim [.wire, .wire] .wire
@@ -185,6 +194,7 @@ instance : Language.Print language where
     | .fMul => .list (.atom "fMul" :: args)
     | .fDiv => .list (.atom "fDiv" :: args)
     | .fNeg => .list (.atom "fNeg" :: args)
+    | .fInv => .list (.atom "fInv" :: args)
     | .fEq => .list (.atom "fEq" :: args)
     | .fLit n => .list [.atom "fLit", .atom (toString n)]
     | .wAdd => .list (.atom "wAdd" :: args)
@@ -237,6 +247,7 @@ def model : language.Model where
     | .fMul, h![a, b] => some (a * b)
     | .fDiv, h![a, b] => if b = 0 then none else some (a * b⁻¹)
     | .fNeg, h![a] => some (-a)
+    | .fInv, h![a] => some a⁻¹
     | .fEq, h![a, b] => some (decide (a = b))
     | .fLit n, h![] => some (n : ZMod P)
     | .wAdd, h![a, b] => some (a + b)
@@ -671,13 +682,20 @@ and must not mention the model's parameters. -/
     ExprCert (simSpec P) h (.builtin (.prim .fNeg) h![a] k) R (tk (-a)) :=
   ExprCert.builtin rfl hk
 
-/-- `ZMod`'s inverse, total with `0⁻¹ = 0`, by mavros' rejecting division
-behind a test of the divisor. -/
 @[lift_rule lift] theorem fInv {a : ZMod P}
     {k : (model P).V (.base .field) → Expr language (model P).V γ o}
     {tk : (model P).V (.base .field) → Free (Circuit.Eff P ctx) γ α}
     (hk : ExprCert (simSpec P) h (k (a⁻¹ : ZMod P)) R (tk (a⁻¹ : ZMod P))) :
-    ExprCert (simSpec P) h (fInvOrZeroAst a k) R (tk (a⁻¹ : ZMod P)) := by
+    ExprCert (simSpec P) h (.builtin (.prim .fInv) h![a] k) R (tk (a⁻¹ : ZMod P)) :=
+  ExprCert.builtin rfl hk
+
+/-- `Mavros.inv`, `ZMod`'s inverse, by mavros' rejecting division behind a
+test of the divisor. -/
+@[lift_rule lift] theorem fInvOrZero {a : ZMod P}
+    {k : (model P).V (.base .field) → Expr language (model P).V γ o}
+    {tk : (model P).V (.base .field) → Free (Circuit.Eff P ctx) γ α}
+    (hk : ExprCert (simSpec P) h (k (Mavros.inv a)) R (tk (Mavros.inv a))) :
+    ExprCert (simSpec P) h (fInvOrZeroAst a k) R (tk (Mavros.inv a)) := by
   refine ExprCert.builtin rfl (ExprCert.builtin rfl (ExprCert.ite_value _ ?_ hk))
   -- The AST's values are `(model P).V`, which instances only see through as
   -- `ZMod P` once stated.

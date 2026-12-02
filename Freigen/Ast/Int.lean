@@ -1,10 +1,13 @@
-import Freigen.Ast.Cert
+import Freigen.Ast.Loop
 
 /-!
 Lean's integer operations on `BitVec n` in terms of mavros'. Lean's are total:
 `+`, `-`, `*` and `<<<` wrap, and `x / 0 = 0`, `x % 0 = x`. Mavros' reject
-instead (`IntSemantics.eval`). Each Lean operation is lifted to a short AST
-sequence of mavros operations that never rejects and computes the same value:
+instead (`IntSemantics.eval`). Lean's operations are lifted to Lean's builtins
+(`Builtin.bv`); a program for mavros writes them by the names in
+`Freigen.Mavros` instead (`Mavros.add a b`, with the value `a + b`), which are
+lifted to a short AST sequence of mavros operations that never rejects and
+computes the same value:
 
 - `a + b`: widen both to `n + 1` bits, add, keep the low `n` bits.
 - `a - b`: widen both, add `2^n` to `a`, subtract `b`, keep the low `n` bits.
@@ -16,6 +19,31 @@ sequence of mavros operations that never rejects and computes the same value:
 Their certificate rules are value rules, applied by the lifting macro for every
 language.
 -/
+
+namespace Freigen.Mavros
+
+variable {n : Nat}
+
+/-- Lean's `a + b`, lifted to mavros' operations. -/
+def add (a b : BitVec n) : BitVec n := a + b
+/-- Lean's `a - b`, lifted to mavros' operations. -/
+def sub (a b : BitVec n) : BitVec n := a - b
+/-- Lean's `a * b`, lifted to mavros' operations. -/
+def mul (a b : BitVec n) : BitVec n := a * b
+/-- Lean's `a / b`, lifted to mavros' operations. -/
+def div (a b : BitVec n) : BitVec n := a / b
+/-- Lean's `a % b`, lifted to mavros' operations. -/
+def rem (a b : BitVec n) : BitVec n := a % b
+/-- Lean's `a <<< b`, lifted to mavros' operations. -/
+def shl (a b : BitVec n) : BitVec n := a <<< b
+/-- Lean's `a >>> b`, lifted to mavros' operations. -/
+def ushr (a b : BitVec n) : BitVec n := a >>> b
+/-- Lean's `a ≤ b`, lifted to mavros' operations. -/
+def ule (a b : BitVec n) : Bool := decide (a ≤ b)
+/-- Lean's `a.sle b`, lifted to mavros' operations. -/
+def sle (a b : BitVec n) : Bool := a.sle b
+
+end Freigen.Mavros
 
 namespace Freigen.Ast
 
@@ -105,19 +133,6 @@ variable {M : L.Model} {Γ' : Type c} {F : Γ' → Type u}
 
 namespace ExprCert
 
-/-- A branch on a known condition. -/
-theorem ite_known {out : L.Tp} {α' : Type} {Ri : M.V out → α' → Prop} (c : Bool)
-    {t e : Expr L M.V γ out} {s : Free F γ' α'}
-    (hs : ExprCert spec h (if c then t else e) Ri s)
-    {k : M.V out → Expr L M.V γ o} {tk : α' → Free F γ' α}
-    (hk : ∀ v a, Ri v a → ExprCert spec h (k v) R (tk a)) :
-    ExprCert spec h (.ite c t e k) R (s >>= tk) := by
-  intro h' hle β β' S K tK hK
-  rw [Expr.denote_ite]
-  simp only [bind_assoc]
-  refine .tick (hs h' hle _ _ _ fun h'' hle' v a hR => ?_)
-  exact hk v a hR h'' (_root_.le_trans hle hle') S K tK (hK.mono hle')
-
 /-- A branch on a known condition whose taken side returns `v`: the
 continuation is certified at `v`. -/
 theorem ite_value {out : L.Tp} (c : Bool) {t e : Expr L M.V γ out} {v : M.V out}
@@ -125,13 +140,14 @@ theorem ite_value {out : L.Tp} (c : Bool) {t e : Expr L M.V γ out} {v : M.V out
       (pure () : Free F γ' Unit))
     {k : M.V out → Expr L M.V γ o} {t' : Free F γ' α} (hk : ExprCert spec h (k v) R t') :
     ExprCert spec h (.ite c t e k) R t' := by
-  have := ite_known (tk := fun _ => t') (k := k) (R := R) c hs fun v' _ hv => by
+  have := ite_const (tk := fun _ => t') (k := k) (R := R) c hs fun v' _ hv => by
     subst hv; exact hk
   simpa using this
 
 theorem wrappingAdd {a b : BitVec n} {k : M.V (.int n) → Expr L M.V γ o}
-    {tk : BitVec n → Free F γ' α} (hk : ExprCert spec h (k (a + b)) R (tk (a + b))) :
-    ExprCert spec h (Expr.wrappingAdd a b k) R (tk (a + b)) := by
+    {tk : BitVec n → Free F γ' α}
+    (hk : ExprCert spec h (k (Mavros.add a b)) R (tk (Mavros.add a b))) :
+    ExprCert spec h (Expr.wrappingAdd a b k) R (tk (Mavros.add a b)) := by
   have ha := a.isLt
   have hb := b.isLt
   have hsum : a.toNat + b.toNat < 2 ^ (n + 1) := by rw [Nat.pow_succ]; omega
@@ -145,8 +161,9 @@ theorem wrappingAdd {a b : BitVec n} {k : M.V (.int n) → Expr L M.V γ o}
     rw [BitVec.toNat_setWidth, toNat_ofNat_lt hsum, BitVec.toNat_add]
 
 theorem wrappingSub {a b : BitVec n} {k : M.V (.int n) → Expr L M.V γ o}
-    {tk : BitVec n → Free F γ' α} (hk : ExprCert spec h (k (a - b)) R (tk (a - b))) :
-    ExprCert spec h (Expr.wrappingSub a b k) R (tk (a - b)) := by
+    {tk : BitVec n → Free F γ' α}
+    (hk : ExprCert spec h (k (Mavros.sub a b)) R (tk (Mavros.sub a b))) :
+    ExprCert spec h (Expr.wrappingSub a b k) R (tk (Mavros.sub a b)) := by
   have ha := a.isLt
   have hb := b.isLt
   have hpow : (2 : Nat) ^ (n + 1) = 2 * 2 ^ n := by rw [Nat.pow_succ]; omega
@@ -169,8 +186,9 @@ theorem wrappingSub {a b : BitVec n} {k : M.V (.int n) → Expr L M.V γ o}
     omega
 
 theorem wrappingMul {a b : BitVec n} {k : M.V (.int n) → Expr L M.V γ o}
-    {tk : BitVec n → Free F γ' α} (hk : ExprCert spec h (k (a * b)) R (tk (a * b))) :
-    ExprCert spec h (Expr.wrappingMul a b k) R (tk (a * b)) := by
+    {tk : BitVec n → Free F γ' α}
+    (hk : ExprCert spec h (k (Mavros.mul a b)) R (tk (Mavros.mul a b))) :
+    ExprCert spec h (Expr.wrappingMul a b k) R (tk (Mavros.mul a b)) := by
   have ha := a.isLt
   have hb := b.isLt
   have hprod : a.toNat * b.toNat < 2 ^ (2 * n) := by
@@ -186,8 +204,9 @@ theorem wrappingMul {a b : BitVec n} {k : M.V (.int n) → Expr L M.V γ o}
     rw [BitVec.toNat_setWidth, toNat_ofNat_lt hprod, BitVec.toNat_mul]
 
 theorem divOrZero {a b : BitVec n} {k : M.V (.int n) → Expr L M.V γ o}
-    {tk : BitVec n → Free F γ' α} (hk : ExprCert spec h (k (a / b)) R (tk (a / b))) :
-    ExprCert spec h (Expr.divOrZero a b k) R (tk (a / b)) := by
+    {tk : BitVec n → Free F γ' α}
+    (hk : ExprCert spec h (k (Mavros.div a b)) R (tk (Mavros.div a b))) :
+    ExprCert spec h (Expr.divOrZero a b k) R (tk (Mavros.div a b)) := by
   refine lit (builtin rfl (ite_value _ ?_ hk))
   dsimp only [Tp.embed]
   by_cases hb : b = 0
@@ -206,8 +225,9 @@ theorem divOrZero {a b : BitVec n} {k : M.V (.int n) → Expr L M.V γ o}
     rw [toNat_ofNat_lt hd, BitVec.toNat_udiv]
 
 theorem remOrSelf {a b : BitVec n} {k : M.V (.int n) → Expr L M.V γ o}
-    {tk : BitVec n → Free F γ' α} (hk : ExprCert spec h (k (a % b)) R (tk (a % b))) :
-    ExprCert spec h (Expr.remOrSelf a b k) R (tk (a % b)) := by
+    {tk : BitVec n → Free F γ' α}
+    (hk : ExprCert spec h (k (Mavros.rem a b)) R (tk (Mavros.rem a b))) :
+    ExprCert spec h (Expr.remOrSelf a b k) R (tk (Mavros.rem a b)) := by
   refine lit (builtin rfl (ite_value _ ?_ hk))
   dsimp only [Tp.embed]
   by_cases hb : b = 0
@@ -251,29 +271,33 @@ private theorem shiftOrZero {op : IntOp} {f : BitVec n → Nat → BitVec n}
     exact ret (hzero a _ (by omega)).symm
 
 theorem shiftLeftOrZero {a b : BitVec n} {k : M.V (.int n) → Expr L M.V γ o}
-    {tk : BitVec n → Free F γ' α} (hk : ExprCert spec h (k (a <<< b)) R (tk (a <<< b))) :
-    ExprCert spec h (Expr.shiftOrZero .shl a b k) R (tk (a <<< b)) :=
+    {tk : BitVec n → Free F γ' α}
+    (hk : ExprCert spec h (k (Mavros.shl a b)) R (tk (Mavros.shl a b))) :
+    ExprCert spec h (Expr.shiftOrZero .shl a b k) R (tk (Mavros.shl a b)) :=
   shiftOrZero (f := fun a s => a <<< s)
     (fun a b hb => by simp [eval, Nat.not_le.mpr hb])
     (fun _ _ hs => BitVec.shiftLeft_eq_zero hs) hk
 
 theorem shiftRightOrZero {a b : BitVec n} {k : M.V (.int n) → Expr L M.V γ o}
-    {tk : BitVec n → Free F γ' α} (hk : ExprCert spec h (k (a >>> b)) R (tk (a >>> b))) :
-    ExprCert spec h (Expr.shiftOrZero .uShr a b k) R (tk (a >>> b)) :=
+    {tk : BitVec n → Free F γ' α}
+    (hk : ExprCert spec h (k (Mavros.ushr a b)) R (tk (Mavros.ushr a b))) :
+    ExprCert spec h (Expr.shiftOrZero .uShr a b k) R (tk (Mavros.ushr a b)) :=
   shiftOrZero (f := fun a s => a >>> s)
     (fun a b hb => by simp [eval, Nat.not_le.mpr hb])
     (fun _ _ hs => BitVec.ushiftRight_eq_zero hs) hk
 
 theorem ule {a b : BitVec n} {k : M.V .bool → Expr L M.V γ o}
-    {tk : Bool → Free F γ' α} (hk : ExprCert spec h (k (decide (a ≤ b))) R (tk (decide (a ≤ b)))) :
-    ExprCert spec h (Expr.notLt .uLt a b k) R (tk (decide (a ≤ b))) := by
+    {tk : Bool → Free F γ' α}
+    (hk : ExprCert spec h (k (Mavros.ule a b)) R (tk (Mavros.ule a b))) :
+    ExprCert spec h (Expr.notLt .uLt a b k) R (tk (Mavros.ule a b)) := by
   refine builtin rfl (builtin (r := decide (a ≤ b)) ?_ hk)
   simp only [Builtin.denote, IntSemantics.cmp, BitVec.ult_eq_decide_lt, Option.some.injEq]
   rw [← decide_not, decide_eq_decide, BitVec.not_lt]
 
 theorem sle {a b : BitVec n} {k : M.V .bool → Expr L M.V γ o}
-    {tk : Bool → Free F γ' α} (hk : ExprCert spec h (k (a.sle b)) R (tk (a.sle b))) :
-    ExprCert spec h (Expr.notLt .sLt a b k) R (tk (a.sle b)) := by
+    {tk : Bool → Free F γ' α}
+    (hk : ExprCert spec h (k (Mavros.sle a b)) R (tk (Mavros.sle a b))) :
+    ExprCert spec h (Expr.notLt .sLt a b k) R (tk (Mavros.sle a b)) := by
   refine builtin rfl (builtin (r := a.sle b) ?_ hk)
   simp [Builtin.denote, IntSemantics.cmp, BitVec.sle_eq_not_slt]
 

@@ -325,16 +325,23 @@ theorem Builtin.denote_rel {ρ : Refs} {inp : List L.Tp} {out : L.Tp}
     rcases a₂ with _ | ⟨ys, _ | _⟩
     obtain ⟨⟨hs, _⟩, _⟩ := ha
     exact .some (by simp only [hs]; rfl)
-  | arith _ _ | cmp _ _ | and | or | bEq =>
+  | bv _ _ | ule _ | sle _ | cmp _ _ | and | or | bEq =>
     rcases a₁ with _ | ⟨x₁, _ | ⟨y₁, _ | _⟩⟩
     rcases a₂ with _ | ⟨x₂, _ | ⟨y₂, _ | _⟩⟩
     obtain ⟨hx, hy, _⟩ := ha
     cases (hx : x₁ = x₂)
     cases (hy : y₁ = y₂)
-    -- Integer arithmetic may reject; either way, both sides agree.
+    exact .some rfl
+  | arith _ _ =>
+    rcases a₁ with _ | ⟨x₁, _ | ⟨y₁, _ | _⟩⟩
+    rcases a₂ with _ | ⟨x₂, _ | ⟨y₂, _ | _⟩⟩
+    obtain ⟨hx, hy, _⟩ := ha
+    cases (hx : x₁ = x₂)
+    cases (hy : y₁ = y₂)
+    -- Mavros may reject; either way, both sides agree.
     rcases Builtin.denote M _ _ with _ | r
     · exact .none
-    · exact .some ((VRel.iff_eq (by constructor)).mpr rfl)
+    · exact .some rfl
   | cast _ _ | sext _ _ | bnot _ | not =>
     rcases a₁ with _ | ⟨x₁, _ | _⟩
     rcases a₂ with _ | ⟨x₂, _ | _⟩

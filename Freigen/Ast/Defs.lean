@@ -10,8 +10,8 @@ import Std.Data.ExtHashMap.Lemmas
 namespace Freigen.Ast
 
 /-- Object-language types, over a language's base types `B`. Integers are
-`n`-bit patterns with no sign, as in mavros: the operations name their reading
-(`Freigen.IntSemantics`). -/
+`n`-bit patterns with no sign (`BitVec n`), which the operations read as they
+say (as in mavros, `Freigen.IntSemantics`). Source `UInt32`s are `int 32`. -/
 inductive Tp (B : Type)
 | base (b : B)
 | int (n : Nat)
@@ -139,15 +139,41 @@ abbrev EvalEff (L : Language) (M : L.Model) : L.Ctx → Type :=
 abbrev EvalM (L : Language) (M : L.Model) (γ : L.Ctx) (α : Type) :=
   CompM (EvalEff L M) γ α
 
+/-- Lean's `BitVec` operations that no single mavros operation has: wrapping
+arithmetic, division by zero (`0`) and remainder by zero (the dividend), and
+shifts by any amount (`0` past the width). -/
+inductive BvOp
+| add | sub | mul | udiv | umod | shl | ushr
+deriving DecidableEq
+
+@[reducible] def BvOp.denote {n : Nat} : BvOp → BitVec n → BitVec n → BitVec n
+| .add, x, y => x + y
+| .sub, x, y => x - y
+| .mul, x, y => x * y
+| .udiv, x, y => x / y
+| .umod, x, y => x % y
+| .shl, x, y => x <<< y
+| .ushr, x, y => x >>> y
+
 open IntSemantics in
 /-- Primitive operations. Data construction and projection are builtins too,
 so the AST has a single node (and a single certificate rule) for all of them.
 `prim` embeds the language's own primitives.
 
-The integer builtins are mavros' (`BinaryArithOp`, `Cmp`, `Cast`, `SExt`,
-`Not`), with its semantics: an operation that mavros rejects fails. -/
+`BitVec` has two families of builtins. `arith`, `cmp`, `cast`, `sext` and
+`bnot` are mavros' integer operations (`BinaryArithOp`, `Cmp`, `Cast`, `SExt`,
+`Not`), with its semantics: an operation that mavros rejects fails. `bv`,
+`ule` and `sle` are Lean's, where they differ from mavros'. Lean's operations
+that agree with mavros' (bitwise, `=`, `<`, `slt`, `setWidth`, `signExtend`)
+are mavros'. -/
 inductive Builtin (L : Language) : List L.Tp → L.Tp → Type
-/-- A binary integer operation, at width `n`. -/
+/-- Lean's operation `op` at width `n`. -/
+| bv (op : BvOp) (n : Nat) : Builtin L [.int n, .int n] (.int n)
+/-- Lean's `≤` at width `n`, unsigned and signed. -/
+| ule (n : Nat) : Builtin L [.int n, .int n] .bool
+| sle (n : Nat) : Builtin L [.int n, .int n] .bool
+
+/-- A mavros binary integer operation, at width `n`. -/
 | arith (op : IntOp) (n : Nat) : Builtin L [.int n, .int n] (.int n)
 /-- A comparison, at width `n`. -/
 | cmp (op : CmpOp) (n : Nat) : Builtin L [.int n, .int n] .bool
@@ -180,11 +206,16 @@ inductive Builtin (L : Language) : List L.Tp → L.Tp → Type
 
 | prim {inp out} : L.Prim inp out → Builtin L (inp.map Subtype.val) out.val
 
-/-- Semantics of builtins in a model. `none` means the evaluator fails: an
-integer operation mavros rejects (`IntSemantics.eval`), an out-of-bounds array
-access, or a failing primitive. Array lengths wrap modulo `2^32`. -/
+/-- Semantics of builtins in a model. `none` means the evaluator fails
+(out-of-bounds array access, a mavros integer operation that mavros rejects
+(`IntSemantics.eval`), or a failing primitive). Lean's division and remainder
+by zero give `0` and the dividend respectively; array lengths wrap modulo
+`2^32`. -/
 def Builtin.denote {L : Language} (M : L.Model) {inp : List L.Tp} {out : L.Tp} :
     Builtin L inp out → HList M.V inp → Option (M.V out)
+| .bv op _, h![x, y] => some (op.denote x y)
+| .ule _, h![x, y] => some (decide (x ≤ y))
+| .sle _, h![x, y] => some (x.sle y)
 | .arith op _, h![x, y] => (IntSemantics.eval op x y).toOption
 | .cmp op _, h![x, y] => some (IntSemantics.cmp op x y)
 | .cast _ m, h![x] => some (IntSemantics.cast m x)
@@ -443,18 +474,40 @@ abbrev id (L : Language) (M : L.Model) : Lift L M where
 
 end Lift
 
+/-- How a program's result is represented: at a representation of the lift,
+as a `UInt32` by its bits, or as a pair of these. -/
+inductive OutRep {L : Language} {M : L.Model} (ℓ : Lift.{u, w} L M) : L.DataTp → Type → Type 1
+| rep {t α} : ℓ.Rep t α → OutRep ℓ t α
+| u32 : OutRep ℓ (.int 32) UInt32
+| prod {a b α β} : OutRep ℓ a α → OutRep ℓ b β → OutRep ℓ (.prod a b) (α × β)
+
+def OutRep.erase {L : Language} {M : L.Model} {ℓ : Lift.{u, w} L M} :
+    {t : L.DataTp} → {α : Type} → OutRep ℓ t α → α → M.V t.val
+| _, _, .rep r => ℓ.erase r
+| _, _, .u32 => UInt32.toBitVec
+| _, _, .prod r₁ r₂ => fun x => (r₁.erase x.1, r₂.erase x.2)
+
+theorem OutRep.erase_injective {L : Language} {M : L.Model} {ℓ : Lift.{u, w} L M} :
+    {t : L.DataTp} → {α : Type} → (r : OutRep ℓ t α) → Function.Injective r.erase
+| _, _, .rep r => ℓ.erase_injective r
+| _, _, .u32 => fun _ _ h => UInt32.toBitVec_inj.mp h
+| _, _, .prod r₁ r₂ => fun ⟨_, _⟩ ⟨_, _⟩ h => by
+    simp only [OutRep.erase, Prod.mk.injEq] at h
+    rw [r₁.erase_injective h.1, r₂.erase_injective h.2]
+
 /-- The program is correct against `t` on every input (`CompM.Corr` by the
 lift's spec): wherever the source can take it, it terminates, never fails,
 and performs the source's operations on the erasures of their arguments, and
 its result is the erasure at `r i` of the source's. Where an operation
 returns a value that erases no source output (a certificate for a false
 assertion), it is unconstrained. The source's result type `α i`, and so its
-representation `r i`, may depend on the input. -/
+representation `r i`, may depend on the input. A source taking `UInt32`s
+takes them as their bits (`UInt32.ofBitVec`). -/
 def ProgramCert {L : Language} {M : L.Model} (ℓ : Lift.{u, w} L M)
     {iTp oTp : L.DataTp} {γ : L.Ctx} {α : M.V iTp.val → Type}
-    (r : (i : M.V iTp.val) → ℓ.Rep oTp (α i))
+    (r : (i : M.V iTp.val) → OutRep ℓ oTp (α i))
     (p : ∀{V}, Program L γ iTp oTp V)
     (t : (i : M.V iTp.val) → Free ℓ.SrcOp γ (α i)) : Prop :=
-  ∀ i, CompM.Corr ℓ.simSpec (ℓ.erase (r i)) (p.denote i) (t i)
+  ∀ i, CompM.Corr ℓ.simSpec (r i).erase (p.denote i) (t i)
 
 end Freigen.Ast

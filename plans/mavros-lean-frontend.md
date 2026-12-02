@@ -63,15 +63,21 @@ interop with Noir code.
      `witness_integer_ops`, and lookup and degree spilling.
    - On the Lean side a witness integer is an abstract value whose valuation is a
      `BitVec n`.
-3. **Freigen has adopted mavros' integer semantics** (done, Freigen M0).
+3. **Freigen has mavros' integer operations, with mavros' semantics** (done,
+   Freigen M0).
    - `Freigen/IntSemantics.lean` transcribes the `int-semantics` crate: `eval`
      (all 16 `IntOp`s, with the same four rejections), the comparisons, the integer
      casts and the field casts.
-   - Every integer op in a Freigen program means exactly what it means in mavros.
-     Freigen never asks mavros to wrap: Lean's own total operators (`+` wraps,
-     `x / 0 = 0`, …) are lowered by Freigen into sequences of mavros ops that
-     cannot reject (see "Lean's operators" below). So any rejection mavros sees is
-     a real one.
+   - Every mavros op in a Freigen program means exactly what it means in mavros.
+   - Freigen keeps its own operations too (Lean's semantics: `bv…` on `(int n)`,
+     which wrap; the field inverse `fInv`). Lean's `UInt32` is `(int 32)`, its
+     operations Lean's `BitVec 32` ones. Programs written for
+     mavros do not use them: they ask for mavros' operations by name, and
+     Lean's total operators (`+` wraps, `x / 0 = 0`, …) by forms that Freigen
+     lowers into mavros ops that cannot reject (see "Lean's operations as
+     mavros ops" below). So any rejection mavros sees is a real one. The
+     lowering may reject a program that uses Freigen's own operations, with an
+     error naming the builtin.
 4. **Separate import pipeline,** with no `WitnessTypeInference` and no
    `UntaintControlFlow`.
    - Types already say what is a witness (`WInt`, `Wire`) and what is pure (`Int`,
@@ -94,8 +100,10 @@ pub enum Tp<L> { Base(L::Base), Int(u32), Bool, Unit, Array(Box<Tp<L>>),
 pub enum IntOp { UAdd, SAdd, USub, SSub, UMul, SMul, UDiv, SDiv, URem, SRem,
                  And, Or, Xor, Shl, UShr, SShr }              // int-semantics' IntOp
 pub enum CmpOp { Eq, ULt, SLt }                               // int-semantics' CmpOp
+pub enum BvOp { Add, Sub, Mul, UDiv, UMod, Shl, UShr }       // Lean's, wrapping
 pub enum Builtin<L> {
     Arith(IntOp, u32), Cmp(CmpOp, u32), Cast(u32, u32), SExt(u32, u32), Not(u32),
+    Bv(BvOp, u32), BvULe(u32), BvSLe(u32),   // Freigen's own: need not be lowered
     BoolNot, BoolAnd, BoolOr, BoolEq, Pair, Fst, Snd,
     VecLit(u32), VecGet(u32),                                 // static index
     ArrEmpty, ArrPush, ArrGet, ArrSet, ArrLen,                // not in v1
@@ -119,7 +127,7 @@ pub enum Rhs<L> {
 
 // freigen-circuit: the circuit language.
 pub enum Base { Field, Wire, WInt(u32) }
-pub enum Prim { FAdd, FSub, FMul, FDiv, FNeg, FEq, FLit(BigUint),
+pub enum Prim { FAdd, FSub, FMul, FDiv, FNeg, FInv, FEq, FLit(BigUint),
                 WAdd, WSub, WNeg, WScale }
 pub enum Ctx  { Constraint, Hint }
 pub enum Op {
@@ -155,6 +163,7 @@ pure value is a witness-generation failure, as in mavros.
 | `Cast(n, m)` | `(Cast m a)` | low `m` bits, zero-extended | `Cast` to `Int(m)` |
 | `SExt(n, m)` | `(SExt m a)` | low `m` bits, sign-extended | `SExt { from_bits: n, to_bits: m }` |
 | `Not(n)` | `(Not a)` | bitwise complement | `Not` |
+| `Bv(op, n)`, `BvULe`, `BvSLe` | `(bvAdd a b)` … `(bvUShr a b)`, `(bvULe a b)`, `(bvSLe a b)` | Lean's `BitVec` operations (wrapping, `x / 0 = 0`, `x % 0 = x`, `0` past the width) | not needed: may reject |
 | `BoolNot` … `BoolEq` | `not and or bEq` | `Bool` ops | ops on `Int(1)` |
 | `Pair`, `Fst`, `Snd` | `pair fst snd` | build or project a pair | `MkTuple`, `TupleProj` |
 | `VecLit`, `VecGet(i)` | `(vecLit …)`, `(vecGet i v)` | array literal, static index | `MkSeq`, `ArrayGet` with const index |
@@ -171,14 +180,17 @@ Not yet emitted (Freigen M2): `vecSet` (static update) and `vecGetAt`/`vecSetAt`
 - it returns `(next, keep_going)`;
 - the loop's value is the last `next`.
 
-A counted loop `for i in lo..<hi` arrives as `If(lo ULt hi, Loop …, init)`. The
-counter increment is a plain `UAdd` that never overflows.
+A counted loop `for i in lo..<hi` over an `(int n)` counter arrives as
+`If(lo ULt hi, Loop …, init)`. The counter increment is a plain `UAdd` that
+never overflows.
 
-### Lean's operators
+### Lean's operations as mavros ops
 
-Lean's integer operators are total, mavros' reject. Freigen lowers each Lean
-operator on `BitVec n` to mavros ops that cannot reject, so mavros only ever sees
-these shapes (proved equal to Lean's operator in `Freigen/Ast/Int.lean`):
+Lean's integer operators are total, mavros' reject. A Freigen program written
+for mavros spells Lean's operations on `BitVec n` by their names in
+`Freigen.Mavros` (`Mavros.add a b`, whose value is `a + b`), and Freigen lowers
+each to mavros ops that cannot reject. Mavros sees these shapes (each proved
+equal to Lean's operation in `Freigen/Ast/Int.lean`):
 
 | Lean | Emitted |
 |---|---|
@@ -188,6 +200,10 @@ these shapes (proved equal to Lean's operator in `Freigen/Ast/Int.lean`):
 | `a / b`, `a % b` (`x / 0 = 0`, `x % 0 = x`) | `Eq b 0` then `if`: the default, or `UDiv`/`URem` |
 | `a <<< b`, `a >>> b` (`0` past the width) | `ULt b n` then `if`: `UShl`/`UShr`, or `0` |
 | `a ≤ b`, `a.sle b` | `not (ULt b a)`, `not (SLt b a)` |
+| `a⁻¹` on `Field` (`0⁻¹ = 0`) | `fEq a 0` then `if`: `0`, or `fDiv 1 a` |
+
+A program may also use a mavros op alone, with a proof that mavros accepts it
+(`IntSemantics.checked`): it prints as the bare op (`(UAdd a b)`).
 
 Witness integers have no such sugar: a Freigen program uses mavros' witness ops
 directly and writes wrapping out itself (the `add_xor` fixture below).
@@ -212,6 +228,7 @@ The authoritative version is in each variant's documentation in
 | `FAdd FSub FMul` | `(fAdd a b)` … | `Field` | field arithmetic | `BinaryArithOp` on `Field` |
 | `FDiv` | `(fDiv a b)` | `Field` | `a / b`; rejects `b = 0` | division on `Field` (guarded as in `LowerPureGuards`) |
 | `FNeg` | `(fNeg a)` | `Field` | `-a` | `0 - a` |
+| `FInv` | `(fInv a)` | `Field` | `a⁻¹`, `0⁻¹ = 0` (Freigen's own) | not needed: may reject |
 | `FEq` | `(fEq a b)` | `Field, Field → Bool` | equality | `Cmp Eq` on `Field` |
 | `FLit(c)` | `(fLit c)` | `→ Field` | the element `c mod p` | field constant |
 | `WAdd WSub WNeg` | `(wAdd a b)` … | `Wire` | linear combinations | ops on `WitnessOf(Field)` |

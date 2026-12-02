@@ -31,9 +31,12 @@ Keep the two files in sync.
   builtin replacement, no interop with Noir code, and no enable flags or guards.
 - **Witness integers in Lean.** They are an abstract sort `ctx.WI n` whose
   valuation gives `BitVec n`. Splitting into limbs and spilling are mavros' job.
-- **Integer semantics.** They follow mavros' `int-semantics` exactly, including
-  rejections. The mavros side writes down the table and test vectors (D1), and
-  M0 makes Freigen's definitions match them.
+- **Integer semantics.** Mavros' operations are available in Freigen with
+  mavros' `int-semantics` exactly, including rejections. The mavros side writes
+  down the table and test vectors (D1), and M0 makes Freigen's definitions
+  match them. They are added alongside Freigen's own operations, not in place
+  of them: Lean's operators keep Lean's semantics in every language, and a
+  program written for mavros asks for mavros' operations by name.
 - **New DSL ops.** They are named after the mavros ops, and only those blake2s
   needs are added.
 - **No hints in the blake2s program.** It uses only witness-integer ops, so it is
@@ -50,7 +53,8 @@ Keep the two files in sync.
 
 ### M0. Mavros-compliant DSL (done, except the generated D1 vectors)
 
-The DSL's language, primitives and semantics follow mavros. What landed:
+Programs for mavros can be written with mavros' language, primitives and
+semantics, without changing what existing programs mean. What landed:
 
 - **Semantics.** `Freigen/IntSemantics.lean` transcribes `int-semantics`: `eval`
   for all 16 `IntOp`s with the four rejections, `CmpOp`s, integer casts and
@@ -58,28 +62,44 @@ The DSL's language, primitives and semantics follow mavros. What landed:
   in its own tests; `Freigen/Examples/IntSemantics/Vectors.lean` checks every
   line of `vectors.jsonl` (seeded with the same cases) and will take the
   generated D1 sweep from the mavros side.
-- **Core integers.** `Tp.uInt32` is gone: the core has `int n` at any width
-  (`BitVec n`), and its integer builtins are mavros' operations with mavros'
-  semantics: `arith op n` (`UAdd` … `SShr`), `cmp op n` (`Eq`, `ULt`, `SLt`),
-  `cast`, `sext`, `bnot`. Array indices and lengths are `int 32`.
-- **Lean's operators.** Source integers are `BitVec n`, whose operators are total.
-  `Freigen/Ast/Int.lean` lifts each to mavros ops that cannot reject, proved
-  equal: `+`, `-`, `*` through wider checked ops, `/` and `%` behind a
-  zero test, shifts behind an amount test, `≤`/`sle` as negated `<`. The other
-  operators (`&&&`, `|||`, `^^^`, `~~~`, `==`, `<`, `slt`, `setWidth`,
-  `signExtend`) map directly. Counted loops run over `BitVec n`, the counter's
-  increment a checked `UAdd` that provably never overflows.
-- **Field primitives.** `fInv` is gone (mavros has no inverse). The circuit
-  language has `fDiv` (rejects a zero divisor), `fEq` and `fLit n`; Lean's
-  `a⁻¹` lifts to a zero test and `fDiv`, and numerals lift to `fLit`.
+- **Core integers.** The core's integers are `int n` at any width
+  (`BitVec n`); `u32` is gone. A source's `UInt32` is `int 32`: values are
+  represented by their bits, through pairs (not in arrays or vectors), and
+  `UInt32`'s operations are `BitVec 32`'s, definitionally. A program taking
+  `UInt32`s is certified on its input's bits (`UInt32.ofBitVec`), and one
+  returning them by their bits (`OutRep`). There are two families of
+  builtins:
+  - mavros' operations, with mavros' semantics: `arith op n` (`UAdd` … `SShr`,
+    which may reject), `cmp op n` (`Eq`, `ULt`, `SLt`), `cast`, `sext`, `bnot`;
+  - Lean's, where they differ from mavros': `bv op n` (`bvAdd`, `bvSub`,
+    `bvMul`, `bvUDiv`, `bvUMod`, `bvShl`, `bvUShr`: wrapping, division by zero
+    giving `0`), `ule`, `sle`.
+- **Lean's operators** on `BitVec n` keep Lean's semantics: `+`, `-`, `*`, `/`,
+  `%`, shifts and `≤` lift to `bv…`; those that mavros' agree with (`&&&`,
+  `|||`, `^^^`, `~~~`, `==`, `<`, `slt`, `setWidth`, `signExtend`) lift to
+  mavros'. Counted loops run over `BitVec n` (the counter advanced by a
+  `UAdd` that provably never overflows), and over `UInt32` as the same loop
+  over the counter's bits.
+- **Mavros' operations from source** (`Freigen/Ast/Int.lean`):
+  - `IntSemantics.checked op a b h` is mavros' operation alone, `h` its proof
+    that mavros accepts it (like an array access's bounds proof);
+  - `IntSemantics.cmp`, `cast`, `sext` are mavros' comparisons and casts;
+  - `Mavros.add`, `sub`, `mul`, `div`, `rem`, `shl`, `ushr`, `ule`, `sle` are
+    Lean's operations by another name, lifted to mavros ops that cannot reject,
+    proved equal: `+`, `-`, `*` through wider checked ops, `/` and `%` behind
+    a zero test, shifts behind an amount test, `≤`/`sle` as negated `<`.
+- **Field primitives.** `fInv` is unchanged (`a⁻¹`, `0⁻¹ = 0`). The circuit
+  language adds mavros' `fDiv` (rejects a zero divisor), `fEq` and `fLit n`;
+  numerals lift to `fLit`, and `Mavros.inv a` (`a⁻¹` by another name) to a
+  zero test and `fDiv`.
 - **Witness integers.** The context has `WI n` with `ρ.int : WI n → BitVec n`.
   DSL ops (`Circuit.intOp`, `intOpC`, `intCast`, `intSExt`, `intConst`,
   `assertIntEq`) return fresh witness integers certified by assertions stated
   through `IntSemantics` (`IntOpAssertion` etc.); a rejection makes the assertion
   unsatisfiable. The circuit language has the base type `wint n`, the matching
   constraint ops, lift rules (bind and tail position) and printing;
-  `Freigen/Circuit/Examples/Int.lean` lifts and prints three programs.
-- **Printing.** `(int n)`, `(wint n)`, mavros' op names, `(Cast m v)`,
+  `Freigen/Circuit/Examples/Int.lean` lifts and prints four programs.
+- **Printing.** `(int n)`, `(wint n)`, `bv…`, mavros' op names, `(Cast m v)`,
   `(SExt m v)`, `(op (UAdd n) p)`, `(op (UAdd n pure) p)`, `(op (Cast n m) a)`,
   `(op (ToWitness n) c)`, `(op (AssertEq n) p)`, `(fLit n)`. The mavros brief
   documents the whole vocabulary.
@@ -100,8 +120,8 @@ Still open from M0:
   - Typing hooks: `prim_sig`, and `op_sig` returning `OpSig { input, output,
     blocks: Vec<BlockSig { tag, name, ctx, input, output }> }` in printing order.
   - Printing hooks for the same things.
-  - The core builtins (`arith`, `cmp`, `cast`, `sext`, `bnot`, … `vecGetAt`) are
-    fixed in the core, as in Lean's `Ast.Builtin`. Primitives, ops and base types are injected by the language.
+  - The core builtins (`bv…`, `ule`, `sle`, `arith`, `cmp`, `cast`, `sext`,
+    `bnot`, … `vecGetAt`) are fixed in the core, as in Lean's `Ast.Builtin`. Primitives, ops and base types are injected by the language.
 - **The syntax tree.** It is flat and has the same shape as the printed form.
   - `Program { vars: VarTable, defines, main, header }`, where the var table maps
     each `VarId` to its name and type.
@@ -170,6 +190,11 @@ Done when: the build is green and the fixtures print and round-trip.
      four words);
    - sets `h[i] ^= v[i] ^ v[i+8]`.
 4. Unpack into 32 bytes (`UShr`, then `Cast 32 8`).
+
+**Mavros' operations only.** Pure integer arithmetic is written with
+`Mavros.*` and `IntSemantics.checked`, never with Lean's operators on `BitVec`
+or `UInt32` (which lift to Lean's own builtins): the printed program then uses
+no `bv…` builtin. A test checks this on the printed program.
 
 **Gaps in the lifting macro**, found by earlier probes: helpers with `Nat`
 parameters, `for` over vectors, `++`/`replicate`, structures. Work around them:

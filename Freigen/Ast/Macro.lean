@@ -187,6 +187,7 @@ partial def reflectTp (l : Lang) (ty : Lean.Expr) : MetaM Lean.Expr := do
   if let some b ← reflectBase l ty then return mkApp (l.tpC ``Tp.base) b
   let ty ← whnf ty
   match ty.getAppFn.constName?, ty.getAppArgs with
+  | some ``UInt32, #[] => return mkApp (l.tpC ``Tp.int) (mkNatLit 32)
   | some ``BitVec, #[n] => return mkApp (l.tpC ``Tp.int) n
   | some ``Bool, #[] => return l.tpC ``Tp.bool
   | some ``PUnit, #[] => return l.tpC ``Tp.unit
@@ -201,6 +202,7 @@ partial def reflectData (l : Lang) (ty : Lean.Expr) : MetaM Lean.Expr := do
     return mkApp (l.dataC ``DataTp.base) b
   let ty ← whnf ty
   match ty.getAppFn.constName?, ty.getAppArgs with
+  | some ``UInt32, #[] => return mkApp (l.dataC ``DataTp.int) (mkNatLit 32)
   | some ``BitVec, #[n] => return mkApp (l.dataC ``DataTp.int) n
   | some ``Bool, #[] => return l.dataC ``DataTp.bool
   | some ``PUnit, #[] => return l.dataC ``DataTp.unit
@@ -210,8 +212,105 @@ partial def reflectData (l : Lang) (ty : Lean.Expr) : MetaM Lean.Expr := do
   | some ``Vector, #[a, n] => return mkApp2 (l.dataC ``DataTp.vec) n (← reflectData l a)
   | _, _ => throwError "lift: not a data type{indentExpr ty}"
 
+/-- Whether `e` mentions `UInt32`. -/
+def hasU32 (e : Lean.Expr) : Bool :=
+  (e.find? fun x => x.isConst && (x.constName! == ``UInt32 || x.constName!.getPrefix == ``UInt32 ||
+    x.constName! == ``Nat.toUInt32)).isSome
+
+/-- Whether source values of type `ty` are AST values themselves: object types
+without `UInt32`s. -/
 def isObjType (l : Lang) (ty : Lean.Expr) : MetaM Bool := do
+  if hasU32 (← instantiateMVars ty) then return false
   try discard <| reflectTp l ty; return true catch _ => return false
+
+/-- Whether source values of type `ty` are represented by their encoding: object
+types with `UInt32`s, which are their bits (`BitVec 32`). They may be in
+pairs, but not in arrays or vectors. -/
+partial def isEncType (l : Lang) (ty : Lean.Expr) : MetaM Bool := do
+  let ty ← instantiateMVars ty
+  unless hasU32 ty do return false
+  try discard <| reflectTp l ty catch _ => return false
+  let rec check (ty : Lean.Expr) : MetaM Unit := do
+    let ty ← whnf ty
+    match ty.getAppFn.constName?, ty.getAppArgs with
+    | some ``Prod, #[a, b] => check a; check b
+    | some ``Array, #[a] | some ``Vector, #[a, _] =>
+      if hasU32 a then
+        throwError "lift: `UInt32` in an array or vector is not supported; use `BitVec 32`{indentExpr ty}"
+    | _, _ => pure ()
+  check ty
+  return true
+
+/-- `fun a => enc a`, the encoding of source values of type `ty`: `UInt32`s as
+their bits, through pairs. -/
+partial def encodeFn (ty : Lean.Expr) : MetaM Lean.Expr := do
+  withLocalDeclD `a ty fun a => do mkLambdaFVars #[a] (← go ty a)
+where
+  go (ty a : Lean.Expr) : MetaM Lean.Expr := do
+    let ty ← whnf ty
+    if !hasU32 ty then return a
+    if ty.isConstOf ``UInt32 then return mkApp (mkConst ``UInt32.toBitVec) a
+    let #[α, β] := ty.getAppArgs | throwError "lift: cannot encode{indentExpr ty}"
+    mkAppM ``Prod.mk #[← go α (← mkAppM ``Prod.fst #[a]), ← go β (← mkAppM ``Prod.snd #[a])]
+
+/-- `fun v => dec v`, the source value of type `ty` an encoding `v : vt` stands
+for: the inverse of `encodeFn ty`, definitionally. -/
+partial def decodeFn (ty vt : Lean.Expr) : MetaM Lean.Expr := do
+  withLocalDeclD `v vt fun v => do mkLambdaFVars #[v] (← go ty v)
+where
+  go (ty v : Lean.Expr) : MetaM Lean.Expr := do
+    let ty ← whnf ty
+    if !hasU32 ty then return v
+    if ty.isConstOf ``UInt32 then return mkApp (mkConst ``UInt32.ofBitVec) v
+    let #[α, β] := ty.getAppArgs | throwError "lift: cannot decode{indentExpr ty}"
+    let x ← go α (← mkAppM ``Prod.fst #[v])
+    let y ← go β (← mkAppM ``Prod.snd #[v])
+    return mkApp4 (mkConst ``Prod.mk [Level.zero, Level.zero]) α β x y
+
+/-- A source term with `UInt32`s rewritten to their bits', definitionally:
+arithmetic, literals, comparisons by `<` and `≤`, and conversions on `UInt32`s
+are `BitVec 32`'s under `UInt32.ofBitVec`, and `(UInt32.ofBitVec e).toBitVec`
+is `e`. Projections of pairs are reduced, and a pair of a pair's projections
+is the pair. (`UInt32`'s equality is not its bits', definitionally: it has
+table entries.) -/
+def normU32 (e : Lean.Expr) : MetaM Lean.Expr := do
+  unless hasU32 e do return e
+  let bits (t : Lean.Expr) : Lean.Expr :=
+    if t.isAppOfArity ``UInt32.ofBitVec 1 then t.appArg! else mkApp (mkConst ``UInt32.toBitVec) t
+  let ofBits (b : Lean.Expr) : Lean.Expr := mkApp (mkConst ``UInt32.ofBitVec) b
+  let isU32 (t : Lean.Expr) : Bool := t.isConstOf ``UInt32
+  let bv32 := mkApp (mkConst ``BitVec) (mkNatLit 32)
+  let ops := [``HAdd.hAdd, ``HSub.hSub, ``HMul.hMul, ``HDiv.hDiv, ``HMod.hMod]
+  let step (t : Lean.Expr) : MetaM Lean.Expr := do
+    let as := t.getAppArgs
+    match t.getAppFn.constName? with
+    | some ``UInt32.toBitVec =>
+      if as.size == 1 && as[0]!.isAppOfArity ``UInt32.ofBitVec 1 then return as[0]!.appArg!
+    | some ``Prod.fst =>
+      if as.size == 3 && as[2]!.isAppOfArity ``Prod.mk 4 then return as[2]!.getArg! 2
+    | some ``Prod.snd =>
+      if as.size == 3 && as[2]!.isAppOfArity ``Prod.mk 4 then return as[2]!.getArg! 3
+    | some ``Prod.mk =>
+      if as.size == 4 && as[2]!.isAppOfArity ``Prod.fst 3 && as[3]!.isAppOfArity ``Prod.snd 3 &&
+          as[2]!.appArg! == as[3]!.appArg! then
+        return as[2]!.appArg!
+    | some f =>
+      if ops.contains f && as.size == 6 && isU32 as[0]! then
+        return ofBits (← mkAppM f #[bits as[4]!, bits as[5]!])
+      if f == ``OfNat.ofNat && as.size == 3 && isU32 as[0]! then
+        return ofBits (← mkAppOptM ``OfNat.ofNat #[bv32, as[1]!, none])
+      if f == ``UInt32.toNat && as.size == 1 then
+        return ← mkAppM ``BitVec.toNat #[bits as[0]!]
+      if f == ``Nat.toUInt32 && as.size == 1 then
+        return ofBits (← mkAppM ``BitVec.ofNat #[mkNatLit 32, as[0]!])
+      if f == ``Decidable.decide && as.size == 2 then
+        let p := as[0]!
+        if (p.isAppOfArity ``LT.lt 4 || p.isAppOfArity ``LE.le 4) && isU32 (p.getArg! 0) then
+          let q ← mkAppM p.getAppFn.constName! #[bits (p.getArg! 2), bits (p.getArg! 3)]
+          return ← mkDecide q
+    | none => pure ()
+    return t
+  Meta.transform e (post := fun t => return .done (← step t))
 
 /-- The data type of an object type, if it is one. -/
 partial def dataOfTp (l : Lang) (t : Lean.Expr) : MetaM Lean.Expr := do
@@ -310,12 +409,19 @@ def repData (l : Lang) (s : Lean.Expr) : MetaM Lean.Expr := do
   instantiateMVars t
 
 /-- How source values of type `σ` are represented: an object type `t` and a
-relation `M.V t → σ → Prop`. Equality for object types; otherwise the graph
-of the erasure. -/
+relation `M.V t → σ → Prop`. Equality for object types; the graph of the
+encoding for object types with `UInt32`s; otherwise the graph of the
+erasure. -/
 def relFor (l : Lang) (σ : Lean.Expr) : MetaM (Lean.Expr × Lean.Expr) := do
   if ← isObjType l σ then
     let t ← reflectTp l σ
     return (t, ← mkAppOptM ``Eq #[l.val t])
+  if ← isEncType l σ then
+    let t ← reflectTp l σ
+    let E ← encodeFn σ
+    let R ← withLocalDeclD `v (l.val t) fun v => withLocalDeclD `a σ fun a => do
+      mkLambdaFVars #[v, a] (← mkEq v (E.beta #[a]))
+    return (t, R)
   let s ← reflectRep l σ
   let t ← whnf (← mkAppM ``Subtype.val #[← repData l s])
   let R ← withLocalDeclD `v (l.val t) fun v => withLocalDeclD `a σ fun a => do
@@ -335,21 +441,35 @@ def relForDep (l : Lang) (τ σ : Lean.Expr) : MetaM (Lean.Expr × Lean.Expr) :=
 depends on the argument"
     return (t, ← mkLambdaFVars #[y] (← instantiateMVars R))
 
+/-- The representation of a program's results of type `σ`: the lift's, or by
+the encoding for `UInt32`s, through pairs. -/
+partial def outRep (l : Lang) (σ : Lean.Expr) : MetaM Lean.Expr := do
+  let σ' ← whnf σ
+  if !hasU32 σ' then
+    return ← mkAppOptM ``OutRep.rep #[none, none, l.lift, none, none, ← reflectRep l σ]
+  if σ'.isConstOf ``UInt32 then return ← mkAppOptM ``OutRep.u32 #[none, none, l.lift]
+  let #[α, β] := σ'.getAppArgs | throwError "lift: no representation of the result type{indentExpr σ}"
+  mkAppOptM ``OutRep.prod #[none, none, l.lift, none, none, none, none, ← outRep l α, ← outRep l β]
+
 /-- The representation of a result type `σ y` that may depend on a source
 argument `y : τ`: its data type, which may not, the representation as a
 function of `y`, and the eraser, unfolded. -/
 def eraserForDep (l : Lang) (τ σ : Lean.Expr) : MetaM (Lean.Expr × Lean.Expr × Lean.Expr) := do
   let n := if let .lam n .. := σ then n else `y
   withLocalDeclD n τ fun y => do
-    let s ← reflectRep l (σ.beta #[y])
-    let t ← repData l s
+    let σy := σ.beta #[y]
+    let s ← outRep l σy
+    let t ← if ← isEncType l σy then reflectData l σy
+      else repData l (← reflectRep l σy)
     if t.containsFVar y.fvarId! then
-      throwError "lift: the AST type of{indentExpr (σ.beta #[y])}
+      throwError "lift: the AST type of{indentExpr σy}
 depends on the argument"
     -- Over the source's own types, which matching need not unfold, and
     -- unfolded (`w.val`), so relations match the rules'.
-    let eo ← withLocalDeclD `b (σ.beta #[y]) fun b => do
-      mkLambdaFVars #[y, b] (← repOf (← mkAppOptM ``Lift.erase #[none, none, l.lift, none, none, s, b]))
+    let eo ← withLocalDeclD `b σy fun b => do
+      let e ← if ← isEncType l σy then pure ((← encodeFn σy).beta #[b])
+        else repOf (← mkAppOptM ``Lift.erase #[none, none, l.lift, none, none, ← reflectRep l σy, b])
+      mkLambdaFVars #[y, b] e
     return (t, ← mkLambdaFVars #[y] s, eo)
 
 /-- Split `Free E γ α`, unfolding abbreviations. -/
@@ -448,8 +568,9 @@ partial def listElems? (e : Lean.Expr) : MetaM (Option (List Lean.Expr)) := do
 
 /-- A builtin: a source pattern, and the builtin as a function of the
 pattern's static variables: its type variables (as object types), natural
-numbers (lengths, indices), and proofs about these alone. Its operands are
-the pattern's other variables that are not proofs, in order. -/
+numbers (lengths, indices, widths), mavros' operation names, and proofs about
+these alone. Its operands are the pattern's other variables that are not
+proofs, in order. -/
 def builtinEntry (l : Lang) (pat b : Lean.Expr) : MetaM Entry := do
   lambdaTelescope pat fun xs body => do
     let mut isStatic : Array Bool := #[]
@@ -457,7 +578,8 @@ def builtinEntry (l : Lang) (pat b : Lean.Expr) : MetaM Entry := do
     let isProof ← xs.mapM fun x => do isProp (← inferType x)
     for x in xs, p in isProof do
       let ty ← inferType x
-      let static ← if ty.isType || ty.isConstOf ``Nat then pure true
+      let static ← if ty.isType || ty.isConstOf ``Nat || ty.isConstOf ``IntSemantics.IntOp ||
+          ty.isConstOf ``IntSemantics.CmpOp then pure true
         else if p then
           -- A proof about static variables only (`i < n`).
           pure <| (xs.zip isStatic).all fun (y, st) => st || !ty.containsFVar y.fvarId!
@@ -493,68 +615,121 @@ def literalEntry (pat tp : Lean.Expr) : MetaM Entry := do
     return { pattern := pat, isValue := true, rule := ``ExprCert.lit
              args := [(`tp, ← mkLambdaFVars xs (tp.beta xs)), (`v, ← mkLambdaFVars xs body)] }
 
-/-- The built-in entries for literals and builtins. Builtins and literal types
-are written as functions of the language. -/
-def staticEntries (l : Lang) : Term.TermElabM (Array Entry) := do
-  let elabE (stx : Term) : Term.TermElabM Lean.Expr := do
-    let e ← Term.elabTerm stx none
-    Term.synthesizeSyntheticMVarsNoPostponing
-    let e ← instantiateMVars e
-    if e.hasMVar then throwError "lift: ill-formed table entry{indentExpr e}"
-    return e
-  let lit (p a : Term) : Term.TermElabM Entry := do
-    literalEntry (← elabE p) ((← elabE a).beta #[l.L])
-  let bi (p b : Term) : Term.TermElabM Entry := do
-    builtinEntry l (← elabE p) ((← elabE b).beta #[l.L])
+/-- A table entry's term, elaborated. -/
+def elabEntryTerm (stx : Term) : Term.TermElabM Lean.Expr := do
+  let e ← Term.elabTerm stx none
+  Term.synthesizeSyntheticMVarsNoPostponing
+  let e ← instantiateMVars e
+  if e.hasMVar then throwError "lift: ill-formed table entry{indentExpr e}"
+  return e
+
+/-- A literal entry: a pattern, and its type as a function of the language. -/
+def litEntry (l : Lang) (p a : Term) : Term.TermElabM Entry := do
+  literalEntry (← elabEntryTerm p) ((← elabEntryTerm a).beta #[l.L])
+
+/-- A builtin entry: a pattern, and its builtin as a function of the language. -/
+def biEntry (l : Lang) (p b : Term) : Term.TermElabM Entry := do
+  builtinEntry l (← elabEntryTerm p) ((← elabEntryTerm b).beta #[l.L])
+
+/-- Literals. A source's `UInt32` literals are `BitVec 32` ones (`normU32`). -/
+def litsEntries (l : Lang) : Term.TermElabM (Array Entry) := do
   return #[
-    ← lit (← `(fun (n k : Nat) => (OfNat.ofNat k : BitVec n)))
+    ← litEntry l (← `(fun (n k : Nat) => (OfNat.ofNat k : BitVec n)))
       (← `(fun (L : Language) (n _k : Nat) => (DataTp.int n : L.DataTp))),
-    ← lit (← `(true)) (← `(fun (L : Language) => (DataTp.bool : L.DataTp))),
-    ← lit (← `(false)) (← `(fun (L : Language) => (DataTp.bool : L.DataTp))),
-    ← lit (← `(())) (← `(fun (L : Language) => (DataTp.unit : L.DataTp))),
-    ← lit (← `(PUnit.unit.{1})) (← `(fun (L : Language) => (DataTp.unit : L.DataTp))),
-    -- Integer operations that mavros never rejects. Lean's wrapping arithmetic,
-    -- shifts and `≤` are value rules (`Freigen.Ast.Int`).
-    ← bi (← `(fun (n : Nat) (a b : BitVec n) => a &&& b))
+    ← litEntry l (← `(true)) (← `(fun (L : Language) => (DataTp.bool : L.DataTp))),
+    ← litEntry l (← `(false)) (← `(fun (L : Language) => (DataTp.bool : L.DataTp))),
+    ← litEntry l (← `(())) (← `(fun (L : Language) => (DataTp.unit : L.DataTp))),
+    ← litEntry l (← `(PUnit.unit.{1})) (← `(fun (L : Language) => (DataTp.unit : L.DataTp)))]
+
+/-- Lean's `BitVec` operations: where mavros' agree, mavros'; otherwise Lean's. -/
+def bvsEntries (l : Lang) : Term.TermElabM (Array Entry) := do
+  return #[
+    ← biEntry l (← `(fun (n : Nat) (a b : BitVec n) => a + b))
+      (← `(fun (L : Language) (n : Nat) => @Builtin.bv L .add n)),
+    ← biEntry l (← `(fun (n : Nat) (a b : BitVec n) => a - b))
+      (← `(fun (L : Language) (n : Nat) => @Builtin.bv L .sub n)),
+    ← biEntry l (← `(fun (n : Nat) (a b : BitVec n) => a * b))
+      (← `(fun (L : Language) (n : Nat) => @Builtin.bv L .mul n)),
+    ← biEntry l (← `(fun (n : Nat) (a b : BitVec n) => a / b))
+      (← `(fun (L : Language) (n : Nat) => @Builtin.bv L .udiv n)),
+    ← biEntry l (← `(fun (n : Nat) (a b : BitVec n) => a % b))
+      (← `(fun (L : Language) (n : Nat) => @Builtin.bv L .umod n)),
+    ← biEntry l (← `(fun (n : Nat) (a b : BitVec n) => a <<< b))
+      (← `(fun (L : Language) (n : Nat) => @Builtin.bv L .shl n)),
+    ← biEntry l (← `(fun (n : Nat) (a b : BitVec n) => a >>> b))
+      (← `(fun (L : Language) (n : Nat) => @Builtin.bv L .ushr n)),
+    ← biEntry l (← `(fun (n : Nat) (a b : BitVec n) => decide (a ≤ b)))
+      (← `(fun (L : Language) (n : Nat) => @Builtin.ule L n)),
+    ← biEntry l (← `(fun (n : Nat) (a b : BitVec n) => a.sle b))
+      (← `(fun (L : Language) (n : Nat) => @Builtin.sle L n)),
+    ← biEntry l (← `(fun (n : Nat) (a b : BitVec n) => a &&& b))
       (← `(fun (L : Language) (n : Nat) => @Builtin.arith L .and n)),
-    ← bi (← `(fun (n : Nat) (a b : BitVec n) => a ||| b))
+    ← biEntry l (← `(fun (n : Nat) (a b : BitVec n) => a ||| b))
       (← `(fun (L : Language) (n : Nat) => @Builtin.arith L .or n)),
-    ← bi (← `(fun (n : Nat) (a b : BitVec n) => a ^^^ b))
+    ← biEntry l (← `(fun (n : Nat) (a b : BitVec n) => a ^^^ b))
       (← `(fun (L : Language) (n : Nat) => @Builtin.arith L .xor n)),
-    ← bi (← `(fun (n : Nat) (a : BitVec n) => ~~~a))
+    ← biEntry l (← `(fun (n : Nat) (a : BitVec n) => ~~~a))
       (← `(fun (L : Language) (n : Nat) => @Builtin.bnot L n)),
-    ← bi (← `(fun (n : Nat) (a b : BitVec n) => a == b))
+    ← biEntry l (← `(fun (n : Nat) (a b : BitVec n) => a == b))
       (← `(fun (L : Language) (n : Nat) => @Builtin.cmp L .eq n)),
-    ← bi (← `(fun (n : Nat) (a b : BitVec n) => decide (a = b)))
+    ← biEntry l (← `(fun (n : Nat) (a b : BitVec n) => decide (a = b)))
       (← `(fun (L : Language) (n : Nat) => @Builtin.cmp L .eq n)),
-    ← bi (← `(fun (n : Nat) (a b : BitVec n) => decide (a < b)))
+    ← biEntry l (← `(fun (n : Nat) (a b : BitVec n) => decide (a < b)))
       (← `(fun (L : Language) (n : Nat) => @Builtin.cmp L .uLt n)),
-    ← bi (← `(fun (n : Nat) (a b : BitVec n) => a.slt b))
+    ← biEntry l (← `(fun (n : Nat) (a b : BitVec n) => a.slt b))
       (← `(fun (L : Language) (n : Nat) => @Builtin.cmp L .sLt n)),
-    ← bi (← `(fun (n m : Nat) (a : BitVec n) => a.setWidth m))
+    ← biEntry l (← `(fun (n m : Nat) (a : BitVec n) => a.setWidth m))
       (← `(fun (L : Language) (n m : Nat) => @Builtin.cast L n m)),
-    ← bi (← `(fun (n m : Nat) (a : BitVec n) => a.signExtend m))
+    ← biEntry l (← `(fun (n m : Nat) (a : BitVec n) => a.signExtend m))
       (← `(fun (L : Language) (n m : Nat) => @Builtin.sext L n m)),
-    ← bi (← `(fun (a : Bool) => !a)) (← `(fun (L : Language) => @Builtin.not L)),
-    ← bi (← `(fun (a b : Bool) => a && b)) (← `(fun (L : Language) => @Builtin.and L)),
-    ← bi (← `(fun (a b : Bool) => a || b)) (← `(fun (L : Language) => @Builtin.or L)),
-    ← bi (← `(fun (a b : Bool) => a == b)) (← `(fun (L : Language) => @Builtin.bEq L)),
-    ← bi (← `(fun {α β : Type} (a : α) (b : β) => (a, b)))
+    -- `UInt32`'s equality, which is not definitionally its bits' (`normU32`
+    -- takes care of the rest).
+    ← biEntry l (← `(fun (a b : BitVec 32) => UInt32.ofBitVec a == UInt32.ofBitVec b))
+      (← `(fun (L : Language) => @Builtin.cmp L .eq 32)),
+    ← biEntry l (← `(fun (a b : BitVec 32) => decide (UInt32.ofBitVec a = UInt32.ofBitVec b)))
+      (← `(fun (L : Language) => @Builtin.cmp L .eq 32))]
+
+/-- Mavros' operations, as the source asks for them (`Freigen.IntSemantics`). -/
+def mavrosEntries (l : Lang) : Term.TermElabM (Array Entry) := do
+  return #[
+    ← biEntry l (← `(fun (n : Nat) (op : IntSemantics.IntOp) (a b : BitVec n)
+          (h : (IntSemantics.eval op a b).isOk) => IntSemantics.checked op a b h))
+      (← `(fun (L : Language) (n : Nat) (op : IntSemantics.IntOp) => @Builtin.arith L op n)),
+    ← biEntry l (← `(fun (n : Nat) (op : IntSemantics.CmpOp) (a b : BitVec n) => IntSemantics.cmp op a b))
+      (← `(fun (L : Language) (n : Nat) (op : IntSemantics.CmpOp) => @Builtin.cmp L op n)),
+    ← biEntry l (← `(fun (n m : Nat) (a : BitVec n) => IntSemantics.cast m a))
+      (← `(fun (L : Language) (n m : Nat) => @Builtin.cast L n m)),
+    ← biEntry l (← `(fun (n m : Nat) (a : BitVec n) => IntSemantics.sext m a))
+      (← `(fun (L : Language) (n m : Nat) => @Builtin.sext L n m))]
+
+/-- Booleans, pairs, arrays and vectors. -/
+def dataEntries (l : Lang) : Term.TermElabM (Array Entry) := do
+  return #[
+    ← biEntry l (← `(fun (a : Bool) => !a)) (← `(fun (L : Language) => @Builtin.not L)),
+    ← biEntry l (← `(fun (a b : Bool) => a && b)) (← `(fun (L : Language) => @Builtin.and L)),
+    ← biEntry l (← `(fun (a b : Bool) => a || b)) (← `(fun (L : Language) => @Builtin.or L)),
+    ← biEntry l (← `(fun (a b : Bool) => a == b)) (← `(fun (L : Language) => @Builtin.bEq L)),
+    ← biEntry l (← `(fun {α β : Type} (a : α) (b : β) => (a, b)))
       (← `(fun (L : Language) (a b : L.Tp) => @Builtin.pair L a b)),
-    ← bi (← `(fun {α β : Type} (p : α × β) => p.1)) (← `(fun (L : Language) (a b : L.Tp) => @Builtin.fst L a b)),
-    ← bi (← `(fun {α β : Type} (p : α × β) => p.2)) (← `(fun (L : Language) (a b : L.Tp) => @Builtin.snd L a b)),
-    ← bi (← `(fun {α : Type} => (#[] : Array α))) (← `(fun (L : Language) (a : L.Tp) => @Builtin.arrEmpty L a)),
-    ← bi (← `(fun {α : Type} (xs : Array α) (x : α) => xs.push x))
+    ← biEntry l (← `(fun {α β : Type} (p : α × β) => p.1)) (← `(fun (L : Language) (a b : L.Tp) => @Builtin.fst L a b)),
+    ← biEntry l (← `(fun {α β : Type} (p : α × β) => p.2)) (← `(fun (L : Language) (a b : L.Tp) => @Builtin.snd L a b)),
+    ← biEntry l (← `(fun {α : Type} => (#[] : Array α))) (← `(fun (L : Language) (a : L.Tp) => @Builtin.arrEmpty L a)),
+    ← biEntry l (← `(fun {α : Type} (xs : Array α) (x : α) => xs.push x))
       (← `(fun (L : Language) (a : L.Tp) => @Builtin.arrPush L a)),
-    ← bi (← `(fun {α : Type} (xs : Array α) => BitVec.ofNat 32 xs.size))
+    ← biEntry l (← `(fun {α : Type} (xs : Array α) => BitVec.ofNat 32 xs.size))
       (← `(fun (L : Language) (a : L.Tp) => @Builtin.arrLen L a)),
-    ← bi (← `(fun {α : Type} (xs : Array α) (i : BitVec 32) (h : i.toNat < xs.size) => xs[i.toNat]'h))
+    ← biEntry l (← `(fun {α : Type} (xs : Array α) (i : BitVec 32) (h : i.toNat < xs.size) => xs[i.toNat]'h))
       (← `(fun (L : Language) (a : L.Tp) => @Builtin.arrGet L a)),
-    ← bi (← `(fun {α : Type} (xs : Array α) (i : BitVec 32) (x : α) (h : i.toNat < xs.size) =>
+    ← biEntry l (← `(fun {α : Type} (xs : Array α) (i : BitVec 32) (x : α) (h : i.toNat < xs.size) =>
         xs.set i.toNat x h))
       (← `(fun (L : Language) (a : L.Tp) => @Builtin.arrSet L a)),
-    ← bi (← `(fun {α : Type} {n : Nat} (v : Vector α n) (i : Nat) (h : i < n) => v[i]'h))
+    ← biEntry l (← `(fun {α : Type} {n : Nat} (v : Vector α n) (i : Nat) (h : i < n) => v[i]'h))
       (← `(fun (L : Language) (a : L.Tp) (n i : Nat) (h : i < n) => @Builtin.vecGet L a n i h))]
+
+/-- The built-in entries for literals and builtins. Builtins and literal types
+are written as functions of the language. -/
+def staticEntries (l : Lang) : Term.TermElabM (Array Entry) :=
+  return (← litsEntries l) ++ (← bvsEntries l) ++ (← mavrosEntries l) ++ (← dataEntries l)
 
 /-- The elements of a vector literal `#v[x₁, …, xₖ]`, if `v` is one. -/
 def vecLitElems? (v : Lean.Expr) : Option (Array Lean.Expr) := do
@@ -718,6 +893,17 @@ def withAtom (x : Lean.Expr) (k : M α) : M α :=
 def isObj (ty : Lean.Expr) : M Bool := do
   return isValType ty || (← isObjType (← read).lang ty)
 
+/-- For a value `v` of an encoded type whose encoding is not an atom: the
+encoding, normalized, to be bound first, and `fun y => dec y`, which puts the
+bound encoding back in its place. -/
+def encToBind (v : Lean.Expr) : M (Option (Lean.Expr × Lean.Expr)) := do
+  let l := (← read).lang
+  let ty ← instantiateMVars (← inferType v)
+  unless ← isEncType l ty do return none
+  let e ← normU32 ((← encodeFn ty).beta #[v])
+  if ← isAtom e then return none
+  return some (e, ← decodeFn ty (← inferType e))
+
 /-- Move to a larger heap: every function certificate is moved along. -/
 def withHeap (h' hle : Lean.Expr) (k : M α) : M α := do
   let fns ← (← read).fns.mapM fun i => do
@@ -828,6 +1014,22 @@ def substEq (d : Lean.Expr) : M (Option (Lean.Expr × Lean.Expr)) := do
   unless v.isFVar && y.isFVar && v != y && (← isAtom v) do return none
   return some (v, y)
 
+/-- A premise `v = enc a` between an atom `v` and the encoding of a source
+variable `a` with `UInt32`s, which is not yet represented. -/
+def substEnc (d : Lean.Expr) (pending : Array Lean.Expr) :
+    M (Option (Lean.Expr × Lean.Expr)) := do
+  let d ← whnfR d
+  unless d.isAppOfArity ``Eq 3 do return none
+  let v := d.appFn!.appArg!.consumeMData
+  unless v.isFVar && (← isAtom v) do return none
+  let rhs := d.appArg!
+  for a in pending do
+    if rhs.containsFVar a.fvarId! then
+      let ty ← inferType a
+      if ← isEncType (← read).lang ty then
+        if ← isDefEq rhs ((← encodeFn ty).beta #[a]) then return some (v, a)
+  return none
+
 /-- `Eq.ndrec p h : motive y`, for `p : motive v` and `h : v = y`, assigning
 the AST holes of `motive v` from `p` (which `mkAppM` would not). -/
 def mkNdrec (v y motive p h : Lean.Expr) : MetaM Lean.Expr := do
@@ -862,7 +1064,7 @@ def represent (goal : Lean.Expr) : M (Except Lean.Expr Lean.Expr) := do
   let goal ← whnfR goal
   if goal.isAppOfArity ``Eq 3 then
     let xm := goal.appFn!.appArg!
-    let r ← repOf goal.appArg!
+    let r ← normU32 (← repOf goal.appArg!)
     if ← isAtom r then
       if ← isDefEq xm r then return .ok (← mkEqRefl r)
     else if !r.hasFVar then
@@ -878,11 +1080,13 @@ def represent (goal : Lean.Expr) : M (Except Lean.Expr Lean.Expr) := do
 /-! ## Builtins -/
 
 /-- Prove that a builtin succeeds: by computation, unfolding the values of
-bound variables, or from the source's bounds proof. -/
+bound variables, or from the source's proof (an array access's bounds, or that
+mavros accepts an operation). -/
 def builtinSucceeds (ty : Lean.Expr) : MetaM Lean.Expr := do
   if ← withConfig (fun c => { c with zetaDelta := true }) (isDefEq ty.appFn!.appArg! ty.appArg!) then
     return ← mkEqRefl ty.appArg!
-  for n in [``Builtin.denote_arrGet, ``Builtin.denote_arrSet] do
+  for n in [``Builtin.denote_arrGet, ``Builtin.denote_arrSet, ``Builtin.denote_arith,
+      ``Builtin.denote_cmp_eq_u32, ``Builtin.denote_cmp_eq_u32_decide] do
     let saved ← saveState
     let c ← mkConstWithFreshMVarLevels n
     let (args, _, concl) ← forallMetaTelescopeReducing (← inferType c)
@@ -935,10 +1139,14 @@ mutual
 /-- Certify the computation `s` in context `γ`, returning object type `o`,
 with results related by `R`. -/
 partial def trComp (s γ o R : Lean.Expr) : M Lean.Expr := do
-  let s := (← instantiateMVars s).consumeMData.headBeta
+  let s ← normU32 (← instantiateMVars s).consumeMData.headBeta
   if let .letE n ty v b nd := s then
     if v.isLambda && (← isFree (← inferType (← etaExpand v)).getForallBody) then
       return ← trJoin n ty v b s γ o R
+    -- A value with `UInt32`s: its encoding is bound, and the value is its
+    -- decoding.
+    if let some (e, D) ← encToBind v then
+      return ← bindValue e (fun y => .letE n ty (D.beta #[y]) b nd) γ o R
     -- Atoms, and values that are not AST values (proofs), are substituted.
     if (← isAtom v) || !(← isObj ty) then
       return ← trComp (b.instantiate1 v) γ o R
@@ -953,6 +1161,8 @@ partial def trComp (s γ o R : Lean.Expr) : M Lean.Expr := do
       return ← trStep v (fun v' => mkAppN f (as.set! 3 v')) γ o R
     let obj ← isObj (← inferType v)
     if obj && !(← isAtom v) then return ← bindValue v (mkAppN f <| as.set! 3 ·) γ o R
+    if let some (e, D) ← encToBind v then
+      return ← bindValue e (fun y => mkAppN f <| as.set! 3 (D.beta #[y])) γ o R
     let r ← RuleInst.new ``ExprCert.ret
     setBase r γ o R
     r.set `a v
@@ -982,6 +1192,7 @@ partial def trStep (v : Lean.Expr) (rebuild : Lean.Expr → Lean.Expr) (γ o R :
   let a := v.appArg!
   let withA (y : Lean.Expr) := rebuild (mkApp v.appFn! y)
   if (← isObj (← inferType a)) && !(← isAtom a) then return ← bindValue a withA γ o R
+  if let some (e, D) ← encToBind a then return ← bindValue e (fun y => withA (D.beta #[y])) γ o R
   let r ← RuleInst.new
     (if v.isAppOf ``ForInStep.yield then ``ExprCert.yield else ``ExprCert.done)
   setBase r γ o R
@@ -1037,13 +1248,17 @@ partial def applyEntry (e : Entry) (x : Lean.Expr) (rebuild : Lean.Expr → Lean
   if let some kind := e.kind then return ← applyRule e.rule kind x rebuild γ o R
   let (ms, _, body) ← lambdaMetaTelescope e.pattern
   unless ← matchDefEq body x do return none
-  let vals ← ms.mapM instantiateMVars
+  -- Matching through `UInt32`'s instances leaves `(UInt32.ofBitVec e).toBitVec`.
+  let vals ← ms.mapM fun m => do normU32 (← instantiateMVars m)
   -- Operands that are not variables are bound first, one at a time.
   for i in [:vals.size] do
     let ty ← instantiateMVars (← inferType ms[i]!)
     if (← isObjType (← read).lang ty) && !(← isAtom vals[i]!) then
       let swap (y : Lean.Expr) := rebuild (e.pattern.beta (vals.set! i y))
       return some (← bindValue vals[i]! swap γ o R)
+    if let some (enc, D) ← encToBind vals[i]! then
+      let swap (y : Lean.Expr) := rebuild (e.pattern.beta (vals.set! i (D.beta #[y])))
+      return some (← bindValue enc swap γ o R)
   let (rule, args) ← match e.isValue, cont with
     | false, none =>
       let some r := e.tailRule | throwError "lift: `{e.rule}` has no tail-position variant"
@@ -1099,12 +1314,12 @@ certified under its side of `p`. -/
 partial def trDite (x : Lean.Expr) (cont : Option Lean.Expr) (rebuild : Lean.Expr → Lean.Expr)
     (γ o R : Lean.Expr) : M Lean.Expr := do
   let as := x.getAppArgs
-  let c ← mkAppOptM ``decide #[as[1]!, as[2]!]
+  let c ← normU32 (← mkAppOptM ``decide #[as[1]!, as[2]!])
   let entries := (← entriesFor (mkConst ``decide)).filter (·.isValue)
   for e in entries do
     let (ms, _, body) ← lambdaMetaTelescope e.pattern
     unless ← matchDefEq body c do continue
-    let vals ← ms.mapM instantiateMVars
+    let vals ← ms.mapM fun m => do normU32 (← instantiateMVars m)
     for i in [:vals.size] do
       let ty ← instantiateMVars (← inferType ms[i]!)
       if (← isObjType (← read).lang ty) && !(← isAtom vals[i]!) then
@@ -1169,6 +1384,11 @@ partial def applyRule (rule : Name) (kind : RuleKind) (x : Lean.Expr)
         throwError "lift: cannot bind the operand{indentExpr v}\nof `{rule}`"
       let swap (y : Lean.Expr) := rebuild (x.replace fun t => if t == v then some y else none)
       return some (← bindValue v swap γ o R)
+    if let some (enc, D) ← encToBind v then
+      unless (x.find? (· == v)).isSome do
+        throwError "lift: cannot bind the operand{indentExpr v}\nof `{rule}`"
+      let swap (y : Lean.Expr) := rebuild (x.replace fun t => if t == v then some (D.beta #[y]) else none)
+      return some (← bindValue enc swap γ o R)
   setRels r
   if kind == .value then return some (← bindLet r x rebuild γ o R)
   discharge r
@@ -1228,6 +1448,14 @@ partial def premise (ty : Lean.Expr) (unfold : Lean.Expr → Lean.Expr := id)
     withLocalDeclD n d fun x => do
       let rest := b.instantiate1 x
       if ← isProp d then
+        -- `v = enc a`, for a source variable `a` with `UInt32`s: `a` is `dec v`.
+        if let some (v, a) ← substEnc d pending then
+          let D ← decodeFn (← inferType a) (← inferType v)
+          let dv := D.beta #[v]
+          let p ← premise (rest.replaceFVar a dv) unfold (pending.erase a) rename
+          let motive ← mkLambdaFVars #[a] rest
+          let h ← mkExpectedTypeHint (← mkCongrArg D x) (← mkEq dv a)
+          return ← mkLambdaFVars #[x] (← mkNdrec dv a motive p h)
         if let some (v, y) ← substEq d then
           let p ← premise (rest.replaceFVar y v) unfold (pending.erase y) rename
           let motive ← mkLambdaFVars #[y] rest
@@ -1380,8 +1608,10 @@ def astCtx (γs : Lean.Expr) : M Lean.Expr := do
   return γs
 
 structure ProgCtx where
-  /-- The entry point, at the language's parameters, and its body. -/
+  /-- The entry point, at the language's parameters, as a function of the AST
+  input (decoded, for `UInt32`s), the entry point itself, and its body. -/
   entry : Lean.Expr
+  src : Lean.Expr
   val : Lean.Expr
   γ : Lean.Expr
   iT : Lean.Expr
@@ -1413,13 +1643,14 @@ def defNames (val : Lean.Expr) : Name → Option Name
 
 /-- Replace a source definition applied to an argument by its body. -/
 def unfoldSrc (src val : Lean.Expr) (t : Lean.Expr) : Lean.Expr :=
+  let t := t.headBeta
   if t.isApp && t.appFn! == src then val.beta #[t.appArg!] else t
 
 partial def trProgram (p : ProgCtx) : List Name → M Lean.Expr
   | [] => do
     let r ← RuleInst.new ``ProgCert.main
     setProgBase r p
-    r.set `hb (← premise (← instantiateMVars (← inferType (← r.arg `hb))) (unfoldSrc p.entry p.val)
+    r.set `hb (← premise (← instantiateMVars (← inferType (← r.arg `hb))) (unfoldSrc p.src p.val)
       (rename := defNames p.val))
     r.finish
   | c :: cs => do
@@ -1474,9 +1705,10 @@ def liftWith (name entry : Name) (helpers wrappers : Array Name) (l : Lang)
   for e in entries do
     let n ← e.head
     table := table.insert n ((table.getD n #[]).push e)
-  -- Counted loops and Lean's integer operations, for every language.
+  -- Counted loops, and Lean's integer operations by mavros', for every language.
   let loops ← [``ExprCert.forIn', ``ExprCert.forIn'_tail, ``ExprCert.forIn,
-    ``ExprCert.forIn_tail, ``ExprCert.wrappingAdd, ``ExprCert.wrappingSub,
+    ``ExprCert.forIn_tail, ``ExprCert.forIn'_u32, ``ExprCert.forIn'_u32_tail, ``ExprCert.forIn_u32,
+    ``ExprCert.forIn_u32_tail, ``ExprCert.wrappingAdd, ``ExprCert.wrappingSub,
     ``ExprCert.wrappingMul, ``ExprCert.divOrZero, ``ExprCert.remOrSelf,
     ``ExprCert.shiftLeftOrZero, ``ExprCert.shiftRightOrZero, ``ExprCert.ule,
     ``ExprCert.sle].toArray.mapM fun r => (ruleEntry r : MetaM _)
@@ -1487,9 +1719,17 @@ def liftWith (name entry : Name) (helpers wrappers : Array Name) (l : Lang)
     { lang := l, Γ', F, sim, identity
       heap := mkApp2 (mkConst ``Heap.empty) l.L l.model, table, wrappers, unfoldable }
   let (p, prf) ← (show M _ from do
-    let (oT, rep, eo) ← eraserForDep l τ σ
-    let p : ProgCtx :=
-      { entry := src, val, γ := ← astCtx γs, iT := ← reflectData l τ, oT, rep, eo }
+    let iT ← reflectData l τ
+    -- A source taking `UInt32`s takes the AST input decoded.
+    let (entry, iTy, σ) ← if ← isEncType l τ then do
+        let iTy := l.val (← mkAppM ``Subtype.val #[iT])
+        let D ← decodeFn τ iTy
+        withLocalDeclD `i iTy fun i => do
+          return (← mkLambdaFVars #[i] (mkApp src (D.beta #[i])), iTy,
+            ← mkLambdaFVars #[i] (σ.beta #[D.beta #[i]]))
+      else pure (src, τ, σ)
+    let (oT, rep, eo) ← eraserForDep l iTy σ
+    let p : ProgCtx := { entry, src, val, γ := ← astCtx γs, iT, oT, rep, eo }
     return (p, ← instantiateMVars (← trProgram p helpers.toList))).run ctx
   -- The AST, read off the certificate and generalized over the variable type.
   let .app (.app (.app _ astSpec) _) _ ← instantiateMVars (← inferType prf) | unreachable!
@@ -1517,7 +1757,7 @@ def liftWith (name entry : Name) (helpers wrappers : Array Name) (l : Lang)
       hints := .regular 0, safety := .safe }
   let thm ← mkRule ``ProgramCert.of_progCert [(`L, l.L), (`M, l.model), (`ℓ, l.lift),
     (`γ, p.γ), (`iT, p.iT), (`oT, p.oT),
-    (`r, p.rep), (`p, mkConst astName), (`t, src), (`hp, prf)]
+    (`r, p.rep), (`p, mkConst astName), (`t, p.entry), (`hp, prf)]
   let thmTy ← instantiateMVars (← inferType thm)
   let thm ← mkLambdaFVars ps thm
   let thmTy ← mkForallFVars ps thmTy
@@ -1587,6 +1827,9 @@ def identsOf (stx : Option Syntax) : Term.TermElabM (Array Name) := do
 elab_rules : command
   | `(lift_program $n := $e $[$v]? $[$u]? $[$o]?) => do
     let ns ← getCurrNamespace
+    -- Messages show the source with `UInt32`s as their bits: `UInt32.ofBitVec x`,
+    -- not `{ toBitVec := x }`.
+    withScope (fun sc => { sc with opts := sc.opts.setBool `pp.structureInstances false }) <|
     liftTermElabM do
       let entry ← realizeGlobalConstNoOverloadWithInfo e
       let helpers ← identsOf (u.map (·.raw))
