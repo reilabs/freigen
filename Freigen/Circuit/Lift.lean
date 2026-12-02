@@ -102,6 +102,11 @@ def language : Language where
     | .constraint, .assertR1C, b => nomatch b
     | .constraint, .rangeCheck _, b => nomatch b
     | .constraint, .assertSpread _, b => nomatch b
+  finEnumBlock := fun
+    | .constraint, .hint _ _ => inferInstanceAs (FinEnum Unit)
+    | .constraint, .assertR1C => inferInstanceAs (FinEnum Empty)
+    | .constraint, .rangeCheck _ => inferInstanceAs (FinEnum Empty)
+    | .constraint, .assertSpread _ => inferInstanceAs (FinEnum Empty)
 
 /-! ## Printing -/
 
@@ -129,11 +134,6 @@ instance : Language.Print language where
     | .constraint, .rangeCheck n => .list [.atom "rangeCheck", .atom (toString n)]
     | .constraint, .assertSpread n => .list [.atom "assertSpread", .atom (toString n)]
     | .constraint, .hint n m => .list [.atom "hint", .atom (toString n), .atom (toString m)]
-  blocks := fun
-    | .constraint, .hint _ _ => [()]
-    | .constraint, .assertR1C => []
-    | .constraint, .rangeCheck _ => []
-    | .constraint, .assertSpread _ => []
   blockName := fun
     | .constraint, .hint _ _, _ => "body"
     | .constraint, .assertR1C, b => nomatch b
