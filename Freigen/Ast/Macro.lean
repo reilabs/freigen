@@ -157,13 +157,12 @@ structure Lang where
   lift : Lean.Expr
 
 def Lang.base (l : Lang) : Lean.Expr := mkApp (mkConst ``Language.Base) l.L
-def Lang.abi (l : Lang) : Lean.Expr := mkApp (mkConst ``Language.abi) l.L
 def Lang.tp (l : Lang) : Lean.Expr := mkApp (mkConst ``Language.Tp) l.L
 /-- The values of an object type in the model. -/
 def Lang.val (l : Lang) (tp : Lean.Expr) : Lean.Expr :=
   mkApp3 (mkConst ``Language.Model.V) l.L l.model tp
 def Lang.tpC (l : Lang) (c : Name) : Lean.Expr := mkApp (mkConst c) l.base
-def Lang.abiC (l : Lang) (c : Name) : Lean.Expr := mkApp2 (mkConst c) l.base l.abi
+def Lang.dataC (l : Lang) (c : Name) : Lean.Expr := mkApp (mkConst c) l.base
 
 /-- Whether `ty` is the type of values of some object type: a variable of it
 stands for an AST variable. -/
@@ -197,45 +196,37 @@ partial def reflectTp (l : Lang) (ty : Lean.Expr) : MetaM Lean.Expr := do
   | some ``Vector, #[a, n] => return mkApp2 (l.tpC ``Tp.vec) n (← reflectTp l a)
   | _, _ => throwError "lift: unsupported type{indentExpr ty}"
 
-partial def reflectAbi (l : Lang) (ty : Lean.Expr) : MetaM Lean.Expr := do
+partial def reflectData (l : Lang) (ty : Lean.Expr) : MetaM Lean.Expr := do
   if let some b ← reflectBase l ty then
-    unless ← isDefEq (mkApp l.abi b) (mkConst ``Bool.true) do
-      throwError "lift: not an ABI type{indentExpr ty}"
-    let h := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.true)
-    return mkApp4 (mkConst ``AbiTp.base) l.base l.abi b h
+    return mkApp (l.dataC ``DataTp.base) b
   let ty ← whnf ty
   match ty.getAppFn.constName?, ty.getAppArgs with
-  | some ``BitVec, #[n] => return mkApp (l.abiC ``AbiTp.int) n
-  | some ``Bool, #[] => return l.abiC ``AbiTp.bool
-  | some ``PUnit, #[] => return l.abiC ``AbiTp.unit
+  | some ``BitVec, #[n] => return mkApp (l.dataC ``DataTp.int) n
+  | some ``Bool, #[] => return l.dataC ``DataTp.bool
+  | some ``PUnit, #[] => return l.dataC ``DataTp.unit
   | some ``Prod, #[a, b] =>
-    return mkApp2 (l.abiC ``AbiTp.prod) (← reflectAbi l a) (← reflectAbi l b)
-  | some ``Array, #[a] => return mkApp (l.abiC ``AbiTp.array) (← reflectAbi l a)
-  | some ``Vector, #[a, n] => return mkApp2 (l.abiC ``AbiTp.vec) n (← reflectAbi l a)
-  | _, _ => throwError "lift: not an ABI type{indentExpr ty}"
+    return mkApp2 (l.dataC ``DataTp.prod) (← reflectData l a) (← reflectData l b)
+  | some ``Array, #[a] => return mkApp (l.dataC ``DataTp.array) (← reflectData l a)
+  | some ``Vector, #[a, n] => return mkApp2 (l.dataC ``DataTp.vec) n (← reflectData l a)
+  | _, _ => throwError "lift: not a data type{indentExpr ty}"
 
 def isObjType (l : Lang) (ty : Lean.Expr) : MetaM Bool := do
   try discard <| reflectTp l ty; return true catch _ => return false
 
-/-- The ABI type of an object type, if it is one. -/
-partial def abiOfTp (l : Lang) (t : Lean.Expr) : MetaM Lean.Expr := do
+/-- The data type of an object type, if it is one. -/
+partial def dataOfTp (l : Lang) (t : Lean.Expr) : MetaM Lean.Expr := do
   let t ← whnfR t
   let as := t.getAppArgs
   match t.getAppFn.constName? with
-  | some ``Tp.base =>
-    let b := as.back!
-    unless ← isDefEq (mkApp l.abi b) (mkConst ``Bool.true) do
-      throwError "lift: not an ABI type{indentExpr t}"
-    let h := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.true)
-    return mkApp4 (mkConst ``AbiTp.base) l.base l.abi b h
-  | some ``Tp.int => return mkApp (l.abiC ``AbiTp.int) as.back!
-  | some ``Tp.bool => return l.abiC ``AbiTp.bool
-  | some ``Tp.unit => return l.abiC ``AbiTp.unit
+  | some ``Tp.base => return mkApp (l.dataC ``DataTp.base) as.back!
+  | some ``Tp.int => return mkApp (l.dataC ``DataTp.int) as.back!
+  | some ``Tp.bool => return l.dataC ``DataTp.bool
+  | some ``Tp.unit => return l.dataC ``DataTp.unit
   | some ``Tp.prod =>
-    return mkApp2 (l.abiC ``AbiTp.prod) (← abiOfTp l as[as.size - 2]!) (← abiOfTp l as.back!)
-  | some ``Tp.array => return mkApp (l.abiC ``AbiTp.array) (← abiOfTp l as.back!)
-  | some ``Tp.vec => return mkApp2 (l.abiC ``AbiTp.vec) as[as.size - 2]! (← abiOfTp l as.back!)
-  | _ => throwError "lift: not an ABI type{indentExpr t}"
+    return mkApp2 (l.dataC ``DataTp.prod) (← dataOfTp l as[as.size - 2]!) (← dataOfTp l as.back!)
+  | some ``Tp.array => return mkApp (l.dataC ``DataTp.array) (← dataOfTp l as.back!)
+  | some ``Tp.vec => return mkApp2 (l.dataC ``DataTp.vec) as[as.size - 2]! (← dataOfTp l as.back!)
+  | _ => throwError "lift: not a data type{indentExpr t}"
 
 /-- A projection applied to a variable, as the projection function's
 application, as the source writes it. -/
@@ -287,11 +278,11 @@ def Lang.rep (l : Lang) (t σ : Lean.Expr) : MetaM Lean.Expr :=
 
 /-- The representation of the source type `σ` in the lift: the one
 constructor of the lift's representation type that represents `σ`. For an
-ABI object type, its AST type is the type's own, found first: unification
+object type, its AST type is the type's own, found first: unification
 cannot solve `M.V ?t = σ` for `?t`. -/
 def reflectRep (l : Lang) (σ : Lean.Expr) : MetaM Lean.Expr := do
-  let t ← if ← isObjType l σ then reflectAbi l σ
-    else mkFreshExprMVar (← mkAppM ``Language.AbiTp #[l.L])
+  let t ← if ← isObjType l σ then reflectData l σ
+    else mkFreshExprMVar (← mkAppM ``Language.DataTp #[l.L])
   let repTy ← whnf (← l.rep t σ)
   let mut found := #[]
   if let some I := repTy.getAppFn.constName? then
@@ -311,8 +302,8 @@ def reflectRep (l : Lang) (σ : Lean.Expr) : MetaM Lean.Expr := do
       {found.toList.map indentExpr}"
 
 /-- The AST type a representation is indexed by. -/
-def repAbi (l : Lang) (s : Lean.Expr) : MetaM Lean.Expr := do
-  let t ← mkFreshExprMVar (← mkAppM ``Language.AbiTp #[l.L])
+def repData (l : Lang) (s : Lean.Expr) : MetaM Lean.Expr := do
+  let t ← mkFreshExprMVar (← mkAppM ``Language.DataTp #[l.L])
   let σ ← mkFreshExprMVar (mkSort Level.one)
   unless ← isDefEq (← inferType s) (← l.rep t σ) do
     throwError "lift: internal error, not a representation{indentExpr s}"
@@ -326,7 +317,7 @@ def relFor (l : Lang) (σ : Lean.Expr) : MetaM (Lean.Expr × Lean.Expr) := do
     let t ← reflectTp l σ
     return (t, ← mkAppOptM ``Eq #[l.val t])
   let s ← reflectRep l σ
-  let t ← whnf (← mkAppM ``Subtype.val #[← repAbi l s])
+  let t ← whnf (← mkAppM ``Subtype.val #[← repData l s])
   let R ← withLocalDeclD `v (l.val t) fun v => withLocalDeclD `a σ fun a => do
     mkLambdaFVars #[v, a] (← mkEq v (← mkAppOptM ``Lift.erase #[none, none, l.lift, none, none, s, a]))
   return (t, R)
@@ -345,13 +336,13 @@ depends on the argument"
     return (t, ← mkLambdaFVars #[y] (← instantiateMVars R))
 
 /-- The representation of a result type `σ y` that may depend on a source
-argument `y : τ`: its ABI type, which may not, the representation as a
+argument `y : τ`: its data type, which may not, the representation as a
 function of `y`, and the eraser, unfolded. -/
 def eraserForDep (l : Lang) (τ σ : Lean.Expr) : MetaM (Lean.Expr × Lean.Expr × Lean.Expr) := do
   let n := if let .lam n .. := σ then n else `y
   withLocalDeclD n τ fun y => do
     let s ← reflectRep l (σ.beta #[y])
-    let t ← repAbi l s
+    let t ← repData l s
     if t.containsFVar y.fvarId! then
       throwError "lift: the AST type of{indentExpr (σ.beta #[y])}
 depends on the argument"
@@ -495,12 +486,12 @@ def builtinEntry (l : Lang) (pat b : Lean.Expr) : MetaM Entry := do
     return { pattern := pat, isValue := true, rule := ``ExprCert.builtin
              args := [(`b, bArg), (`args, argsArg), (`r, rArg)] }
 
-/-- A literal of an ABI type, given as a function of the pattern variables
+/-- A literal of a data type, given as a function of the pattern variables
 (a width). -/
-def literalEntry (pat abi : Lean.Expr) : MetaM Entry := do
+def literalEntry (pat tp : Lean.Expr) : MetaM Entry := do
   lambdaTelescope pat fun xs body => do
     return { pattern := pat, isValue := true, rule := ``ExprCert.lit
-             args := [(`tp, ← mkLambdaFVars xs (abi.beta xs)), (`v, ← mkLambdaFVars xs body)] }
+             args := [(`tp, ← mkLambdaFVars xs (tp.beta xs)), (`v, ← mkLambdaFVars xs body)] }
 
 /-- The built-in entries for literals and builtins. Builtins and literal types
 are written as functions of the language. -/
@@ -517,11 +508,11 @@ def staticEntries (l : Lang) : Term.TermElabM (Array Entry) := do
     builtinEntry l (← elabE p) ((← elabE b).beta #[l.L])
   return #[
     ← lit (← `(fun (n k : Nat) => (OfNat.ofNat k : BitVec n)))
-      (← `(fun (L : Language) (n _k : Nat) => (AbiTp.int n : L.AbiTp))),
-    ← lit (← `(true)) (← `(fun (L : Language) => (AbiTp.bool : L.AbiTp))),
-    ← lit (← `(false)) (← `(fun (L : Language) => (AbiTp.bool : L.AbiTp))),
-    ← lit (← `(())) (← `(fun (L : Language) => (AbiTp.unit : L.AbiTp))),
-    ← lit (← `(PUnit.unit.{1})) (← `(fun (L : Language) => (AbiTp.unit : L.AbiTp))),
+      (← `(fun (L : Language) (n _k : Nat) => (DataTp.int n : L.DataTp))),
+    ← lit (← `(true)) (← `(fun (L : Language) => (DataTp.bool : L.DataTp))),
+    ← lit (← `(false)) (← `(fun (L : Language) => (DataTp.bool : L.DataTp))),
+    ← lit (← `(())) (← `(fun (L : Language) => (DataTp.unit : L.DataTp))),
+    ← lit (← `(PUnit.unit.{1})) (← `(fun (L : Language) => (DataTp.unit : L.DataTp))),
     -- Integer operations that mavros never rejects. Lean's wrapping arithmetic,
     -- shifts and `≤` are value rules (`Freigen.Ast.Int`).
     ← bi (← `(fun (n : Nat) (a b : BitVec n) => a &&& b))
@@ -793,7 +784,7 @@ def setRels (r : RuleInst) : M Unit := do
     if vt.isAppOfArity ``Language.Model.V 3 then
       let a := vt.appArg!
       if a.isAppOfArity ``Subtype.val 3 && a.appArg!.isMVar then
-        discard <| isDefEq a.appArg! (← abiOfTp l t)
+        discard <| isDefEq a.appArg! (← dataOfTp l t)
       else if a.isMVar then
         discard <| isDefEq a t
     r.set n R
@@ -1206,7 +1197,7 @@ partial def reflectResult (r : RuleInst) (ruleSrc x : Lean.Expr) : M Unit := do
   if t.isMVar then
     discard <| isDefEq t (← reflectTp l σX)
   else if t.isAppOfArity ``Subtype.val 3 && t.appArg!.isMVar then
-    discard <| isDefEq t.appArg! (← reflectAbi l σX)
+    discard <| isDefEq t.appArg! (← reflectData l σX)
 
 /-- Discharge the explicit premises of a rule instance. -/
 partial def discharge (r : RuleInst) (skip : Array Name := #[]) : M Unit := do
@@ -1498,7 +1489,7 @@ def liftWith (name entry : Name) (helpers wrappers : Array Name) (l : Lang)
   let (p, prf) ← (show M _ from do
     let (oT, rep, eo) ← eraserForDep l τ σ
     let p : ProgCtx :=
-      { entry := src, val, γ := ← astCtx γs, iT := ← reflectAbi l τ, oT, rep, eo }
+      { entry := src, val, γ := ← astCtx γs, iT := ← reflectData l τ, oT, rep, eo }
     return (p, ← instantiateMVars (← trProgram p helpers.toList))).run ctx
   -- The AST, read off the certificate and generalized over the variable type.
   let .app (.app (.app _ astSpec) _) _ ← instantiateMVars (← inferType prf) | unreachable!

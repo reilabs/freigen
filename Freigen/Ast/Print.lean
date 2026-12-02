@@ -115,10 +115,9 @@ order. Operations may carry syntactic data, such as a type. -/
 class Language.Print (L : Language) where
   baseSexp : L.Base → Sexp
   /-- A primitive applied to its arguments. -/
-  primSexp : {inp : List L.Tp} → {out : L.Tp} → L.Prim inp out → List Sexp → Sexp
+  primSexp : {inp : List L.DataTp} → {out : L.DataTp} → L.Prim inp out → List Sexp → Sexp
   ctxName : L.Ctx → String
   opSexp : (γ : L.Ctx) → L.Op γ → Sexp
-  blocks : (γ : L.Ctx) → (e : L.Op γ) → List (L.Block γ e)
   blockName : (γ : L.Ctx) → (e : L.Op γ) → L.Block γ e → String
 
 /-! ## Types, values and builtins -/
@@ -161,14 +160,14 @@ none to infer their element type from, so they carry it; `vecGet` carries its
 index, and `Cast` and `SExt` the width they produce. Primitives print as the
 language says. -/
 def Builtin.sexp (b : Builtin L inp out) (args : List Sexp) : Sexp :=
-  match out, b with
-  | .array a, .arrEmpty => .list [.atom b.name, Tp.sexp a]
-  | .vec n a, .vecLit _ => if n = 0 then .list [.atom b.name, Tp.sexp a] else .list (.atom b.name :: args)
-  | _, .vecGet _ i _ => .list (.atom b.name :: .atom (toString i) :: args)
-  | _, .cast _ m => .list (.atom b.name :: .atom (toString m) :: args)
-  | _, .sext _ m => .list (.atom b.name :: .atom (toString m) :: args)
-  | _, .prim p => Language.Print.primSexp p args
-  | _, _ => .list (.atom b.name :: args)
+  match b with
+  | .arrEmpty (a := a) => .list [.atom b.name, Tp.sexp a]
+  | .vecLit (a := a) n => if n = 0 then .list [.atom b.name, Tp.sexp a] else .list (.atom b.name :: args)
+  | .vecGet _ i _ => .list (.atom b.name :: .atom (toString i) :: args)
+  | .cast _ m => .list (.atom b.name :: .atom (toString m) :: args)
+  | .sext _ m => .list (.atom b.name :: .atom (toString m) :: args)
+  | .prim p => Language.Print.primSexp p args
+  | _ => .list (.atom b.name :: args)
 
 def HList.atoms : HList (fun _ : L.Tp => String) ts → List Sexp
 | .nil => []
@@ -229,7 +228,7 @@ def Expr.sexps {γ tp} (n : Nat) : Expr L (fun _ => String) γ tp → List Sexp 
     (.letS x (.list [.atom "loop", .atom init, .funS y c bs]) :: ss, n)
 | .op (γ := γ) e inp blocks k =>
     let x := varName (L.output γ e).val n
-    let (bs, n) := (Language.Print.blocks γ e).attach.foldl (init := ([], n + 1))
+    let (bs, n) := (FinEnum.toList (L.Block γ e)).attach.foldl (init := ([], n + 1))
       fun (bs, n) ⟨b, _⟩ =>
         let y := varName (L.blockInputs γ e b).val n
         let (ss, n) := (blocks b y).sexps (n + 1)

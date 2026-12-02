@@ -35,16 +35,19 @@ inductive Base
 deriving DecidableEq
 
 abbrev Tp := Ast.Tp Base
-abbrev AbiTp := Ast.AbiTp Base fun _ => true
+abbrev DataTp := Ast.DataTp Base
 
 abbrev Tp.field : Tp := .base .field
 abbrev Tp.wire : Tp := .base .wire
 abbrev Tp.wint (n : Nat) : Tp := .base (.wint n)
+abbrev DataTp.field : DataTp := .base .field
+abbrev DataTp.wire : DataTp := .base .wire
+abbrev DataTp.wint (n : Nat) : DataTp := .base (.wint n)
 
 /-- Circuit primitives: mavros' field arithmetic, and linear combinations of
 wires. As in mavros, `fDiv` rejects a zero divisor. `fNeg` is `0 - a`, and
 `fLit n` the field element `n`. -/
-inductive Prim : List Tp → Tp → Type
+inductive Prim : List DataTp → DataTp → Type
 | fAdd : Prim [.field, .field] .field
 | fSub : Prim [.field, .field] .field
 | fMul : Prim [.field, .field] .field
@@ -83,7 +86,6 @@ abbrev Tag : Scope → Type
 def language : Language where
   Ctx := Scope
   Base := Base
-  abi := fun _ => true
   Prim := Prim
   Op := Tag
   input := fun
@@ -152,6 +154,17 @@ def language : Language where
     | .constraint, .intSExt .., b => nomatch b
     | .constraint, .intConst .., b => nomatch b
     | .constraint, .assertIntEq .., b => nomatch b
+  finEnumBlock := fun
+    | .constraint, .hint _ _ => inferInstanceAs (FinEnum Unit)
+    | .constraint, .assertR1C => inferInstanceAs (FinEnum Empty)
+    | .constraint, .rangeCheck _ => inferInstanceAs (FinEnum Empty)
+    | .constraint, .assertSpread _ => inferInstanceAs (FinEnum Empty)
+    | .constraint, .intOp .. => inferInstanceAs (FinEnum Empty)
+    | .constraint, .intOpC .. => inferInstanceAs (FinEnum Empty)
+    | .constraint, .intCast .. => inferInstanceAs (FinEnum Empty)
+    | .constraint, .intSExt .. => inferInstanceAs (FinEnum Empty)
+    | .constraint, .intConst .. => inferInstanceAs (FinEnum Empty)
+    | .constraint, .assertIntEq .. => inferInstanceAs (FinEnum Empty)
 
 /-! ## Printing -/
 
@@ -192,17 +205,6 @@ instance : Language.Print language where
     | .constraint, .intSExt n m => opList "SExt" [n, m]
     | .constraint, .intConst n => opList "ToWitness" [n]
     | .constraint, .assertIntEq n => opList "AssertEq" [n]
-  blocks := fun
-    | .constraint, .hint _ _ => [()]
-    | .constraint, .intOp .. => []
-    | .constraint, .intOpC .. => []
-    | .constraint, .intCast .. => []
-    | .constraint, .intSExt .. => []
-    | .constraint, .intConst .. => []
-    | .constraint, .assertIntEq .. => []
-    | .constraint, .assertR1C => []
-    | .constraint, .rangeCheck _ => []
-    | .constraint, .assertSpread _ => []
   blockName := fun
     | .constraint, .hint _ _, _ => "body"
     | .constraint, .assertR1C, b => nomatch b
@@ -244,9 +246,9 @@ def model : language.Model where
 
 /-- How source types are represented, indexed by their AST type and the
 source type. -/
-inductive Rep : AbiTp → Type → Type
+inductive Rep : DataTp → Type → Type
 /-- An object type, by itself. -/
-| self (t : AbiTp) : Rep t ((model P).V t.val)
+| self (t : DataTp) : Rep t ((model P).V t.val)
 /-- A certificate, by `()`. -/
 | cert (A : Assertion (ZMod P) ctx.W ctx.WI) : Rep .unit (Cert A)
 /-- A wire with a certificate about it, by the wire. -/
@@ -257,12 +259,12 @@ inductive Rep : AbiTp → Type → Type
 
 /-- The erasure of represented values. By `casesOn`, which reduces on a
 constructor whatever its indices. -/
-def Rep.erase {t : AbiTp} {α : Type} (r : Rep P t α) : α → (model P).V t.val :=
+def Rep.erase {t : DataTp} {α : Type} (r : Rep P t α) : α → (model P).V t.val :=
   Rep.casesOn (motive := fun t α _ => α → (model P).V t.val) r
     (fun _ v => v) (fun _ _ => ()) (fun _ w => w.val) (fun _ _ w => w.val)
 
 theorem Rep.erase_injective :
-    ∀ {t : AbiTp} {α : Type} (r : Rep P t α), Function.Injective (Rep.erase P r)
+    ∀ {t : DataTp} {α : Type} (r : Rep P t α), Function.Injective (Rep.erase P r)
 | _, _, .self _ => fun _ _ h => h
 | _, _, .cert A => fun c₁ c₂ _ => Subsingleton.elim (α := Cert A) c₁ c₂
 | _, _, .certW _ => fun ⟨_, c₁⟩ ⟨_, c₂⟩ h => by
