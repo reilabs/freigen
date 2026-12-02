@@ -1,42 +1,34 @@
 import Freigen.Ast.Bind
 
 /-!
-Join-point elimination. Lean's `do` elaborator compiles a branch followed by
-more code into a local closure, the join point, called in tail position at the
-end of each path of the branch:
+Join-point elimination.
+
+When a `do` block branches and then continues, Lean puts the code after the
+branch into a local function, the join point, and calls it at the end of each
+branch:
 
 ```
 lam (fun y => rest) fun jp =>
   ite c (… app jp a ret) (… app jp b ret) ret
 ```
 
-The pass turns the join point into the continuation of the branch, which
-evaluates `rest` once, after either path, without a closure:
+This pass removes the function and makes `rest` the continuation of the
+branch instead:
 
 ```
 ite c (… ret a) (… ret b) (fun y => rest)
 ```
 
-A closure `lam b k` is a join point when its result type is that of its scope
-and its variable occurs in the scope only as the head of tail calls
-`app jp y ret`, on every path of the scope that returns. Paths reach the end
-of the scope through the continuations of every node, and through the branches
-of an `ite` whose continuation returns. The pass replaces the tail calls on
-the continuation spine by the body, and those in branches by returns, and makes
-the body the continuation of each such branch. Since the spine ends once, and a
-branch hands its value to its continuation, the body is placed once. That is,
-the scope is translated with every tail call as a return (`Jr`) and followed by
-the body (`Expr.bind`). Closures
-that are not join points are kept: those used elsewhere, or whose scope also
-returns without calling them (an early `return`).
+A local function is a join point when every path through its scope ends by
+calling it, and it is used nowhere else. Other functions are left alone,
+including one that some path skips, for example through an early `return`.
 
-The pass instantiates its input at variables that may be labels (`PVar`):
-join point candidates are labels, so their occurrences can be found. `ok`
-decides whether a scope can be translated, by instantiating its binders at
-fresh labels; `tr` translates, given that it can. Where `ok` holds, `tr` never
-meets a label outside a tail call; where it would (never, for well-formed
-inputs), it produces an expression that fails (`stuck`), since PHOAS gives it
-no variable to use.
+To find join points, the pass instantiates its input with variables that can
+also be numeric labels (`PVar`). It gives each candidate function a label, and
+`ok` checks how that label is used. `tr` then does the rewrite. On a
+well-formed input, `tr` only meets labels where `ok` allowed them. Anywhere
+else it emits `stuck`, an expression that fails, because there is no real
+variable to put there.
 -/
 
 namespace Freigen.Ast
@@ -45,12 +37,12 @@ namespace JoinPoints
 
 variable {L : Language} {V : L.Tp → Type}
 
-/-- The pass's input variables: variables of the output, or labels. -/
+/-- Variables of the pass's input: a variable of the output, or a label. -/
 abbrev PVar (V : L.Tp → Type) (t : L.Tp) : Type := V t ⊕ Nat
 
 /-! ## Deciding join points -/
 
-/-- The variable is none of the join point labels `J`. -/
+/-- The variable is not one of the join points `J`. -/
 def free (J : List Nat) {t : L.Tp} : PVar V t → Bool
   | .inl _ => true
   | .inr l => !J.contains l
@@ -64,19 +56,20 @@ def isLabel (ℓ : Nat) {t : L.Tp} : PVar V t → Bool
   | .inl _ => false
   | .inr l => l == ℓ
 
-/-- The continuation returns its argument, tested at the label `n`, which is
-fresh. -/
+/-- The continuation just returns its argument. Checked by applying it to the
+fresh label `n`. -/
 def isRet {γ : L.Ctx} {t o : L.Tp} (n : Nat)
     (k : PVar V t → Expr L (PVar V) γ o) : Bool :=
   match k (.inr n) with
   | .ret x => isLabel n x
   | _ => false
 
-/-- Whether an expression can be translated in a mode: normal (`act = none`),
-or in the scope of the join point `ℓ` (`act = some ℓ`), where returning is
-calling it in tail position. Variables labelled by `J`, the join points in
-scope, may only be called in tail position, and only the active one. Binders
-are instantiated at fresh labels from `n` on. -/
+/-- Whether `tr` can translate an expression.
+
+With `act = some ℓ`, the expression is the scope of join point `ℓ`, and every
+path must end by calling `ℓ`. With `act = none`, paths end by returning as
+usual. Join points in `J` may be used only in such final calls, and only the
+current one. Binders get fresh labels from `n` up. -/
 def ok : {γ : L.Ctx} → {o : L.Tp} → (n : Nat) → (J : List Nat) → (act : Option Nat) →
     Expr L (PVar V) γ o → Bool
   | _, _, _, J, none, .ret x => free J x
@@ -102,7 +95,7 @@ def ok : {γ : L.Ctx} → {o : L.Tp} → (n : Nat) → (J : List Nat) → (act :
     free J inp && (FinEnum.toList (L.Block γ e)).all (fun b => ok (n + 1) J none (blocks b (.inr n))) &&
       ok (n + 1) J a (k (.inr n))
 
-/-- Whether `lam b k` is a join point in the mode `act`. -/
+/-- Whether `lam b k` is a join point that can be removed. -/
 def elimOk {γ : L.Ctx} {o inp out : L.Tp} (n : Nat) (J : List Nat) (act : Option Nat)
     (b : PVar V inp → Expr L (PVar V) γ out)
     (k : PVar V (.fn inp out) → Expr L (PVar V) γ o) : Bool :=
@@ -110,14 +103,14 @@ def elimOk {γ : L.Ctx} {o inp out : L.Tp} (n : Nat) (J : List Nat) (act : Optio
 
 /-! ## Translation -/
 
-/-- An expression of any type, for unreachable cases: it fails, by reading
-an empty array. -/
+/-- An expression of any type that fails, by reading an empty array. Used in
+cases that well-formed inputs never reach. -/
 def stuck {γ : L.Ctx} {o : L.Tp} (t : L.Tp) (k : V t → Expr L V γ o) : Expr L V γ o :=
   .builtin .arrEmpty .nil fun xs =>
     .lit DataTp.uInt32 (0 : UInt32) fun i =>
       .builtin .arrGet h![xs, i] k
 
-/-- A variable of the output, or `stuck` for a label. -/
+/-- Uses a variable of the output, or gets `stuck` on a label. -/
 def var {γ : L.Ctx} {o t : L.Tp} (x : PVar V t) (k : V t → Expr L V γ o) : Expr L V γ o :=
   match x with
   | .inl v => k v
@@ -128,8 +121,8 @@ def vars {γ : L.Ctx} {o : L.Tp} : {ts : List L.Tp} → HList (PVar V) ts →
   | [], .nil, k => k .nil
   | _ :: _, .cons x xs, k => var x fun v => vars xs fun vs => k (.cons v vs)
 
-/-- Translation modes: normal, or in the scope of the join point labelled `ℓ`,
-whose tail calls are translated by `κ`. -/
+/-- Where `tr` is translating: normal code, or the scope of join point `ℓ`,
+where calls to `ℓ` are replaced by `κ`. -/
 inductive Mode (V : L.Tp → Type) (γ : L.Ctx) : L.Tp → L.Tp → Type
 | normal {o : L.Tp} : Mode V γ o o
 | jump {o o' τ : L.Tp} (ℓ : Nat) (κ : V τ → Expr L V γ o') : Mode V γ o o'
@@ -138,19 +131,16 @@ def Mode.act {γ : L.Ctx} {o o' : L.Tp} : Mode V γ o o' → Option Nat
   | .normal => none
   | .jump ℓ _ => some ℓ
 
-/-- A join point's scope `e`, translated with its tail calls (of the join
-point labelled `ℓ`) as returns, where that is possible: not where a path of
-the scope returns without calling the join point, or uses it otherwise.
-`trS` translates the scope in a mode; `tr` passes its own translation, so that
-it recurses on the scope itself. -/
+/-- The scope `e` of join point `ℓ`, with each call to `ℓ` replaced by a
+return. `none` if `ℓ` turns out not to be a join point. `trS` is the
+translation of `e`, passed in by `tr` so that its recursion stays structural. -/
 def Jr {γ : L.Ctx} {o τ : L.Tp} (n : Nat) (J : List Nat) (ℓ : Nat) (e : Expr L (PVar V) γ o)
     (trS : Mode V γ o τ → Expr L V γ τ) : Option (Expr L V γ τ) :=
   if ok n J (some ℓ) e then some (trS (.jump ℓ fun v => .ret v)) else none
 
-/-- Translates an expression in a mode, eliminating the join points in it.
-`J` labels the join points in scope; labels from `n` on are fresh. Labels are
-counted as `ok` counts them, one per binder, so `tr` decides with `ok` at its
-own counter. -/
+/-- Translates an expression, removing its join points. `J` lists the join
+points in scope, and labels from `n` up are fresh. Like `ok`, it uses one
+label per binder, so calling `ok` with its own `n` checks the same thing. -/
 def tr : {γ : L.Ctx} → {o o' : L.Tp} → (n : Nat) → (J : List Nat) → Mode V γ o o' →
     Expr L (PVar V) γ o → Expr L V γ o'
   | _, _, _, _, _, .normal, .ret x => var x .ret
@@ -188,8 +178,8 @@ def tr : {γ : L.Ctx} → {o o' : L.Tp} → (n : Nat) → (J : List Nat) → Mod
     var inp fun i => .op e i (fun b x => tr (n + 1) J .normal (blocks b (.inl x))) fun r =>
       tr (n + 1) J m (k (.inl r))
 
-/-- Eliminating a join point `lam b k`: its scope `Jr (k jp)`, followed by its
-body. -/
+/-- A removed join point `lam b k` becomes its scope, with calls to it replaced
+by returns, followed by its body. -/
 theorem tr_lam_elim {γ : L.Ctx} {o o' inp : L.Tp} (n : Nat) (J : List Nat) (m : Mode V γ o o')
     (b : PVar V inp → Expr L (PVar V) γ o) (k : PVar V (.fn inp o) → Expr L (PVar V) γ o)
     (hb : ok (n + 1) J m.act (b (.inr n)) = true)
@@ -220,7 +210,7 @@ theorem tr_lam_keep {γ : L.Ctx} {o o' inp out : L.Tp} (n : Nat) (J : List Nat)
       rfl
   · rfl
 
-/-- Translates a program: its definitions and entry point, from no labels. -/
+/-- Translates every definition and the entry point of a program. -/
 def trProg {γ : L.Ctx} {iT oT : L.DataTp} : Program L γ iT oT (PVar V) → Program L γ iT oT V
   | .define body k =>
     .define (fun f x => tr 0 [] .normal (body (.inl f) (.inl x))) fun f => trProg (k (.inl f))
