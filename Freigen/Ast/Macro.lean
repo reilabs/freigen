@@ -1,4 +1,5 @@
 import Freigen.Ast.Loop
+import Freigen.Ast.Int
 
 /-!
 The lifting macro: `lift_program foo := src using [helpers…] ops [wrappers…]`
@@ -187,7 +188,7 @@ partial def reflectTp (l : Lang) (ty : Lean.Expr) : MetaM Lean.Expr := do
   if let some b ← reflectBase l ty then return mkApp (l.tpC ``Tp.base) b
   let ty ← whnf ty
   match ty.getAppFn.constName?, ty.getAppArgs with
-  | some ``UInt32, #[] => return l.tpC ``Tp.uInt32
+  | some ``BitVec, #[n] => return mkApp (l.tpC ``Tp.int) n
   | some ``Bool, #[] => return l.tpC ``Tp.bool
   | some ``PUnit, #[] => return l.tpC ``Tp.unit
   | some ``Prod, #[a, b] =>
@@ -204,7 +205,7 @@ partial def reflectAbi (l : Lang) (ty : Lean.Expr) : MetaM Lean.Expr := do
     return mkApp4 (mkConst ``AbiTp.base) l.base l.abi b h
   let ty ← whnf ty
   match ty.getAppFn.constName?, ty.getAppArgs with
-  | some ``UInt32, #[] => return l.abiC ``AbiTp.uInt32
+  | some ``BitVec, #[n] => return mkApp (l.abiC ``AbiTp.int) n
   | some ``Bool, #[] => return l.abiC ``AbiTp.bool
   | some ``PUnit, #[] => return l.abiC ``AbiTp.unit
   | some ``Prod, #[a, b] =>
@@ -227,7 +228,7 @@ partial def abiOfTp (l : Lang) (t : Lean.Expr) : MetaM Lean.Expr := do
       throwError "lift: not an ABI type{indentExpr t}"
     let h := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.true)
     return mkApp4 (mkConst ``AbiTp.base) l.base l.abi b h
-  | some ``Tp.uInt32 => return l.abiC ``AbiTp.uInt32
+  | some ``Tp.int => return mkApp (l.abiC ``AbiTp.int) as.back!
   | some ``Tp.bool => return l.abiC ``AbiTp.bool
   | some ``Tp.unit => return l.abiC ``AbiTp.unit
   | some ``Tp.prod =>
@@ -494,11 +495,12 @@ def builtinEntry (l : Lang) (pat b : Lean.Expr) : MetaM Entry := do
     return { pattern := pat, isValue := true, rule := ``ExprCert.builtin
              args := [(`b, bArg), (`args, argsArg), (`r, rArg)] }
 
-/-- A literal of an ABI type. -/
+/-- A literal of an ABI type, given as a function of the pattern variables
+(a width). -/
 def literalEntry (pat abi : Lean.Expr) : MetaM Entry := do
   lambdaTelescope pat fun xs body => do
     return { pattern := pat, isValue := true, rule := ``ExprCert.lit
-             args := [(`tp, ← mkLambdaFVars xs abi), (`v, ← mkLambdaFVars xs body)] }
+             args := [(`tp, ← mkLambdaFVars xs (abi.beta xs)), (`v, ← mkLambdaFVars xs body)] }
 
 /-- The built-in entries for literals and builtins. Builtins and literal types
 are written as functions of the language. -/
@@ -514,19 +516,34 @@ def staticEntries (l : Lang) : Term.TermElabM (Array Entry) := do
   let bi (p b : Term) : Term.TermElabM Entry := do
     builtinEntry l (← elabE p) ((← elabE b).beta #[l.L])
   return #[
-    ← lit (← `(fun (n : Nat) => (OfNat.ofNat n : UInt32))) (← `(fun (L : Language) => (AbiTp.uInt32 : L.AbiTp))),
+    ← lit (← `(fun (n k : Nat) => (OfNat.ofNat k : BitVec n)))
+      (← `(fun (L : Language) (n _k : Nat) => (AbiTp.int n : L.AbiTp))),
     ← lit (← `(true)) (← `(fun (L : Language) => (AbiTp.bool : L.AbiTp))),
     ← lit (← `(false)) (← `(fun (L : Language) => (AbiTp.bool : L.AbiTp))),
     ← lit (← `(())) (← `(fun (L : Language) => (AbiTp.unit : L.AbiTp))),
     ← lit (← `(PUnit.unit.{1})) (← `(fun (L : Language) => (AbiTp.unit : L.AbiTp))),
-    ← bi (← `(fun (a b : UInt32) => a + b)) (← `(fun (L : Language) => @Builtin.uAdd L)),
-    ← bi (← `(fun (a b : UInt32) => a - b)) (← `(fun (L : Language) => @Builtin.uSub L)),
-    ← bi (← `(fun (a b : UInt32) => a * b)) (← `(fun (L : Language) => @Builtin.uMul L)),
-    ← bi (← `(fun (a b : UInt32) => a / b)) (← `(fun (L : Language) => @Builtin.uDiv L)),
-    ← bi (← `(fun (a b : UInt32) => a % b)) (← `(fun (L : Language) => @Builtin.uMod L)),
-    ← bi (← `(fun (a b : UInt32) => a == b)) (← `(fun (L : Language) => @Builtin.uEq L)),
-    ← bi (← `(fun (a b : UInt32) => decide (a < b))) (← `(fun (L : Language) => @Builtin.uLt L)),
-    ← bi (← `(fun (a b : UInt32) => decide (a ≤ b))) (← `(fun (L : Language) => @Builtin.uLe L)),
+    -- Integer operations that mavros never rejects. Lean's wrapping arithmetic,
+    -- shifts and `≤` are value rules (`Freigen.Ast.Int`).
+    ← bi (← `(fun (n : Nat) (a b : BitVec n) => a &&& b))
+      (← `(fun (L : Language) (n : Nat) => @Builtin.arith L .and n)),
+    ← bi (← `(fun (n : Nat) (a b : BitVec n) => a ||| b))
+      (← `(fun (L : Language) (n : Nat) => @Builtin.arith L .or n)),
+    ← bi (← `(fun (n : Nat) (a b : BitVec n) => a ^^^ b))
+      (← `(fun (L : Language) (n : Nat) => @Builtin.arith L .xor n)),
+    ← bi (← `(fun (n : Nat) (a : BitVec n) => ~~~a))
+      (← `(fun (L : Language) (n : Nat) => @Builtin.bnot L n)),
+    ← bi (← `(fun (n : Nat) (a b : BitVec n) => a == b))
+      (← `(fun (L : Language) (n : Nat) => @Builtin.cmp L .eq n)),
+    ← bi (← `(fun (n : Nat) (a b : BitVec n) => decide (a = b)))
+      (← `(fun (L : Language) (n : Nat) => @Builtin.cmp L .eq n)),
+    ← bi (← `(fun (n : Nat) (a b : BitVec n) => decide (a < b)))
+      (← `(fun (L : Language) (n : Nat) => @Builtin.cmp L .uLt n)),
+    ← bi (← `(fun (n : Nat) (a b : BitVec n) => a.slt b))
+      (← `(fun (L : Language) (n : Nat) => @Builtin.cmp L .sLt n)),
+    ← bi (← `(fun (n m : Nat) (a : BitVec n) => a.setWidth m))
+      (← `(fun (L : Language) (n m : Nat) => @Builtin.cast L n m)),
+    ← bi (← `(fun (n m : Nat) (a : BitVec n) => a.signExtend m))
+      (← `(fun (L : Language) (n m : Nat) => @Builtin.sext L n m)),
     ← bi (← `(fun (a : Bool) => !a)) (← `(fun (L : Language) => @Builtin.not L)),
     ← bi (← `(fun (a b : Bool) => a && b)) (← `(fun (L : Language) => @Builtin.and L)),
     ← bi (← `(fun (a b : Bool) => a || b)) (← `(fun (L : Language) => @Builtin.or L)),
@@ -538,11 +555,11 @@ def staticEntries (l : Lang) : Term.TermElabM (Array Entry) := do
     ← bi (← `(fun {α : Type} => (#[] : Array α))) (← `(fun (L : Language) (a : L.Tp) => @Builtin.arrEmpty L a)),
     ← bi (← `(fun {α : Type} (xs : Array α) (x : α) => xs.push x))
       (← `(fun (L : Language) (a : L.Tp) => @Builtin.arrPush L a)),
-    ← bi (← `(fun {α : Type} (xs : Array α) => xs.size.toUInt32))
+    ← bi (← `(fun {α : Type} (xs : Array α) => BitVec.ofNat 32 xs.size))
       (← `(fun (L : Language) (a : L.Tp) => @Builtin.arrLen L a)),
-    ← bi (← `(fun {α : Type} (xs : Array α) (i : UInt32) (h : i.toNat < xs.size) => xs[i.toNat]'h))
+    ← bi (← `(fun {α : Type} (xs : Array α) (i : BitVec 32) (h : i.toNat < xs.size) => xs[i.toNat]'h))
       (← `(fun (L : Language) (a : L.Tp) => @Builtin.arrGet L a)),
-    ← bi (← `(fun {α : Type} (xs : Array α) (i : UInt32) (x : α) (h : i.toNat < xs.size) =>
+    ← bi (← `(fun {α : Type} (xs : Array α) (i : BitVec 32) (x : α) (h : i.toNat < xs.size) =>
         xs.set i.toNat x h))
       (← `(fun (L : Language) (a : L.Tp) => @Builtin.arrSet L a)),
     ← bi (← `(fun {α : Type} {n : Nat} (v : Vector α n) (i : Nat) (h : i < n) => v[i]'h))
@@ -1127,8 +1144,12 @@ partial def applyRule (rule : Name) (kind : RuleKind) (x : Lean.Expr)
   let l := c.lang
   let r ← RuleInst.new rule
   let as := r.concl.getAppArgs
+  -- The result relation is fixed only once the source is matched: a source
+  -- whose result type mentions an operand (`Circuit.intOp op a b`) states it
+  -- with the operand as the program wrote it, which may since have been bound
+  -- to a variable.
   let fixed := #[(0, l.L), (1, l.model), (2, c.Γ'), (3, c.F), (5, c.sim), (6, γ), (7, γ),
-    (8, o), (10, c.heap), (12, R)]
+    (8, o), (10, c.heap)]
   for (i, v) in fixed do
     unless ← isDefEq as[i]! v do return none
   r.synthInstances
@@ -1147,6 +1168,7 @@ partial def applyRule (rule : Name) (kind : RuleKind) (x : Lean.Expr)
     reflectResult r (if kind == .bind then src.getArg! 4 else src) x
   let src ← instantiateMVars r.concl.appArg!
   unless ← matchDefEq src (rebuild x) do return none
+  unless ← isDefEq as[12]! R do return none
   -- Operands that are not variables are bound first.
   for (_, m, _) in r.args do
     let v ← instantiateMVars m
@@ -1461,9 +1483,12 @@ def liftWith (name entry : Name) (helpers wrappers : Array Name) (l : Lang)
   for e in entries do
     let n ← e.head
     table := table.insert n ((table.getD n #[]).push e)
-  -- Counted loops, for every language.
+  -- Counted loops and Lean's integer operations, for every language.
   let loops ← [``ExprCert.forIn', ``ExprCert.forIn'_tail, ``ExprCert.forIn,
-    ``ExprCert.forIn_tail].toArray.mapM fun r => (ruleEntry r : MetaM _)
+    ``ExprCert.forIn_tail, ``ExprCert.wrappingAdd, ``ExprCert.wrappingSub,
+    ``ExprCert.wrappingMul, ``ExprCert.divOrZero, ``ExprCert.remOrSelf,
+    ``ExprCert.shiftLeftOrZero, ``ExprCert.shiftRightOrZero, ``ExprCert.ule,
+    ``ExprCert.sle].toArray.mapM fun r => (ruleEntry r : MetaM _)
   for (n, e) in keyed ++ loops do
     table := table.insert n ((table.getD n #[]).push e)
   let sim ← mkAppOptM ``Lift.simSpec #[none, none, l.lift]

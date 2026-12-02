@@ -3,14 +3,17 @@ import Freigen.Free.Basic
 import Freigen.CompM.Basic
 import Freigen.CompM.Implements
 import Freigen.Wheels
+import Freigen.IntSemantics
 import Std.Data.ExtHashMap.Lemmas
 
 namespace Freigen.Ast
 
-/-- Object-language types, over a language's base types `B`. -/
+/-- Object-language types, over a language's base types `B`. Integers are
+`n`-bit patterns with no sign, as in mavros: the operations name their reading
+(`Freigen.IntSemantics`). -/
 inductive Tp (B : Type)
 | base (b : B)
-| uInt32
+| int (n : Nat)
 | bool
 | array (tp : Tp B)
 /-- Vectors of a fixed length. -/
@@ -25,7 +28,7 @@ def FnRef : Type := Nat
 /-- Denotation of types, given a denotation `D` of the base types. -/
 abbrev Tp.denote {B : Type} (D : B → Type) : Tp B → Type
 | .base b => D b
-| .uInt32 => UInt32
+| .int n => BitVec n
 | .bool => Bool
 | .array tp => Array (Tp.denote D tp)
 | .vec n tp => Vector (Tp.denote D tp) n
@@ -40,7 +43,7 @@ abbrev Tp.Lit {B : Type} (tp : Tp B) : Type := Tp.denote (fun _ => Empty) tp
 /-- A literal, as a value of any denotation. -/
 @[reducible] def Tp.embed {B : Type} {D : B → Type} : (tp : Tp B) → tp.Lit → Tp.denote D tp
 | .base _, v => nomatch v
-| .uInt32, v => v
+| .int _, v => v
 | .bool, v => v
 | .array tp, v => v.map (Tp.embed tp)
 | .vec _ tp, v => v.map (Tp.embed tp)
@@ -52,7 +55,7 @@ abbrev Tp.Lit {B : Type} (tp : Tp B) : Type := Tp.denote (fun _ => Empty) tp
 which base types may. -/
 inductive IsAbiTp {B : Type} (abi : B → Bool) : Tp B → Prop
 | base {b} : abi b = true → IsAbiTp abi (.base b)
-| uInt32 : IsAbiTp abi .uInt32
+| int {n} : IsAbiTp abi (.int n)
 | bool : IsAbiTp abi .bool
 | unit : IsAbiTp abi .unit
 | array {tp} : IsAbiTp abi tp → IsAbiTp abi (Tp.array tp)
@@ -64,7 +67,7 @@ abbrev AbiTp (B : Type) (abi : B → Bool) := {tp : Tp B // IsAbiTp abi tp}
 section
 variable {B : Type} {abi : B → Bool}
 abbrev AbiTp.base (b : B) (h : abi b = true := by rfl) : AbiTp B abi := ⟨.base b, .base h⟩
-abbrev AbiTp.uInt32 : AbiTp B abi := ⟨.uInt32, .uInt32⟩
+abbrev AbiTp.int (n : Nat) : AbiTp B abi := ⟨.int n, .int⟩
 abbrev AbiTp.bool : AbiTp B abi := ⟨.bool, .bool⟩
 abbrev AbiTp.unit : AbiTp B abi := ⟨.unit, .unit⟩
 abbrev AbiTp.array (tp : AbiTp B abi) : AbiTp B abi :=
@@ -130,18 +133,24 @@ abbrev EvalEff (L : Language) (M : L.Model) : L.Ctx → Type :=
 abbrev EvalM (L : Language) (M : L.Model) (γ : L.Ctx) (α : Type) :=
   CompM (EvalEff L M) γ α
 
+open IntSemantics in
 /-- Primitive operations. Data construction and projection are builtins too,
 so the AST has a single node (and a single certificate rule) for all of them.
-`prim` embeds the language's own primitives. -/
+`prim` embeds the language's own primitives.
+
+The integer builtins are mavros' (`BinaryArithOp`, `Cmp`, `Cast`, `SExt`,
+`Not`), with its semantics: an operation that mavros rejects fails. -/
 inductive Builtin (L : Language) : List L.Tp → L.Tp → Type
-| uAdd : Builtin L [.uInt32, .uInt32] .uInt32
-| uSub : Builtin L [.uInt32, .uInt32] .uInt32
-| uMul : Builtin L [.uInt32, .uInt32] .uInt32
-| uDiv : Builtin L [.uInt32, .uInt32] .uInt32
-| uMod : Builtin L [.uInt32, .uInt32] .uInt32
-| uEq : Builtin L [.uInt32, .uInt32] .bool
-| uLt : Builtin L [.uInt32, .uInt32] .bool
-| uLe : Builtin L [.uInt32, .uInt32] .bool
+/-- A binary integer operation, at width `n`. -/
+| arith (op : IntOp) (n : Nat) : Builtin L [.int n, .int n] (.int n)
+/-- A comparison, at width `n`. -/
+| cmp (op : CmpOp) (n : Nat) : Builtin L [.int n, .int n] .bool
+/-- The low `m` bits, zero-extended if `m` is wider. -/
+| cast (n m : Nat) : Builtin L [.int n] (.int m)
+/-- The low `m` bits, sign-extended if `m` is wider. -/
+| sext (n m : Nat) : Builtin L [.int n] (.int m)
+/-- Bitwise complement. -/
+| bnot (n : Nat) : Builtin L [.int n] (.int n)
 
 | not : Builtin L [.bool] .bool
 | and : Builtin L [.bool, .bool] .bool
@@ -154,9 +163,9 @@ inductive Builtin (L : Language) : List L.Tp → L.Tp → Type
 
 | arrEmpty {a} : Builtin L [] (.array a)
 | arrPush {a} : Builtin L [.array a, a] (.array a)
-| arrGet {a} : Builtin L [.array a, .uInt32] a
-| arrSet {a} : Builtin L [.array a, .uInt32, a] (.array a)
-| arrLen {a} : Builtin L [.array a] .uInt32
+| arrGet {a} : Builtin L [.array a, .int 32] a
+| arrSet {a} : Builtin L [.array a, .int 32, a] (.array a)
+| arrLen {a} : Builtin L [.array a] (.int 32)
 
 /-- A vector of its `n` arguments. -/
 | vecLit {a} (n : Nat) : Builtin L (List.replicate n a) (.vec n a)
@@ -165,20 +174,16 @@ inductive Builtin (L : Language) : List L.Tp → L.Tp → Type
 
 | prim {inp out} : L.Prim inp out → Builtin L inp out
 
-/-- Semantics of builtins in a model. `none` means the evaluator fails
-(out-of-bounds array access, or a failing primitive). Division and remainder
-by zero follow `UInt32` (result `0` and the dividend respectively); array
-lengths wrap modulo `2^32`. -/
+/-- Semantics of builtins in a model. `none` means the evaluator fails: an
+integer operation mavros rejects (`IntSemantics.eval`), an out-of-bounds array
+access, or a failing primitive. Array lengths wrap modulo `2^32`. -/
 def Builtin.denote {L : Language} (M : L.Model) {inp : List L.Tp} {out : L.Tp} :
     Builtin L inp out → HList M.V inp → Option (M.V out)
-| .uAdd, h![x, y] => some (x + y)
-| .uSub, h![x, y] => some (x - y)
-| .uMul, h![x, y] => some (x * y)
-| .uDiv, h![x, y] => some (x / y)
-| .uMod, h![x, y] => some (x % y)
-| .uEq, h![x, y] => some (decide (x = y))
-| .uLt, h![x, y] => some (decide (x < y))
-| .uLe, h![x, y] => some (decide (x ≤ y))
+| .arith op _, h![x, y] => (IntSemantics.eval op x y).toOption
+| .cmp op _, h![x, y] => some (IntSemantics.cmp op x y)
+| .cast _ m, h![x] => some (IntSemantics.cast m x)
+| .sext _ m, h![x] => some (IntSemantics.sext m x)
+| .bnot _, h![x] => some (~~~x)
 | .not, h![x] => some (!x)
 | .and, h![x, y] => some (x && y)
 | .or, h![x, y] => some (x || y)
@@ -191,7 +196,7 @@ def Builtin.denote {L : Language} (M : L.Model) {inp : List L.Tp} {out : L.Tp} :
 | .arrGet, h![xs, i] => xs[i.toNat]?
 | .arrSet, h![xs, i, x] =>
     if h : i.toNat < xs.size then some (xs.set i.toNat x h) else none
-| .arrLen, h![xs] => some xs.size.toUInt32
+| .arrLen, h![xs] => some (BitVec.ofNat 32 xs.size)
 | .vecLit n, xs => some ⟨(HList.elems n xs).toArray, by simp [HList.length_elems]⟩
 | .vecGet _ i h, h![v] => some v[i]
 | .prim p, args => M.prim p args

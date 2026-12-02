@@ -10,9 +10,8 @@ must be made before work starts, where there is one.
 `lift_program … via lift` lifts simple circuits
 (`Circuit/Examples/Div.lean`). Still missing or rough:
 
-- **Field literals.** There is no primitive for `(2 : ZMod P)`. `0` and `1`
-  are not definitionally casts of naturals when `P` is a variable, so they
-  need their own primitives or a rule with a proof.
+- **Field literals** in the circuit language are `fLit n`, from numerals
+  (`0`, `1` and `n ≥ 2` have separate rules). Wires have no literals.
 - **Vector literals** have one rule per size (up to 4).
 - **Repeated subterms** are translated at each occurrence (`ins[0]` three times
   in `srcMore`), as for every language.
@@ -58,7 +57,7 @@ that calls itself cannot be certified.
 
 ## 2. Loops
 
-`for h : i in lo...<hi` with a `UInt32` counter and step 1 lifts to
+`for h : i in lo...<hi` with a `BitVec n` counter and step 1 lifts to
 `Expr.forRange` (`Ast/Loop.lean`), with `break` in a branch that has an
 `else`. Still missing:
 
@@ -69,7 +68,7 @@ that calls itself cannot be certified.
 - **`break` or `continue` without `else`**, which leave the rest of the body
   in a join point over the state and the branch's result (item 3).
 - **`Nat` ranges** (`[a:b]`), which all current F2Z sources use. Their
-  counter has no injective `u32` representation, so they need a bound
+  counter has no injective `int 32` representation, so they need a bound
   `hi < 2^32` as a side condition.
 - **Other ranges**: closed and open bounds, steps other than 1, and
   iteration over arrays and vectors.
@@ -93,7 +92,7 @@ The macro rejects constructs that ordinary source code produces:
   exactly one argument. Either curry through tuples automatically, or
   extend definitions.
 - **More array forms.** `xs[i.toNat]'h` and `xs.set i.toNat v h` are
-  supported, with `u32` indices and a bounds proof. Missing: `xs[i]!` and
+  supported, with `BitVec 32` indices and a bounds proof. Missing: `xs[i]!` and
   `getD` (a builtin with a default, or a bounds check in the AST), indices
   of other types, and array literals (`#[a, b]`).
 
@@ -154,7 +153,7 @@ result. Still missing:
   certificate would hold for erasures of source inputs, so invariants become
   preconditions.
 - A source type may have several representations (`Fin n` kept or as
-  `u32`). Each has a default, overridable explicitly. The macro inserts
+  `int 32`). Each has a default, overridable explicitly. The macro inserts
   conversions where two choices meet.
 - Ghost variables and the rewriting of projections (`w.val`) are replaced
   by projection rules derived from the representation.
@@ -180,7 +179,8 @@ The goal of the whole roadmap. It needs its own design pass, which items
 Still needed:
 
 - The format's semantics written down for the external compiler, in terms of
-  the evaluator: division and remainder by zero, `u32` wrap-around, array
-  lengths modulo 2^32, and when evaluation fails (out-of-bounds access).
+  the evaluator. Integers follow mavros (`Freigen/IntSemantics.lean`, a
+  transcription of its `int-semantics` crate); what is left is array lengths
+  modulo 2^32 and when evaluation fails (out-of-bounds access).
 - A parser and a round-trip test, since the printer promises the format
   can be parsed back.

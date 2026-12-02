@@ -40,24 +40,24 @@ variable {L : Language} {M : L.Model} {Γ' : Type c} {F : Γ' → Type u}
 Their success is a premise of `ExprCert.builtin`; for
 array accesses it follows from the source's bounds proof. -/
 
-theorem Builtin.denote_arrGet {a : L.Tp} {xs : Array (M.V a)} {i : UInt32}
+theorem Builtin.denote_arrGet {a : L.Tp} {xs : Array (M.V a)} {i : BitVec 32}
     (h : i.toNat < xs.size) :
-    Builtin.denote M (.arrGet (a := a)) (h![xs, i] : HList M.V [.array a, .uInt32]) =
+    Builtin.denote M (.arrGet (a := a)) (h![xs, i] : HList M.V [.array a, .int 32]) =
       some (xs[i.toNat]'h) := by
   simp [Builtin.denote, h]
 
-theorem Builtin.denote_arrSet {a : L.Tp} {xs : Array (M.V a)} {i : UInt32} {x : M.V a}
+theorem Builtin.denote_arrSet {a : L.Tp} {xs : Array (M.V a)} {i : BitVec 32} {x : M.V a}
     (h : i.toNat < xs.size) :
-    Builtin.denote M (.arrSet (a := a)) (h![xs, i, x] : HList M.V [.array a, .uInt32, a]) =
+    Builtin.denote M (.arrSet (a := a)) (h![xs, i, x] : HList M.V [.array a, .int 32, a]) =
       some (xs.set i.toNat x h) := by
   simp [Builtin.denote, h]
 
-/-- A `u32` bounds check against an array's length bounds the index: lengths
+/-- A 32-bit bounds check against an array's length bounds the index: lengths
 wrap modulo `2^32`, so they only shrink. -/
-theorem toNat_lt_size {α : Type} {i : UInt32} {xs : Array α} (h : i < xs.size.toUInt32) :
-    i.toNat < xs.size := by
-  have := UInt32.lt_iff_toNat_lt.mp h
-  simp only [Nat.toUInt32] at this
+theorem toNat_lt_size {α : Type} {i : BitVec 32} {xs : Array α}
+    (h : i < BitVec.ofNat 32 xs.size) : i.toNat < xs.size := by
+  have := BitVec.lt_def.mp h
+  simp only [BitVec.toNat_ofNat] at this
   exact lt_of_lt_of_le this (Nat.mod_le _ _)
 
 /-! ## Correctness -/

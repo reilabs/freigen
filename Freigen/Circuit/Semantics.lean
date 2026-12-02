@@ -32,13 +32,14 @@ instance (s : Circuit.Scope) : Monad (InterpM s) := inferInstanceAs (Monad Nonde
 
 instance (s : Circuit.Scope) : LawfulMonad (InterpM s) := inferInstanceAs (LawfulMonad NondetM)
 
-def idValuation {P : Nat} : Valuation (ZMod P) (ZMod P) where
+def idValuation {P : Nat} : Valuation (ZMod P) (ZMod P) BitVec where
   toFun := {
     toFun := id
     map_add' := by simp
     map_smul' := by simp
   }
   one_map := by simp
+  int := id
 
 instance {P : Nat} : CertLogic (fun A => PLift $ A (idValuation (P := P))) where
   derive := by
@@ -51,6 +52,7 @@ instance {P : Nat} : CertLogic (fun A => PLift $ A (idValuation (P := P))) where
 
 local instance ctx {P : Nat} : Circuit.Context P where
   W := ZMod P
+  WI := BitVec
   Cert := fun A => PLift $ A idValuation
   certSubsingleton := fun _ => ⟨fun ⟨_⟩ ⟨_⟩ => rfl⟩
 

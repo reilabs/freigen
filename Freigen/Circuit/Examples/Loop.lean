@@ -14,7 +14,7 @@ variable {P : Nat} [ctx : Context P]
 /-- `x` doubled 8 times, every intermediate value range checked. -/
 def srcDoubling (x : ctx.W) : Circuit P ctx.W := do
   let mut w := x
-  for _ in (0 : UInt32)...<8 do
+  for _ in (0 : BitVec 32)...<8 do
     w := w + w
     let _ ← Circuit.rangeCheck 8 w
   pure w
@@ -24,10 +24,10 @@ lift_program liftedDoubling := srcDoubling via lift
 /--
 info: (program
   (main constraint (v0 wire) wire
-    (let v1 (lit u32 0))
-    (let v2 (lit u32 8))
+    (let v1 (lit (int 32) 0))
+    (let v2 (lit (int 32) 8))
     (let f3
-      (fun (v4 (prod u32 wire))
+      (fun (v4 (prod (int 32) wire))
         (let v5 (fst v4))
         (let v6 (snd v4))
         (let v7 (wAdd v6 v6))
@@ -35,21 +35,21 @@ info: (program
         (let v9 (lit bool true))
         (let v10 (pair v7 v9))
         (ret v10)))
-    (let v11 (uLt v1 v2))
+    (let v11 (ULt v1 v2))
     (let v12
       (if v11
         (do
           (let v13 (pair v1 v0))
           (let v14
             (loop v13
-              (fun (v15 (prod u32 wire))
+              (fun (v15 (prod (int 32) wire))
                 (let v16 (fst v15))
                 (let v17 (app f3 v15))
                 (let v18 (fst v17))
                 (let v19 (snd v17))
-                (let v20 (lit u32 1))
-                (let v21 (uAdd v16 v20))
-                (let v22 (uLt v21 v2))
+                (let v20 (lit (int 32) 1))
+                (let v21 (UAdd v16 v20))
+                (let v22 (ULt v21 v2))
                 (let v23 (and v19 v22))
                 (let v24 (pair v21 v18))
                 (let v25 (pair v24 v23))

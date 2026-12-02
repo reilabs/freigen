@@ -48,49 +48,45 @@ Keep the two files in sync.
 
 ## Milestones
 
-### M0. Grammar v1, and semantics fixed in Lean
+### M0. Mavros-compliant DSL (done, except the generated D1 vectors)
 
-**Grammar v1 additions over today's printer:**
+The DSL's language, primitives and semantics follow mavros. What landed:
 
-| Addition | Form |
-|---|---|
-| Base types | `(wint n)`, `(int n)` |
-| Literals of base types | `(lit (int n) <decimal>)` |
-| Witness-integer ops (constraint scope) | `(op (UAdd n) p)`, `USub`, `Xor`, `And`, `Or` on `(prod (wint n) (wint n))`; `(op (UShr n k) x)`, `(op (UShl n k) x)` with a constant shift; `(op (Cast n m) x)`; `(op (ToWitness n) x)` from `(int n)` to `(wint n)` |
-| Vectors | `(vecSet i v x)` with a static index; `(vecGetAt v i)`, `(vecSetAt v i x)` with a `u32` index |
-| Header | first line `; freigen-sexp v1 <commit>` |
+- **Semantics.** `Freigen/IntSemantics.lean` transcribes `int-semantics`: `eval`
+  for all 16 `IntOp`s with the four rejections, `CmpOp`s, integer casts and
+  field casts. `Freigen/Examples/IntSemantics.lean` pins the cases the crate pins
+  in its own tests; `Freigen/Examples/IntSemantics/Vectors.lean` checks every
+  line of `vectors.jsonl` (seeded with the same cases) and will take the
+  generated D1 sweep from the mavros side.
+- **Core integers.** `Tp.uInt32` is gone: the core has `int n` at any width
+  (`BitVec n`), and its integer builtins are mavros' operations with mavros'
+  semantics: `arith op n` (`UAdd` … `SShr`), `cmp op n` (`Eq`, `ULt`, `SLt`),
+  `cast`, `sext`, `bnot`. Array indices and lengths are `int 32`.
+- **Lean's operators.** Source integers are `BitVec n`, whose operators are total.
+  `Freigen/Ast/Int.lean` lifts each to mavros ops that cannot reject, proved
+  equal: `+`, `-`, `*` through wider checked ops, `/` and `%` behind a
+  zero test, shifts behind an amount test, `≤`/`sle` as negated `<`. The other
+  operators (`&&&`, `|||`, `^^^`, `~~~`, `==`, `<`, `slt`, `setWidth`,
+  `signExtend`) map directly. Counted loops run over `BitVec n`, the counter's
+  increment a checked `UAdd` that provably never overflows.
+- **Field primitives.** `fInv` is gone (mavros has no inverse). The circuit
+  language has `fDiv` (rejects a zero divisor), `fEq` and `fLit n`; Lean's
+  `a⁻¹` lifts to a zero test and `fDiv`, and numerals lift to `fLit`.
+- **Witness integers.** The context has `WI n` with `ρ.int : WI n → BitVec n`.
+  DSL ops (`Circuit.intOp`, `intOpC`, `intCast`, `intSExt`, `intConst`,
+  `assertIntEq`) return fresh witness integers certified by assertions stated
+  through `IntSemantics` (`IntOpAssertion` etc.); a rejection makes the assertion
+  unsatisfiable. The circuit language has the base type `wint n`, the matching
+  constraint ops, lift rules (bind and tail position) and printing;
+  `Freigen/Circuit/Examples/Int.lean` lifts and prints three programs.
+- **Printing.** `(int n)`, `(wint n)`, mavros' op names, `(Cast m v)`,
+  `(SExt m v)`, `(op (UAdd n) p)`, `(op (UAdd n pure) p)`, `(op (Cast n m) a)`,
+  `(op (ToWitness n) c)`, `(op (AssertEq n) p)`, `(fLit n)`. The mavros brief
+  documents the whole vocabulary.
 
-**Receive D1 from the mavros side:** the `int-semantics` meaning of each op above,
-and of the pure `Int(32)` ops behind `u32`, plus test vectors generated from the
-`int-semantics` crate (operands, width, result or rejection). The meaning covers:
-- results and rejections;
-- whether `UShl` truncates;
-- whether a wrapping add exists;
-- what narrowing casts do.
-
-**Fix the semantics in Lean:**
-1. **One definition per op.** A module (for example `Freigen/Circuit/IntSemantics.lean`)
-   defines each op as a function on `BitVec`, returning `Option` (`none` for
-   rejection), for example `uAdd (n) : BitVec n → BitVec n → Option (BitVec n)`.
-   This is the only definition: the certificates in M2, `Ast/Eval` and the
-   `freigen-circuit` documentation all refer to it.
-2. **Change the pure `u32` builtins to match.** `Builtin.denote` (`Ast/Defs.lean`)
-   currently wraps and has `x / 0 = 0`.
-   - Make `uAdd … uMod` (and the comparisons, if D1 differs) return exactly what
-     mavros' pure `Int(32)` ops return, with `none` where mavros rejects.
-   - Add explicit wrapping variants if anything needs them.
-   - Update the docstring, the lift rules and certificates that depend on the
-     old behaviour, the `Ast/Eval` tests, and any printed outputs that change.
-     The counted-loop lowering's `uAdd` on the counter must stay provably
-     non-overflowing.
-3. **Check against mavros.** The D1 vectors become Lean tests (`#guard`) for both
-   the new op definitions and the changed `u32` builtins.
-
-Done when:
-- grammar v1 is written down, in the crate documentation and in `Ast/Print.lean`;
-- the Lean op definitions exist and the `u32` builtins are changed;
-- the build is green;
-- all D1 vectors pass in Lean.
+Still open from M0:
+- the generated D1 vectors (mavros L0), and any fix they call for;
+- the print header `; freigen-sexp v1 <commit>`, moved to M1 with the crates.
 
 ### M1. Rust crates: `freigen-ast` and `freigen-circuit`
 
@@ -104,8 +100,8 @@ Done when:
   - Typing hooks: `prim_sig`, and `op_sig` returning `OpSig { input, output,
     blocks: Vec<BlockSig { tag, name, ctx, input, output }> }` in printing order.
   - Printing hooks for the same things.
-  - The core builtins (`uAdd` … `vecGetAt`) are fixed in the core, as in Lean's
-    `Ast.Builtin`. Primitives, ops and base types are injected by the language.
+  - The core builtins (`arith`, `cmp`, `cast`, `sext`, `bnot`, … `vecGetAt`) are
+    fixed in the core, as in Lean's `Ast.Builtin`. Primitives, ops and base types are injected by the language.
 - **The syntax tree.** It is flat and has the same shape as the printed form.
   - `Program { vars: VarTable, defines, main, header }`, where the var table maps
     each `VarId` to its name and type.
@@ -129,11 +125,11 @@ Done when:
   parsing and error code. It used an older format.
 
 **`freigen-circuit`:**
-- `Base { Field, Wire, WInt(u32), Int(u32) }`.
-- `Prim { FAdd, FSub, FMul, FNeg, FInv, WAdd, WSub, WNeg, WScale }`.
+- `Base { Field, Wire, WInt(u32) }` (pure integers are the core's `Int(n)`).
+- `Prim { FAdd, FSub, FMul, FDiv, FNeg, FEq, FLit, WAdd, WSub, WNeg, WScale }`.
 - `Ctx { Constraint, Hint }` and `Block { Body }`.
-- `Op { AssertR1C, RangeCheck, AssertSpread, Hint{ins,outs}, UAdd, USub, Xor, And,
-  Or, UShr, UShl, Cast, ToWitness }`.
+- `Op { AssertR1C, RangeCheck, AssertSpread, Hint{ins,outs}, IntOp(op, n),
+  IntOpC(op, n), IntCast(n, m), IntSExt(n, m), IntConst(n), AssertIntEq(n) }`.
 - `parse(&str) -> Result<Program, Error>`.
 - Each variant's documentation states its meaning, copied from the Lean
   certificate and D1, for example "`UAdd n`: rejected if `a + b ≥ 2^n`".
@@ -147,31 +143,19 @@ Done when:
 Done when: the v0 examples (Div, Loop) round-trip, and the crates are published
 on a branch that mavros can pin.
 
-### M2. Lean DSL and AST extensions
+### M2. Lean DSL and AST extensions for blake2s
 
-1. **`ctx.WI n`** in `Circuit/Context.lean`, with `ρ.int : ctx.WI n → BitVec n`.
-   Assertions can mention integer values. Main's `WI n` parameters are assumed in
-   range; mavros' entry wrapper range-checks them.
-2. **Witness-integer ops at constraint scope.** Each gets an AST `ConstraintOp`, a
-   lift rule, a certificate stating the M0 definition (rejection meaning
-   unsatisfiable), and a printer case.
-   - Helpers: `wrappingAdd32 = Cast 32 33 ; UAdd 33 ; Cast 33 32`, and
-     `rotr k = UShr k ∨ UShl (32-k)` (subject to D1).
-3. **Base types `wint n` and `int n`** in `Circuit/Lift.lean`, printed as
-   `(wint n)` and `(int n)`.
-4. **Literals of base types.** Today `Tp.Lit (.base _)` is empty, which blocks the
-   IV, the parameter word, `t`, the final-block mask and `SIGMA`. Add a
-   language-level literal hook. The ROADMAP's "field literals" item is the same
-   problem.
-5. **Vectors:** `vecSet` (static index), and `vecGetAt`/`vecSetAt` with a `u32`
-   index and a bound proof.
-6. **Print header.**
-7. **`freigen-circuit` updated** with each new op and type, and **new fixtures**
-   (`add_xor`, `wide_add`, a `wint` counted loop) round-tripping in Rust.
+Witness integers, their ops, `int n` and base-type literals landed in M0. Left:
 
-Done when: the build is green, the printed outputs are updated, and the `add_xor`
-fixture printed from Lean matches the hand-written copy in the mavros brief
-exactly.
+1. **Integer literals in DSL sources.** `(k : BitVec n)` lifts already; check
+   that constants reach witness ops cleanly (`intOpC`, `intConst`), and add
+   helpers `wrappingAdd`, `rotr` returning certified results.
+2. **Vectors:** `vecSet` (static index), and `vecGetAt`/`vecSetAt` with an
+   `int 32` index and a bound proof.
+3. **`freigen-circuit` updated** with each new construct, and the fixtures
+   (`add_xor`, `rot`, `wide_mul`, a `wint` counted loop) round-tripping in Rust.
+
+Done when: the build is green and the fixtures print and round-trip.
 
 ### M3. Blake2s in the DSL
 
@@ -182,7 +166,7 @@ exactly.
 3. Run `ceil(N/64)` compressions. Each one:
    - sets `v = h ++ IV`;
    - XORs `v[12]` with `t`, and `v[14]` with `0xFFFFFFFF` on the last block;
-   - runs a 10-round `u32` loop of 8 `G` calls (one `define` taking and returning
+   - runs a 10-round `BitVec 32` loop of 8 `G` calls (one `define` taking and returning
      four words);
    - sets `h[i] ^= v[i] ^ v[i+8]`.
 4. Unpack into 32 bytes (`UShr`, then `Cast 32 8`).
@@ -190,8 +174,8 @@ exactly.
 **Gaps in the lifting macro**, found by earlier probes: helpers with `Nat`
 parameters, `for` over vectors, `++`/`replicate`, structures. Work around them:
 - `G` takes nested pairs;
-- `v` is indexed with `u32` literals;
-- the loops are counted `u32` loops.
+- `v` is indexed with `BitVec 32` literals;
+- the loops are counted `BitVec 32` loops.
 
 **Lean evaluation:**
 - a concrete context with `WI n := BitVec n`;
