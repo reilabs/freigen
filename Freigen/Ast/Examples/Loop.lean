@@ -33,7 +33,7 @@ info: (program
         (let v8 (lit bool true))
         (let v9 (pair v7 v8))
         (ret v9)))
-    (let v10 (ULt v2 v0))
+    (let v10 (bvULt v2 v0))
     (let v11
       (if v10
         (do
@@ -47,7 +47,7 @@ info: (program
                 (let v18 (snd v16))
                 (let v19 (lit (int 32) 1))
                 (let v20 (bvAdd v15 v19))
-                (let v21 (ULt v20 v0))
+                (let v21 (bvULt v20 v0))
                 (let v22 (and v18 v21))
                 (let v23 (pair v20 v17))
                 (let v24 (pair v23 v22))
@@ -81,7 +81,7 @@ info: (program
         (let v5 (fst v4))
         (let v6 (snd v4))
         (let v7 (lit (int 32) 100))
-        (let v8 (ULt v6 v7))
+        (let v8 (bvULt v6 v7))
         (let v9
           (if v8
             (do
@@ -91,7 +91,7 @@ info: (program
               (ret v12))
             (do (let v13 (lit bool false)) (let v14 (pair v6 v13)) (ret v14))))
         (ret v9)))
-    (let v15 (ULt v2 v0))
+    (let v15 (bvULt v2 v0))
     (let v16
       (if v15
         (do
@@ -105,7 +105,7 @@ info: (program
                 (let v23 (snd v21))
                 (let v24 (lit (int 32) 1))
                 (let v25 (bvAdd v20 v24))
-                (let v26 (ULt v25 v0))
+                (let v26 (bvULt v25 v0))
                 (let v27 (and v23 v26))
                 (let v28 (pair v25 v22))
                 (let v29 (pair v28 v27))
@@ -137,7 +137,7 @@ info: (program
         (let v8 (lit bool true))
         (let v9 (pair v2 v8))
         (ret v9)))
-    (let v10 (ULt v1 v0))
+    (let v10 (bvULt v1 v0))
     (let v11
       (if v10
         (do
@@ -151,7 +151,7 @@ info: (program
                 (let v18 (snd v16))
                 (let v19 (lit (int 32) 1))
                 (let v20 (bvAdd v15 v19))
-                (let v21 (ULt v20 v0))
+                (let v21 (bvULt v20 v0))
                 (let v22 (and v18 v21))
                 (let v23 (pair v20 v17))
                 (let v24 (pair v23 v22))
@@ -192,7 +192,7 @@ info: (program
             (let v13 (lit bool true))
             (let v14 (pair v12 v13))
             (ret v14)))
-        (let v15 (ULt v5 v0))
+        (let v15 (bvULt v5 v0))
         (let v16
           (if v15
             (do
@@ -206,7 +206,7 @@ info: (program
                     (let v23 (snd v21))
                     (let v24 (lit (int 32) 1))
                     (let v25 (bvAdd v20 v24))
-                    (let v26 (ULt v25 v0))
+                    (let v26 (bvULt v25 v0))
                     (let v27 (and v23 v26))
                     (let v28 (pair v25 v22))
                     (let v29 (pair v28 v27))
@@ -217,7 +217,7 @@ info: (program
         (let v31 (lit bool true))
         (let v32 (pair v16 v31))
         (ret v32)))
-    (let v33 (ULt v2 v0))
+    (let v33 (bvULt v2 v0))
     (let v34
       (if v33
         (do
@@ -231,7 +231,7 @@ info: (program
                 (let v41 (snd v39))
                 (let v42 (lit (int 32) 1))
                 (let v43 (bvAdd v38 v42))
-                (let v44 (ULt v43 v0))
+                (let v44 (bvULt v43 v0))
                 (let v45 (and v41 v44))
                 (let v46 (pair v43 v40))
                 (let v47 (pair v46 v45))

@@ -58,13 +58,13 @@ interop with Noir code.
    - A grammar change means a new version in Freigen, regenerated fixtures, and a
      bump of mavros' pin.
 2. **Witness integers are first-class.** Freigen programs carry `WitnessOf(Int n)`
-   values of any width and mavros' integer ops on them, under mavros' names.
+   values of any width and integer ops on them.
    - Mavros does all of the lowering: `WideWitnessInts` for limbs,
      `witness_integer_ops`, and lookup and degree spilling.
    - On the Lean side a witness integer is an abstract value whose valuation is a
      `BitVec n`.
 3. **Integer ops, each lowered as itself** (done, Freigen M0).
-   - Freigen's checked ops (`Freigen/IntSemantics.lean`: `UAdd` … `SShr`)
+   - Freigen's checked ops (`Freigen/IntSemantics.lean`: `uAdd` … `sShr`)
      reject overflow, a zero divisor, `INT_MIN / -1` and shift amounts at or
      past the width, as mavros' `int-semantics` does. Comparisons, casts and
      the bitwise ops never reject.
@@ -152,11 +152,11 @@ pure value is a witness-generation failure, as in mavros.
 | `Int(n)` | `(int n)` | a pure `n`-bit pattern, no sign | `Int(n)` |
 | `Bool`, `Unit` | `bool`, `unit` | as usual (`Unit` is the empty tuple) | `Type::bool()`, empty tuple |
 | `Prod`, `Vec(n, t)` | `(prod a b)`, `(vec n t)` | pair, fixed-length array | `Tuple`, `Array` |
-| `Arith(op, n)` | `(UAdd a b)` … `(SShr a b)`, `(UShl a b)` for `Shl` | the binary op; width from the operands | `BinaryArithOp` (`Shl` is `UShl`) |
-| `Cmp(op, n)` | `(Eq a b)`, `(ULt a b)`, `(SLt a b)` | comparison, never rejects | `Cmp` |
-| `Cast(n, m)` | `(Cast m a)` | low `m` bits, zero-extended | `Cast` to `Int(m)` |
-| `SExt(n, m)` | `(SExt m a)` | low `m` bits, sign-extended | `SExt { from_bits: n, to_bits: m }` |
-| `Not(n)` | `(Not a)` | bitwise complement | `Not` |
+| `Arith(op, n)` | `(uAdd a b)` … `(sShr a b)`, `(uShl a b)` for `Shl`, `(bvAnd a b)`, `(bvOr a b)`, `(bvXor a b)` | the binary op; width from the operands | `BinaryArithOp` (`Shl` is `UShl`) |
+| `Cmp(op, n)` | `(bvEq a b)`, `(bvULt a b)`, `(bvSLt a b)` | comparison, never rejects | `Cmp` |
+| `Cast(n, m)` | `(bvCast m a)` | low `m` bits, zero-extended | `Cast` to `Int(m)` |
+| `SExt(n, m)` | `(bvSExt m a)` | low `m` bits, sign-extended | `SExt { from_bits: n, to_bits: m }` |
+| `Not(n)` | `(bvNot a)` | bitwise complement | `Not` |
 | `Bv(op, n)`, `BvNeg`, `BvULe`, `BvSLe` | `(bvAdd a b)` … `(bvSShr a b)`, `(bvNeg a)`, `(bvULe a b)`, `(bvSLe a b)` | Lean's `BitVec` operations (total: wrapping, `x / 0 = 0`, `x % 0 = x`, `0` past the width) | not needed: may reject |
 | `BoolNot` … `BoolEq` | `not and or bEq` | `Bool` ops | ops on `Int(1)` |
 | `Pair`, `Fst`, `Snd` | `pair fst snd` | build or project a pair | `MkTuple`, `TupleProj` |
@@ -175,7 +175,7 @@ Not yet emitted (Freigen M2): `vecSet` (static update) and `vecGetAt`/`vecSetAt`
 - the loop's value is the last `next`.
 
 A counted loop `for i in lo..<hi` over an `(int n)` counter arrives as
-`If(lo ULt hi, Loop …, init)`. The counter increment is a `bvAdd` that never
+`If(lo bvULt hi, Loop …, init)`. The counter increment is a `bvAdd` that never
 wraps (it is below `hi`).
 
 ### Circuit-language meaning
@@ -189,12 +189,12 @@ The authoritative version is in each variant's documentation in
 | `WInt(n)` | `(wint n)` | | witness integer | `WitnessOf(Int(n))` |
 | `Wire` | `wire` | | witness field element | `WitnessOf(Field)` |
 | `Field` | `field` | | pure field element | `Field` |
-| `IntOp(op, n)` | `(op (UAdd n) p)`, `(op (UShl n) p)` … | `Prod(WInt n, WInt n)` → `WInt n` | `eval op`; a rejection leaves the constraints unsatisfiable | `BinaryArithOp` on witnesses |
-| `IntOpC(op, n)` | `(op (UAdd n pure) p)` … | `Prod(WInt n, Int n)` → `WInt n` | the same, right operand known | `BinaryArithOp` with a pure right operand (or cast it to a witness) |
-| `IntCast(n, m)` | `(op (Cast n m) a)` | `WInt n` → `WInt m` | low `m` bits, zero-extended | `Cast` to `Int(m)` on a witness |
-| `IntSExt(n, m)` | `(op (SExt n m) a)` | `WInt n` → `WInt m` | low `m` bits, sign-extended | `SExt` on a witness |
-| `IntConst(n)` | `(op (ToWitness n) c)` | `Int n` → `WInt n` | a known value as a witness | `Cast` to `WitnessOf` |
-| `AssertIntEq(n)` | `(op (AssertEq n) p)` | `Prod(WInt n, WInt n)` → `Unit` | equal | `AssertCmp Eq` |
+| `IntOp(op, n)` | `(op (uAdd n) p)`, `(op (uShl n) p)`, `(op (bvXor n) p)` … | `Prod(WInt n, WInt n)` → `WInt n` | `eval op`; a rejection leaves the constraints unsatisfiable | `BinaryArithOp` on witnesses |
+| `IntOpC(op, n)` | `(op (uAdd n pure) p)` … | `Prod(WInt n, Int n)` → `WInt n` | the same, right operand known | `BinaryArithOp` with a pure right operand (or cast it to a witness) |
+| `IntCast(n, m)` | `(op (bvCast n m) a)` | `WInt n` → `WInt m` | low `m` bits, zero-extended | `Cast` to `Int(m)` on a witness |
+| `IntSExt(n, m)` | `(op (bvSExt n m) a)` | `WInt n` → `WInt m` | low `m` bits, sign-extended | `SExt` on a witness |
+| `IntConst(n)` | `(op (toWitness n) c)` | `Int n` → `WInt n` | a known value as a witness | `Cast` to `WitnessOf` |
+| `AssertIntEq(n)` | `(op (assertEq n) p)` | `Prod(WInt n, WInt n)` → `Unit` | equal | `AssertCmp Eq` |
 | `FAdd FSub FMul` | `(fAdd a b)` … | `Field` | field arithmetic | `BinaryArithOp` on `Field` |
 | `FDiv` | `(fDiv a b)` | `Field` | `a / b`; rejects `b = 0` | division on `Field` (guarded as in `LowerPureGuards`) |
 | `FNeg` | `(fNeg a)` | `Field` | `-a` | `0 - a` |
@@ -268,9 +268,9 @@ real outputs of Freigen's printer (`Freigen/Circuit/Examples/Int.lean`); the
   `Vec(32, WInt 8)`.
 - Bytes are packed into little-endian `WInt 32` words with `IntCast`, `IntOpC Shl`
   and `IntOp Or`; padding and `t` are constants.
-- It starts from `h = IV ^ param`, with constants via `IntConst` (`ToWitness`).
-- The wrapping add is `Cast 32 33`, `UAdd 33`, `Cast 33 32`; `rotr k` is
-  `UShr 32 pure k` combined by `Or` with `UShl 32 pure (32-k)` (`UShl` wraps,
+- It starts from `h = IV ^ param`, with constants via `IntConst` (`toWitness`).
+- The wrapping add is `bvCast 32 33`, `uAdd 33`, `bvCast 33 32`; `rotr k` is
+  `uShr 32 pure k` combined by `bvOr` with `uShl 32 pure (32-k)` (`uShl` wraps,
   rejecting only amounts ≥ 32).
 - It runs `ceil(N/64)` compressions, each with 10 rounds (an `Int(32)` loop) of 8
   calls to a `G` define.
@@ -376,8 +376,8 @@ and Goldilocks, on the VM and WASM, with the AD check, and is added to
 |---|---|---|
 | `add_xor` | the first printed program above: `a ^ ((a + b) mod 2^32)` | a correct `return`, and a wrong one that must fail |
 | `rot` | the second printed program above: a rotation by known amounts checked against a constant | the input `0x6A09E667` rotated left by 7 passes; any other input fails |
-| `wide_mul` | `(op (UMul 300) (pair v0 v0))` on one `WInt 300`, to exercise limbs | an overflowing square must fail witness generation |
-| `counted_loop` | an `Int(32)` counted loop doubling a `WInt 32` via `Cast`/`UAdd`, to exercise `If`/`Loop` | — |
+| `wide_mul` | `(op (uMul 300) (pair v0 v0))` on one `WInt 300`, to exercise limbs | an overflowing square must fail witness generation |
+| `counted_loop` | an `Int(32)` counted loop doubling a `WInt 32` via `bvCast`/`uAdd`, to exercise `If`/`Loop` | — |
 
 `add_xor`, `rot` and `wide_mul` are printed by Freigen today
 (`Freigen/Circuit/Examples/Int.lean`); `counted_loop` is hand-written until

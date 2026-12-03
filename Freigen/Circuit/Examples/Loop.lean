@@ -35,7 +35,7 @@ info: (program
         (let v9 (lit bool true))
         (let v10 (pair v7 v9))
         (ret v10)))
-    (let v11 (ULt v1 v2))
+    (let v11 (bvULt v1 v2))
     (let v12
       (if v11
         (do
@@ -49,7 +49,7 @@ info: (program
                 (let v19 (snd v17))
                 (let v20 (lit (int 32) 1))
                 (let v21 (bvAdd v16 v20))
-                (let v22 (ULt v21 v2))
+                (let v22 (bvULt v21 v2))
                 (let v23 (and v19 v22))
                 (let v24 (pair v21 v18))
                 (let v25 (pair v24 v23))

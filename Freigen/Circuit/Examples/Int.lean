@@ -27,15 +27,15 @@ lift_program liftedAddXor := srcAddXor via lift
 info: (program
   (main constraint (v0 (prod (wint 32) (wint 32))) (wint 32)
     (let v1 (fst v0))
-    (let v2 (op (Cast 32 33) v1))
+    (let v2 (op (bvCast 32 33) v1))
     (let v3 (snd v0))
-    (let v4 (op (Cast 32 33) v3))
+    (let v4 (op (bvCast 32 33) v3))
     (let v5 (pair v2 v4))
-    (let v6 (op (UAdd 33) v5))
-    (let v7 (op (Cast 33 32) v6))
+    (let v6 (op (uAdd 33) v5))
+    (let v7 (op (bvCast 33 32) v6))
     (let v8 (fst v0))
     (let v9 (pair v8 v7))
-    (let v10 (op (Xor 32) v9))
+    (let v10 (op (bvXor 32) v9))
     (ret v10)))
 -/
 #guard_msgs in #eval IO.println (liftedAddXor.ast (V := fun _ => String)).pretty
@@ -62,17 +62,17 @@ info: (program
   (main constraint (v0 (wint 32)) (wint 32)
     (let v1 (lit (int 32) 7))
     (let v2 (pair v0 v1))
-    (let v3 (op (UShr 32 pure) v2))
+    (let v3 (op (uShr 32 pure) v2))
     (let v4 (lit (int 32) 25))
     (let v5 (pair v0 v4))
-    (let v6 (op (UShl 32 pure) v5))
+    (let v6 (op (uShl 32 pure) v5))
     (let v7 (pair v3 v6))
-    (let v8 (op (Or 32) v7))
+    (let v8 (op (bvOr 32) v7))
     (let v9 (lit (int 32) 1779033703))
-    (let v10 (op (ToWitness 32) v9))
+    (let v10 (op (toWitness 32) v9))
     (let v11 (pair v8 v10))
-    (let v12 (op (AssertEq 32) v11))
-    (let v13 (op (SExt 32 32) v8))
+    (let v12 (op (assertEq 32) v11))
+    (let v13 (op (bvSExt 32 32) v8))
     (ret v13)))
 -/
 #guard_msgs in #eval IO.println (liftedRot.ast (V := fun _ => String)).pretty
@@ -88,7 +88,7 @@ lift_program liftedWide := srcWide via lift
 info: (program
   (main constraint (v0 (wint 300)) (wint 300)
     (let v1 (pair v0 v0))
-    (let v2 (op (UMul 300) v1))
+    (let v2 (op (uMul 300) v1))
     (ret v2)))
 -/
 #guard_msgs in #eval IO.println (liftedWide.ast (V := fun _ => String)).pretty
@@ -106,7 +106,7 @@ info: (program
     (let v1 (fst v0))
     (let v2 (snd v0))
     (let v3 (pair v1 v2))
-    (let v4 (op (Xor 8) v3))
+    (let v4 (op (bvXor 8) v3))
     (ret v4)))
 -/
 #guard_msgs in #eval IO.println (liftedTailProj.ast (V := fun _ => String)).pretty

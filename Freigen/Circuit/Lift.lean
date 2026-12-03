@@ -211,10 +211,10 @@ instance : Language.Print language where
     | .constraint, .hint n m => .list [.atom "hint", .atom (toString n), .atom (toString m)]
     | .constraint, .intOp op n => opList op.name [n]
     | .constraint, .intOpC op n => .list [.atom op.name, .atom (toString n), .atom "pure"]
-    | .constraint, .intCast n m => opList "Cast" [n, m]
-    | .constraint, .intSExt n m => opList "SExt" [n, m]
-    | .constraint, .intConst n => opList "ToWitness" [n]
-    | .constraint, .assertIntEq n => opList "AssertEq" [n]
+    | .constraint, .intCast n m => opList "bvCast" [n, m]
+    | .constraint, .intSExt n m => opList "bvSExt" [n, m]
+    | .constraint, .intConst n => opList "toWitness" [n]
+    | .constraint, .assertIntEq n => opList "assertEq" [n]
   blockName := fun
     | .constraint, .hint _ _, _ => "body"
     | .constraint, .assertR1C, b => nomatch b

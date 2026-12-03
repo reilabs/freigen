@@ -32,7 +32,7 @@ rhs      = "(" "lit" tp val ")"
          | "(" "arrEmpty" tp ")"
          | "(" "vecLit" tp ")"   (* an empty vector *)
          | "(" "vecGet" digit { digit } var ")"
-         | "(" ( "Cast" | "SExt" ) digit { digit } var ")"
+         | "(" ( "bvCast" | "bvSExt" ) digit { digit } var ")"
          | "(" builtin { var } ")"
          | prim
          | "(" "fun" param stmts ")"
@@ -42,10 +42,10 @@ rhs      = "(" "lit" tp val ")"
          | "(" "op" op var { block } ")" ;
 block    = "(" "block" name "(" var ")" stmts ")" ;
 builtin  = "bvAdd" | "bvSub" | "bvMul" | "bvUDiv" | "bvUMod" | "bvSDiv" | "bvSRem"
-         | "bvSMod" | "bvShl" | "bvUShr" | "bvSShr" | "bvNeg" | "bvULe" | "bvSLe"
-         | "UAdd" | "SAdd" | "USub" | "SSub" | "UMul" | "SMul" | "UDiv" | "SDiv"
-         | "URem" | "SRem" | "And" | "Or" | "Xor" | "UShl" | "UShr" | "SShr"
-         | "Eq" | "ULt" | "SLt" | "Not"
+         | "bvSMod" | "bvShl" | "bvUShr" | "bvSShr" | "bvNeg" | "bvNot"
+         | "bvAnd" | "bvOr" | "bvXor" | "bvEq" | "bvULt" | "bvULe" | "bvSLt" | "bvSLe"
+         | "uAdd" | "sAdd" | "uSub" | "sSub" | "uMul" | "sMul" | "uDiv" | "sDiv"
+         | "uRem" | "sRem" | "uShl" | "uShr" | "sShr"
          | "not" | "and" | "or" | "bEq" | "pair" | "fst" | "snd"
          | "arrPush" | "arrGet" | "arrSet" | "arrLen" | "vecLit" ;
 prim     = sexp ;  (* a primitive of the language, applied to its arguments *)
@@ -70,10 +70,11 @@ shape of its literal's type, with integers as their unsigned value in decimal.
 
 `(int n)` is `BitVec n`. Its `bv` builtins are Lean's operations, which are
 total (arithmetic wraps, division by zero gives `0`, remainder by zero the
-dividend, a shift past the width `0` or the sign). `UAdd` … `SShr` are the
-checked operations of `Freigen.IntSemantics`, which may reject. `Eq`, `ULt`,
-`SLt` compare, and `Not` is the bitwise complement. Widths are the operands';
-`Cast` and `SExt` carry the width they produce.
+dividend, a shift past the width `0` or the sign), as are `bvAnd`, `bvOr`,
+`bvXor`, `bvNot` and the comparisons `bvEq`, `bvULt`, `bvULe`, `bvSLt`,
+`bvSLe`. `uAdd` … `sShr` are the checked operations of
+`Freigen.IntSemantics`, which may reject. Widths are the operands'; `bvCast`
+and `bvSExt` carry the width they produce.
 -/
 
 namespace Freigen.Ast
@@ -156,7 +157,7 @@ def Builtin.name : Builtin L inp out → String
   | .shl => "bvShl" | .ushr => "bvUShr" | .sshr => "bvSShr"
 | .bneg _ => "bvNeg" | .ule _ => "bvULe" | .sle _ => "bvSLe"
 | .arith op _ => op.name | .cmp op _ => op.name
-| .cast _ _ => "Cast" | .sext _ _ => "SExt" | .bnot _ => "Not"
+| .cast _ _ => "bvCast" | .sext _ _ => "bvSExt" | .bnot _ => "bvNot"
 | .not => "not" | .and => "and" | .or => "or" | .bEq => "bEq"
 | .pair => "pair" | .fst => "fst" | .snd => "snd"
 | .arrEmpty => "arrEmpty" | .arrPush => "arrPush" | .arrGet => "arrGet"
@@ -166,7 +167,7 @@ def Builtin.name : Builtin L inp out → String
 
 /-- A builtin applied to its arguments. `arrEmpty` and an empty `vecLit` have
 none to infer their element type from, so they carry it; `vecGet` carries its
-index, and `Cast` and `SExt` the width they produce. Primitives print as the
+index, and `bvCast` and `bvSExt` the width they produce. Primitives print as the
 language says. -/
 def Builtin.sexp (b : Builtin L inp out) (args : List Sexp) : Sexp :=
   match b with

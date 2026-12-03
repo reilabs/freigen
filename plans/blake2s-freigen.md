@@ -59,9 +59,9 @@ What landed:
     `sshiftRight'`, negation, `≤`, `sle` (`bvAdd` … `bvSShr`, `bvNeg`, `bvULe`,
     `bvSLe`);
   - shared ops, on which Lean and the checked semantics agree: `&&& ||| ^^^
-    ~~~`, `==`, `<`, `slt`, `setWidth`, `signExtend` (`And`, `Or`, `Xor`, `Not`,
-    `Eq`, `ULt`, `SLt`, `Cast`, `SExt`);
-  - checked ops (`Freigen/IntSemantics.lean`: `UAdd` … `SShr`, which reject),
+    ~~~`, `==`, `<`, `slt`, `setWidth`, `signExtend` (`bvAnd`, `bvOr`, `bvXor`,
+    `bvNot`, `bvEq`, `bvULt`, `bvSLt`, `bvCast`, `bvSExt`);
+  - checked ops (`Freigen/IntSemantics.lean`: `uAdd` … `sShr`, which reject),
     written `IntSemantics.checked op a b h` with a proof `h` that the op
     answers, like an array access with its bounds proof.
 - **Counted loops** over `BitVec n` counters.
@@ -76,8 +76,8 @@ What landed:
   constraint ops, lift rules (bind and tail position) and printing;
   `Freigen/Circuit/Examples/Int.lean` lifts and prints four programs.
 - **Printing.** `(int n)`, `(wint n)`, the op names above, `(Cast m v)`,
-  `(SExt m v)`, `(op (UAdd n) p)`, `(op (UAdd n pure) p)`, `(op (Cast n m) a)`,
-  `(op (ToWitness n) c)`, `(op (AssertEq n) p)`, `(fLit n)`. The mavros brief
+  `(bvSExt m v)`, `(op (uAdd n) p)`, `(op (uAdd n pure) p)`,
+  `(op (bvCast n m) a)`, `(op (toWitness n) c)`, `(op (assertEq n) p)`, `(fLit n)`. The mavros brief
   documents the whole vocabulary.
 
 Moved to M1: the print header `; freigen-sexp v1 <commit>`.
@@ -154,8 +154,8 @@ Done when: the build is green and the fixtures print and round-trip.
 ### M3. Blake2s in the DSL
 
 **Program shape.** Write it generic in `N`; the first fixture is `N = 32`.
-1. Pack the bytes into 16 little-endian `wint 32` words per block (`Cast 8 32`,
-   `UShl`, `Or`). Zero padding is static.
+1. Pack the bytes into 16 little-endian `wint 32` words per block (`bvCast 8 32`,
+   `uShl`, `bvOr`). Zero padding is static.
 2. `h = IV ^ (0x01010000 ^ 32)`.
 3. Run `ceil(N/64)` compressions. Each one:
    - sets `v = h ++ IV`;
@@ -163,7 +163,7 @@ Done when: the build is green and the fixtures print and round-trip.
    - runs a 10-round `BitVec 32` loop of 8 `G` calls (one `define` taking and returning
      four words);
    - sets `h[i] ^= v[i] ^ v[i+8]`.
-4. Unpack into 32 bytes (`UShr`, then `Cast 32 8`).
+4. Unpack into 32 bytes (`uShr`, then `bvCast 32 8`).
 
 **Ops.** The program uses witness-integer ops, and on pure values only ops
 mavros supports (shared and checked ones, not Lean's `bv…`); mavros reports an
@@ -213,7 +213,7 @@ Done when: every fixture evaluates in Rust and agrees with Lean.
 ## Settled scope
 
 - The preimage is 32 bytes. The source stays generic in the length.
-- The digest is the return value. No `AssertEq` op is needed.
+- The digest is the return value. No `assertEq` op is needed.
 - No visibility in Freigen: no public/private markers in the DSL, the AST or the
   grammar. Mavros decides for now; this gets designed later.
 - End to end includes proving and verifying with ProveKit. That work is on the

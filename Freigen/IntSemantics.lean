@@ -35,10 +35,10 @@ deriving DecidableEq, Repr
 
 /-- The operation's name in printed programs. -/
 def IntOp.name : IntOp → String
-| .uAdd => "UAdd" | .sAdd => "SAdd" | .uSub => "USub" | .sSub => "SSub"
-| .uMul => "UMul" | .sMul => "SMul" | .uDiv => "UDiv" | .sDiv => "SDiv"
-| .uRem => "URem" | .sRem => "SRem" | .and => "And" | .or => "Or" | .xor => "Xor"
-| .shl => "UShl" | .uShr => "UShr" | .sShr => "SShr"
+| .uAdd => "uAdd" | .sAdd => "sAdd" | .uSub => "uSub" | .sSub => "sSub"
+| .uMul => "uMul" | .sMul => "sMul" | .uDiv => "uDiv" | .sDiv => "sDiv"
+| .uRem => "uRem" | .sRem => "sRem" | .and => "bvAnd" | .or => "bvOr" | .xor => "bvXor"
+| .shl => "uShl" | .uShr => "uShr" | .sShr => "sShr"
 
 /-- A comparison. Equality needs no reading. -/
 inductive CmpOp
@@ -47,7 +47,7 @@ deriving DecidableEq, Repr
 
 /-- The comparison's name in printed programs. -/
 def CmpOp.name : CmpOp → String
-| .eq => "Eq" | .uLt => "ULt" | .sLt => "SLt"
+| .eq => "bvEq" | .uLt => "bvULt" | .sLt => "bvSLt"
 
 /-- Why an evaluation is rejected. -/
 inductive Reject

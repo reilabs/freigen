@@ -87,7 +87,7 @@ info: (program
   (main main (v0 (prod (int 32) (int 32))) (int 32)
     (let v1 (fst v0))
     (let v2 (snd v0))
-    (let v3 (ULt v1 v2))
+    (let v3 (bvULt v1 v2))
     (let v4
       (if v3 (do (let v5 (snd v0)) (ret v5)) (do (let v6 (fst v0)) (ret v6))))
     (ret v4)))
@@ -143,14 +143,14 @@ info: (program
         (let v3 (op hint v0 (block body (v4) (let v5 (bvMul v4 v4)) (ret v5))))
         (let f6 (fun (v7 unit) (ret v3)))
         (let v8 (lit (int 32) 100))
-        (let v9 (ULt v3 v8))
+        (let v9 (bvULt v3 v8))
         (let v10
           (if v9
             (do (let v11 (op print v3)) (let v12 (app f6 v11)) (ret v12))
             (do (let v13 (lit unit ())) (let v14 (app f6 v13)) (ret v14))))
         (ret v10)))
     (let v15 (lit (int 32) 0))
-    (let v16 (Eq v0 v15))
+    (let v16 (bvEq v0 v15))
     (let v17
       (if v16
         (do
@@ -179,9 +179,9 @@ info: (program
     (let v3 (lit unit ()))
     (let v4 (op input v3))
     (let v5 (bvAdd v2 v4))
-    (let v6 (Eq v2 v4))
+    (let v6 (bvEq v2 v4))
     (let v7 (lit (int 32) 0))
-    (let v8 (Eq v4 v7))
+    (let v8 (bvEq v4 v7))
     (let v9 (not v8))
     (let v10 (and v6 v9))
     (let v11 (pair v5 v10))
@@ -285,7 +285,7 @@ info: (program
     (let v1 (snd v0))
     (let v2 (fst v0))
     (let v3 (arrLen v2))
-    (let v4 (ULt v1 v3))
+    (let v4 (bvULt v1 v3))
     (let v5
       (if v4
         (do (let v6 (fst v0)) (let v7 (arrGet v6 v1)) (ret v7))
@@ -330,7 +330,7 @@ info: (program
     (let v1 (snd v0))
     (let v2 (fst v0))
     (let v3 (arrLen v2))
-    (let v4 (ULt v1 v3))
+    (let v4 (bvULt v1 v3))
     (let v5
       (if v4
         (do
@@ -491,11 +491,11 @@ info: (program
     (let v4 (fst v0))
     (let v5 (snd v0))
     (let v6 (bvSub v4 v5))
-    (let v7 (Xor v3 v6))
+    (let v7 (bvXor v3 v6))
     (let v8 (fst v0))
-    (let v9 (Cast 4 v8))
-    (let v10 (SExt 8 v9))
-    (let v11 (Or v7 v10))
+    (let v9 (bvCast 4 v8))
+    (let v10 (bvSExt 8 v9))
+    (let v11 (bvOr v7 v10))
     (ret v11)))
 -/
 #guard_msgs in #eval IO.println (liftedBits.ast (V := fun _ => String)).pretty
@@ -513,7 +513,7 @@ info: (program
     (let v3 (bvULe v1 v2))
     (let v4 (fst v0))
     (let v5 (snd v0))
-    (let v6 (SLt v4 v5))
+    (let v6 (bvSLt v4 v5))
     (let v7 (and v3 v6))
     (let v8 (fst v0))
     (let v9 (snd v0))
@@ -555,22 +555,22 @@ lift_program liftedChecked := srcChecked
 info: (program
   (main main (v0 (prod (int 8) (int 8))) (int 16)
     (let v1 (fst v0))
-    (let v2 (Cast 16 v1))
+    (let v2 (bvCast 16 v1))
     (let v3 (fst v0))
     (let v4 (snd v0))
-    (let v5 (Not v4))
+    (let v5 (bvNot v4))
     (let v6 (bvULe v3 v5))
     (let v7
       (if v6
         (do
           (let v8 (snd v0))
-          (let v9 (UAdd v3 v8))
-          (let v10 (SExt 16 v9))
-          (let v11 (Xor v10 v2))
+          (let v9 (uAdd v3 v8))
+          (let v10 (bvSExt 16 v9))
+          (let v11 (bvXor v10 v2))
           (ret v11))
         (do
           (let v12 (snd v0))
-          (let v13 (SLt v3 v12))
+          (let v13 (bvSLt v3 v12))
           (let v14 (if v13 (ret v2) (do (let v15 (lit (int 16) 0)) (ret v15))))
           (ret v14))))
     (ret v7)))
@@ -602,7 +602,7 @@ info: (program
         (let v8 (lit bool true))
         (let v9 (pair v7 v8))
         (ret v9)))
-    (let v10 (ULt v2 v0))
+    (let v10 (bvULt v2 v0))
     (let v11
       (if v10
         (do
@@ -616,7 +616,7 @@ info: (program
                 (let v18 (snd v16))
                 (let v19 (lit (int 16) 1))
                 (let v20 (bvAdd v15 v19))
-                (let v21 (ULt v20 v0))
+                (let v21 (bvULt v20 v0))
                 (let v22 (and v18 v21))
                 (let v23 (pair v20 v17))
                 (let v24 (pair v23 v22))

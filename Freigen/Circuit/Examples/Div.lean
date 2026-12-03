@@ -455,7 +455,7 @@ info: (program
     (let v1 (snd v0))
     (let v2 (fst v0))
     (let v3 (arrLen v2))
-    (let v4 (ULt v1 v3))
+    (let v4 (bvULt v1 v3))
     (let v5
       (if v4
         (do
