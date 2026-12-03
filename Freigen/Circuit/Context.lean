@@ -40,7 +40,7 @@ representation, one field element or several limbs, is the compiler's), and
 certificates witness assertions about every valuation. -/
 class Context (P : Nat) where
   W : Type
-  /-- Witness integers of `n` bits: mavros' `WitnessOf(Int(n))`. -/
+  /-- Witness integers of `n` bits. -/
   WI : Nat → Type
   [addGroupW : AddCommGroup W]
   [oneW: One W]
@@ -129,8 +129,8 @@ instance {P : Nat} [ctx : Context P] {n : Nat} {Q : ctx.WI n → Assertion (ZMod
   coe c := c.val
 
 open IntSemantics in
-/-- The result of a binary integer operation, as mavros defines it. An
-operation mavros rejects has no result, so the assertion is unsatisfiable. -/
+/-- The result of a checked integer operation (`IntSemantics.eval`). An
+operation that rejects has no result, so the assertion is unsatisfiable. -/
 def IntOpAssertion {P : Nat} [ctx : Context P] {n : Nat} (op : IntOp) (a b : ctx.WI n)
     (r : ctx.WI n) : Assertion (ZMod P) ctx.W ctx.WI :=
   fun ρ => eval op (ρ.int a) (ρ.int b) = .ok (ρ.int r)

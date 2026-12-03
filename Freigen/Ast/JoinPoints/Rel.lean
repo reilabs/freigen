@@ -338,11 +338,11 @@ theorem Builtin.denote_rel {ρ : Refs} {inp : List L.Tp} {out : L.Tp}
     obtain ⟨hx, hy, _⟩ := ha
     cases (hx : x₁ = x₂)
     cases (hy : y₁ = y₂)
-    -- Mavros may reject; either way, both sides agree.
+    -- A checked operation may reject; either way, both sides agree.
     rcases Builtin.denote M _ _ with _ | r
     · exact .none
     · exact .some rfl
-  | cast _ _ | sext _ _ | bnot _ | not =>
+  | cast _ _ | sext _ _ | bnot _ | bneg _ | not =>
     rcases a₁ with _ | ⟨x₁, _ | _⟩
     rcases a₂ with _ | ⟨x₂, _ | _⟩
     obtain ⟨hx, _⟩ := ha

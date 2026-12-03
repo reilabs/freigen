@@ -17,8 +17,8 @@ inductive ConstraintEff (P : Nat) (ctx : Context P) where
 | assertSpread (n : Nat) (a b : ctx.W)
 /-- A hint over `n` wires, producing `m` witnesses. -/
 | hint (n m : Nat) (args : Vector ctx.W n)
-/-- Mavros' integer operation `op` on witness integers: a fresh witness
-integer holding the result, which is unsatisfiable where mavros rejects. -/
+/-- The checked operation `op` on witness integers: a fresh witness integer
+holding the result, which is unsatisfiable where `op` rejects. -/
 | intOp (op : IntOp) (n : Nat) (a b : ctx.WI n)
 /-- `intOp` with a known right operand. -/
 | intOpC (op : IntOp) (n : Nat) (a : ctx.WI n) (b : BitVec n)
@@ -26,9 +26,9 @@ integer holding the result, which is unsatisfiable where mavros rejects. -/
 | intCast (n m : Nat) (a : ctx.WI n)
 /-- The low `m` bits of a witness integer, sign-extended. -/
 | intSExt (n m : Nat) (a : ctx.WI n)
-/-- A known integer as a witness integer (mavros' cast to `WitnessOf`). -/
+/-- A known integer as a witness integer. -/
 | intConst (n : Nat) (c : BitVec n)
-/-- Two witness integers are equal (mavros' `AssertCmp Eq`). -/
+/-- Two witness integers are equal. -/
 | assertIntEq (n : Nat) (a b : ctx.WI n)
 
 /-- Hint blocks have no effects (yet): their only output is their result. -/
@@ -147,10 +147,9 @@ def hint {n m : Nat} (args : Vector ctx.W n)
 
 /-! ## Witness integers
 
-Mavros' integer operations on witness integers, with its semantics
-(`Freigen.IntSemantics`). Each returns a fresh witness integer, certified to
-hold the result; an operation mavros rejects leaves the constraints
-unsatisfiable. -/
+The checked integer operations on witness integers (`Freigen.IntSemantics`).
+Each returns a fresh witness integer, certified to hold the result; an
+operation that rejects leaves the constraints unsatisfiable. -/
 
 section
 open IntSemantics

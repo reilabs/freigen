@@ -41,8 +41,8 @@ rhs      = "(" "lit" tp val ")"
          | "(" "loop" var "(" "fun" param stmts ")" ")"
          | "(" "op" op var { block } ")" ;
 block    = "(" "block" name "(" var ")" stmts ")" ;
-builtin  = "bvAdd" | "bvSub" | "bvMul" | "bvUDiv" | "bvUMod" | "bvShl" | "bvUShr"
-         | "bvULe" | "bvSLe"
+builtin  = "bvAdd" | "bvSub" | "bvMul" | "bvUDiv" | "bvUMod" | "bvSDiv" | "bvSRem"
+         | "bvSMod" | "bvShl" | "bvUShr" | "bvSShr" | "bvNeg" | "bvULe" | "bvSLe"
          | "UAdd" | "SAdd" | "USub" | "SSub" | "UMul" | "SMul" | "UDiv" | "SDiv"
          | "URem" | "SRem" | "And" | "Or" | "Xor" | "UShl" | "UShr" | "SShr"
          | "Eq" | "ULt" | "SLt" | "Not"
@@ -68,14 +68,12 @@ and in everything after it, a parameter in its body, and a `let`-bound
 variable in the statements after it, including nested ones. A `val` has the
 shape of its literal's type, with integers as their unsigned value in decimal.
 
-`(int n)` is `BitVec n`, and a source's `UInt32` is `(int 32)`. Its `bv`
-builtins are Lean's operations, which wrap (division by zero gives `0`,
-remainder by zero the dividend, a shift past the width `0`), and its
-capitalized builtins are mavros' operations, with its names and semantics
-(`Freigen.IntSemantics`): `UAdd` … `SShr` are `BinaryArithOp`s, which may
-reject, `Eq`, `ULt`, `SLt` are `Cmp`s, and `Not` is the bitwise complement.
-Their width is their operands'. `Cast` and `SExt` carry the width they
-produce.
+`(int n)` is `BitVec n`. Its `bv` builtins are Lean's operations, which are
+total (arithmetic wraps, division by zero gives `0`, remainder by zero the
+dividend, a shift past the width `0` or the sign). `UAdd` … `SShr` are the
+checked operations of `Freigen.IntSemantics`, which may reject. `Eq`, `ULt`,
+`SLt` compare, and `Not` is the bitwise complement. Widths are the operands';
+`Cast` and `SExt` carry the width they produce.
 -/
 
 namespace Freigen.Ast
@@ -154,8 +152,9 @@ def Tp.valSexp : (tp : L.Tp) → tp.Lit → Sexp
 def Builtin.name : Builtin L inp out → String
 | .bv op _ => match op with
   | .add => "bvAdd" | .sub => "bvSub" | .mul => "bvMul" | .udiv => "bvUDiv"
-  | .umod => "bvUMod" | .shl => "bvShl" | .ushr => "bvUShr"
-| .ule _ => "bvULe" | .sle _ => "bvSLe"
+  | .umod => "bvUMod" | .sdiv => "bvSDiv" | .srem => "bvSRem" | .smod => "bvSMod"
+  | .shl => "bvShl" | .ushr => "bvUShr" | .sshr => "bvSShr"
+| .bneg _ => "bvNeg" | .ule _ => "bvULe" | .sle _ => "bvSLe"
 | .arith op _ => op.name | .cmp op _ => op.name
 | .cast _ _ => "Cast" | .sext _ _ => "SExt" | .bnot _ => "Not"
 | .not => "not" | .and => "and" | .or => "or" | .bEq => "bEq"

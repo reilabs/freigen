@@ -14,7 +14,7 @@ variable {P : Nat} [ctx : Context P]
 /-- `x` doubled 8 times, every intermediate value range checked. -/
 def srcDoubling (x : ctx.W) : Circuit P ctx.W := do
   let mut w := x
-  for _ in (0 : UInt32)...<8 do
+  for _ in (0 : BitVec 32)...<8 do
     w := w + w
     let _ ← Circuit.rangeCheck 8 w
   pure w
@@ -48,7 +48,7 @@ info: (program
                 (let v18 (fst v17))
                 (let v19 (snd v17))
                 (let v20 (lit (int 32) 1))
-                (let v21 (UAdd v16 v20))
+                (let v21 (bvAdd v16 v20))
                 (let v22 (ULt v21 v2))
                 (let v23 (and v19 v22))
                 (let v24 (pair v21 v18))

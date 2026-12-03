@@ -1,17 +1,11 @@
 import Mathlib.Data.ZMod.Basic
 
 /-!
-Mavros' integer semantics, transcribed from its `mavros-int-semantics` crate
-(`int-semantics/src/lib.rs` in the mavros repository). The crate is the
-specification every mavros evaluator conforms to; this file is that
-specification in Lean, and the definition the circuit DSL and the AST use for
-integers.
-
-An integer is a raw bit pattern, `BitVec n`, with no sign. Signedness belongs to
-the operation: `uAdd` and `sAdd` read the same patterns as unsigned and two's
-complement respectively. An operation either answers or rejects; a rejection
-means the program has no proof (an unsatisfiable constraint on a witness, a
-witness-generation failure on a known value).
+Checked integer operations. An integer is a raw bit pattern, `BitVec n`, with
+no sign: signedness belongs to the operation, so `uAdd` and `sAdd` read the
+same patterns as unsigned and two's complement respectively. Unlike Lean's
+`BitVec` operations, which are total, a checked operation either answers or
+rejects:
 
 - `+`, `-`, `*` reject a result that does not fit, under the operation's reading.
 - `/` and `%` reject a zero divisor, and signed `INT_MIN / -1` and
@@ -21,13 +15,9 @@ witness-generation failure on a known value).
   has the shifted value's width. Otherwise `<<` wraps, and `>>` is logical
   (`uShr`) or arithmetic (`sShr`).
 - `&`, `|`, `^` never reject.
-- Casts between integers keep the low bits when narrowing, and zero-extend
-  (`cast`) or sign-extend (`sext`) when widening. Casts to and from the field
-  never reject: an integer's unsigned reading is reduced modulo `p`, and a field
-  element's canonical value is truncated or zero-extended.
 
-The crate requires widths in `1..=16384`. The definitions here are total in the
-width; only those widths are meaningful.
+Comparisons and casts never reject: casts keep the low bits when narrowing,
+and zero-extend (`cast`) or sign-extend (`sext`) when widening.
 -/
 
 namespace Freigen.IntSemantics
@@ -43,7 +33,7 @@ inductive IntOp
 | shl | uShr | sShr
 deriving DecidableEq, Repr
 
-/-- Mavros' name of the operation (`BinaryArithOpKind`). -/
+/-- The operation's name in printed programs. -/
 def IntOp.name : IntOp → String
 | .uAdd => "UAdd" | .sAdd => "SAdd" | .uSub => "USub" | .sSub => "SSub"
 | .uMul => "UMul" | .sMul => "SMul" | .uDiv => "UDiv" | .sDiv => "SDiv"
@@ -55,7 +45,7 @@ inductive CmpOp
 | eq | uLt | sLt
 deriving DecidableEq, Repr
 
-/-- Mavros' name of the comparison (`CmpKind`). -/
+/-- The comparison's name in printed programs. -/
 def CmpOp.name : CmpOp → String
 | .eq => "Eq" | .uLt => "ULt" | .sLt => "SLt"
 
@@ -86,8 +76,7 @@ def fitS (n : Nat) (r : Int) : Outcome n :=
 /-- `INT_MIN` at width `n`, as a mathematical integer. -/
 def sMin (n : Nat) : Int := -2 ^ (n - 1)
 
-/-- Mavros' (and Noir's) meaning of a binary integer operation: the crate's
-`eval`. -/
+/-- What a binary operation does. -/
 def eval {n : Nat} : IntOp → BitVec n → BitVec n → Outcome n
 | .uAdd, a, b => fitU n (a.toNat + b.toNat)
 | .uSub, a, b => if a.toNat < b.toNat then .error .overflow else fitU n (a.toNat - b.toNat)
@@ -124,18 +113,11 @@ def cast {n : Nat} (m : Nat) (a : BitVec n) : BitVec m := a.setWidth m
 /-- A sign extension (or truncation) to `m` bits. -/
 def sext {n : Nat} (m : Nat) (a : BitVec n) : BitVec m := a.signExtend m
 
-/-- An operation on operands mavros accepts. This is how a source program asks
-for mavros' operation (it is lifted to `Ast.Builtin.arith`): like an array
-access, it carries its proof that the operation is accepted. -/
+/-- A checked operation that is known to answer, with its proof: how a source
+program writes one (like an array access, which carries its bounds proof). -/
 def checked {n : Nat} (op : IntOp) (a b : BitVec n) (h : (eval op a b).isOk) : BitVec n :=
   match eval op a b, h with
   | .ok v, _ => v
-
-/-- An integer's unsigned reading, reduced into the field. -/
-def intToField {n : Nat} (p : Nat) (a : BitVec n) : ZMod p := (a.toNat : ZMod p)
-
-/-- A field element's canonical value, truncated or zero-extended to `m` bits. -/
-def fieldToInt {p : Nat} (m : Nat) (x : ZMod p) : BitVec m := BitVec.ofNat m x.val
 
 /-! ## Facts -/
 

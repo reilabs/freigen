@@ -21,13 +21,13 @@ crossing between them at a `Rep`: operations that return a `Cert` in the DSL
 return `unit` in the AST.
 -/
 
-namespace Freigen.Mavros
+namespace Freigen.Circuit
 
-/-- `ZMod`'s inverse, `0⁻¹ = 0`, lifted to mavros' division (which rejects a
-zero divisor) behind a test of the divisor. -/
-def inv {p : Nat} (a : ZMod p) : ZMod p := a⁻¹
+/-- Division by a nonzero field element, with its proof: how a source program
+writes `fDiv` (like an array access, which carries its bounds proof). -/
+def fdiv {p : Nat} (a b : ZMod p) (_ : b ≠ 0) : ZMod p := a * b⁻¹
 
-end Freigen.Mavros
+end Freigen.Circuit
 
 namespace Freigen.Circuit.Lift
 
@@ -38,7 +38,7 @@ open Ast
 inductive Base
 | field
 | wire
-/-- A witness integer of `n` bits: mavros' `WitnessOf(Int(n))`. -/
+/-- A witness integer of `n` bits. -/
 | wint (n : Nat)
 deriving DecidableEq
 
@@ -53,8 +53,8 @@ abbrev DataTp.wire : DataTp := .base .wire
 abbrev DataTp.wint (n : Nat) : DataTp := .base (.wint n)
 
 /-- Circuit primitives: field arithmetic, and linear combinations of wires.
-`fInv` is the inverse in `ZMod P`, with `0⁻¹ = 0`. `fDiv` is mavros'
-division, which rejects a zero divisor. `fLit n` is the field element `n`. -/
+`fInv` is the inverse in `ZMod P`, with `0⁻¹ = 0`. `fDiv` is division, which
+fails on a zero divisor. `fLit n` is the field element `n`. -/
 inductive Prim : List DataTp → DataTp → Type
 | fAdd : Prim [.field, .field] .field
 | fSub : Prim [.field, .field] .field
@@ -70,8 +70,8 @@ inductive Prim : List DataTp → DataTp → Type
 | wScale : Prim [.field, .wire] .wire
 
 open IntSemantics in
-/-- Constraint operations. The integer ones are mavros' operations on witness
-integers, with its semantics (`Circuit.ConstraintEff`). -/
+/-- Constraint operations. The integer ones are the checked operations on
+witness integers (`Circuit.ConstraintEff`). -/
 inductive ConstraintOp
 | assertR1C
 | rangeCheck (n : Nat)
@@ -378,16 +378,6 @@ def assertR1CAst (a b c : V (.base .wire)) (k : V .unit → Expr language V .con
   .builtin .pair h![a, bc] fun abc =>
   .op (L := language) (γ := Scope.constraint) ConstraintOp.assertR1C abc (fun b => Empty.elim b) k
 
-/-- `a⁻¹` as `ZMod` defines it, `0` for `a = 0`, by mavros' `fDiv`, which
-rejects a zero divisor. -/
-def fInvOrZeroAst (a : V (.base .field)) (k : V (.base .field) → Expr language V γ o) :
-    Expr language V γ o :=
-  .builtin (.prim (.fLit 0)) h![] fun z =>
-  .builtin (.prim .fEq) h![a, z] fun c =>
-  .ite c (.ret z)
-    (.builtin (.prim (.fLit 1)) h![] fun one =>
-      .builtin (.prim .fDiv) h![one, a] fun q => .ret q) k
-
 /-- Pair the operands of a binary integer operation, then apply it. -/
 def intOpAst (op : IntSemantics.IntOp) (n : Nat) (a b : V (.base (.wint n)))
     (k : V (.base (.wint n)) → Expr language V .constraint o) : Expr language V .constraint o :=
@@ -689,24 +679,15 @@ and must not mention the model's parameters. -/
     ExprCert (simSpec P) h (.builtin (.prim .fInv) h![a] k) R (tk (a⁻¹ : ZMod P)) :=
   ExprCert.builtin rfl hk
 
-/-- `Mavros.inv`, `ZMod`'s inverse, by mavros' rejecting division behind a
-test of the divisor. -/
-@[lift_rule lift] theorem fInvOrZero {a : ZMod P}
+/-- Division by a nonzero element, as the source writes it (`Circuit.fdiv`). -/
+@[lift_rule lift] theorem fDiv {a b : ZMod P} {hb : b ≠ 0}
     {k : (model P).V (.base .field) → Expr language (model P).V γ o}
     {tk : (model P).V (.base .field) → Free (Circuit.Eff P ctx) γ α}
-    (hk : ExprCert (simSpec P) h (k (Mavros.inv a)) R (tk (Mavros.inv a))) :
-    ExprCert (simSpec P) h (fInvOrZeroAst a k) R (tk (Mavros.inv a)) := by
-  refine ExprCert.builtin rfl (ExprCert.builtin rfl (ExprCert.ite_value _ ?_ hk))
-  -- The AST's values are `(model P).V`, which instances only see through as
-  -- `ZMod P` once stated.
-  by_cases ha : a = 0
-  · subst ha
-    rw [if_pos (by show decide ((0 : ZMod P) = ((0 : ℕ) : ZMod P)) = true; simp)]
-    exact ExprCert.ret (show ((0 : ℕ) : ZMod P) = (0 : ZMod P)⁻¹ by rw [Nat.cast_zero, ZMod.inv_zero])
-  · rw [if_neg (by show ¬ decide (a = ((0 : ℕ) : ZMod P)) = true; simp [ha])]
-    refine ExprCert.builtin rfl (ExprCert.builtin (r := (a⁻¹ : ZMod P)) ?_ (ExprCert.ret rfl))
-    show (if a = 0 then none else some (((1 : ℕ) : ZMod P) * a⁻¹)) = some a⁻¹
-    simp [ha]
+    (hk : ExprCert (simSpec P) h (k (Circuit.fdiv a b hb)) R (tk (Circuit.fdiv a b hb))) :
+    ExprCert (simSpec P) h (.builtin (.prim .fDiv) h![a, b] k) R (tk (Circuit.fdiv a b hb)) :=
+  ExprCert.builtin (by
+    show (if b = 0 then none else some (a * b⁻¹)) = some (a * b⁻¹)
+    simp [hb]) hk
 
 /-- Field numerals. `0` and `1` are not casts of naturals when `P` is a
 variable, so they have rules of their own. -/
@@ -731,7 +712,7 @@ variable, so they have rules of their own. -/
     ExprCert (simSpec P) h (.builtin (.prim (.fLit 1)) h![] k) R (tk (1 : ZMod P)) :=
   ExprCert.builtin (by simp only [Builtin.denote, model, Nat.cast_one]) hk
 
-/-- Equality of field elements, which mavros compares too. -/
+/-- Equality of field elements. -/
 @[lift_rule lift] theorem fEq {a b : ZMod P}
     {k : (model P).V .bool → Expr language (model P).V γ o}
     {tk : Bool → Free (Circuit.Eff P ctx) γ α}

@@ -2,23 +2,22 @@ import Freigen.Ast.Macro
 import Freigen.Ast.Examples.Cert
 
 /-!
-Counted loops, `for i in lo...<hi` with a `UInt32` counter, lifted by the
+Counted loops, `for i in lo...<hi` with a `BitVec 32` counter, lifted by the
 macro to `Expr.forRange`. Every generated AST is pinned in its printed form.
 -/
 
 namespace Freigen.Ast.Examples
 
 /-- A sum over the range, using its membership proof's binder. -/
-def srcSum (n : UInt32) : Src .main UInt32 := do
-  let mut acc : UInt32 := 0
-  for _h : i in (0 : UInt32)...<n do
+def srcSum (n : BitVec 32) : Src .main (BitVec 32) := do
+  let mut acc : BitVec 32 := 0
+  for _h : i in (0 : BitVec 32)...<n do
     acc := acc + i
   pure acc
 
 lift_program liftedSum := srcSum
 
-example : ProgramCert (Lift.id language model) (fun _ => .u32) liftedSum.ast
-    (fun n => srcSum (UInt32.ofBitVec n)) :=
+example : ProgramCert (Lift.id language model) (fun _ => .self _) liftedSum.ast srcSum :=
   liftedSum.cert
 
 /--
@@ -47,7 +46,7 @@ info: (program
                 (let v17 (fst v16))
                 (let v18 (snd v16))
                 (let v19 (lit (int 32) 1))
-                (let v20 (UAdd v15 v19))
+                (let v20 (bvAdd v15 v19))
                 (let v21 (ULt v20 v0))
                 (let v22 (and v18 v21))
                 (let v23 (pair v20 v17))
@@ -64,9 +63,9 @@ info: (program
 #guard_msgs in #print axioms liftedSum.cert
 
 /-- `break` in a branch: the body stops with `(state, false)`. -/
-def srcBreak (n : UInt32) : Src .main UInt32 := do
-  let mut acc : UInt32 := 0
-  for i in (0 : UInt32)...<n do
+def srcBreak (n : BitVec 32) : Src .main (BitVec 32) := do
+  let mut acc : BitVec 32 := 0
+  for i in (0 : BitVec 32)...<n do
     if decide (acc < 100) then acc := acc + i else break
   pure acc
 
@@ -105,7 +104,7 @@ info: (program
                 (let v22 (fst v21))
                 (let v23 (snd v21))
                 (let v24 (lit (int 32) 1))
-                (let v25 (UAdd v20 v24))
+                (let v25 (bvAdd v20 v24))
                 (let v26 (ULt v25 v0))
                 (let v27 (and v23 v26))
                 (let v28 (pair v25 v22))
@@ -119,9 +118,9 @@ info: (program
 #guard_msgs in #eval IO.println liftedBreak.ast.pretty
 
 /-- Effects in the body, and no mutable state: the state is `()`. -/
-def srcPrintAll (n : UInt32) : Src .main Unit := do
-  for i in (1 : UInt32)...<n do
-    srcPrint i.toBitVec
+def srcPrintAll (n : BitVec 32) : Src .main Unit := do
+  for i in (1 : BitVec 32)...<n do
+    srcPrint i
 
 lift_program liftedPrintAll := srcPrintAll ops [srcPrint]
 
@@ -151,7 +150,7 @@ info: (program
                 (let v17 (fst v16))
                 (let v18 (snd v16))
                 (let v19 (lit (int 32) 1))
-                (let v20 (UAdd v15 v19))
+                (let v20 (bvAdd v15 v19))
                 (let v21 (ULt v20 v0))
                 (let v22 (and v18 v21))
                 (let v23 (pair v20 v17))
@@ -166,9 +165,9 @@ info: (program
 #guard_msgs in #eval IO.println liftedPrintAll.ast.pretty
 
 /-- A nested loop, whose range starts at the outer counter. -/
-def srcNested (n : UInt32) : Src .main UInt32 := do
-  let mut acc : UInt32 := 0
-  for i in (0 : UInt32)...<n do
+def srcNested (n : BitVec 32) : Src .main (BitVec 32) := do
+  let mut acc : BitVec 32 := 0
+  for i in (0 : BitVec 32)...<n do
     for j in i...<n do
       acc := acc + i * j
   pure acc
@@ -206,7 +205,7 @@ info: (program
                     (let v22 (fst v21))
                     (let v23 (snd v21))
                     (let v24 (lit (int 32) 1))
-                    (let v25 (UAdd v20 v24))
+                    (let v25 (bvAdd v20 v24))
                     (let v26 (ULt v25 v0))
                     (let v27 (and v23 v26))
                     (let v28 (pair v25 v22))
@@ -231,7 +230,7 @@ info: (program
                 (let v40 (fst v39))
                 (let v41 (snd v39))
                 (let v42 (lit (int 32) 1))
-                (let v43 (UAdd v38 v42))
+                (let v43 (bvAdd v38 v42))
                 (let v44 (ULt v43 v0))
                 (let v45 (and v41 v44))
                 (let v46 (pair v43 v40))
@@ -248,9 +247,9 @@ info: (program
 
 /-- `break` without an `else`: the rest of the body is a join point over the
 state and the branch's result. -/
-def srcEarly (n : UInt32) : Src .main UInt32 := do
-  let mut acc : UInt32 := 0
-  for i in (0 : UInt32)...<n do
+def srcEarly (n : BitVec 32) : Src .main (BitVec 32) := do
+  let mut acc : BitVec 32 := 0
+  for i in (0 : BitVec 32)...<n do
     if i == 3 then break
     acc := acc + i
   pure acc
@@ -258,7 +257,7 @@ def srcEarly (n : UInt32) : Src .main UInt32 := do
 /--
 error: lift: join points with several arguments are not supported; they come from mutable variables
   fun acc y =>
-    have acc := UInt32.ofBitVec (acc.toBitVec + i);
+    have acc := acc + i;
     do
     pure PUnit.unit
     pure (ForInStep.yield acc)

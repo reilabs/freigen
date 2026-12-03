@@ -186,7 +186,7 @@ end
 #guard ((Builtin.arrSet (L := language) (a := (.int 32)))).denote model h![#[7, 8], 0, 5] == some #[5, 8]
 #guard ((Builtin.arrSet (L := language) (a := (.int 32)))).denote model h![#[7, 8], 2, 5] == none
 #guard ((Builtin.arrLen (L := language) (a := .bool))).denote model h![#[true, false]] == some 2
--- `BitVec n`: Lean's operations wrap and divide by zero; mavros' reject.
+-- `BitVec n`: Lean's operations are total; checked ones reject.
 #guard (Builtin.bv (L := language) .add 32).denote model h![0xFFFFFFFF#32, 1] == some 0
 #guard (Builtin.bv (L := language) .udiv 32).denote model h![7#32, 0] == some 0
 #guard (Builtin.bv (L := language) .umod 32).denote model h![7#32, 0] == some 7

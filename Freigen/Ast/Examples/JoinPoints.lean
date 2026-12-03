@@ -99,7 +99,7 @@ info: (program
 #guard_msgs in #eval IO.println (Program.joinPoints liftedLog.ast).pretty
 
 /-- A branch nested in a branch, followed by code in both. -/
-def srcNested (x : UInt32) : Src .main UInt32 := do
+def srcNested (x : BitVec 32) : Src .main (BitVec 32) := do
   if x == 0 then
     if x == 1 then srcPrint 1 else srcPrint 2
     srcPrint 3
@@ -254,12 +254,12 @@ info: (program
 
 example : Program.Wf liftedBranch.ast := by ast_wf [liftedBranch.ast]
 
-example : ProgramCert (Lift.id language model) (fun _ => .rep (.self _))
+example : ProgramCert (Lift.id language model) (fun _ => .self _)
     (Program.joinPoints liftedBranch.ast) srcBranch :=
   .joinPoints (by ast_wf [liftedBranch.ast]) liftedBranch.cert
 
-example : ProgramCert (Lift.id language model) (fun _ => .u32)
-    (Program.joinPoints liftedLog.ast) (fun x => srcLog (UInt32.ofBitVec x)) :=
+example : ProgramCert (Lift.id language model) (fun _ => .self _)
+    (Program.joinPoints liftedLog.ast) srcLog :=
   .joinPoints (by ast_wf [liftedLog.ast]) liftedLog.cert
 
 /-- The output is well-formed, so the pass can run again. -/

@@ -1,7 +1,7 @@
 import Freigen.Circuit.Lift
 
 /-!
-Witness integers: mavros' integer operations on witnesses, lifted by the
+Witness integers: checked integer operations on witnesses, lifted by the
 macro. Each operation returns a fresh witness integer certified to hold its
 result, which the AST erases to the integer.
 -/

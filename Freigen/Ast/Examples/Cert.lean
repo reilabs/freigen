@@ -61,13 +61,13 @@ end
 
 /-! ## Certificates -/
 
-example : ProgramCert (Lift.id language model) (fun _ => .rep (.self _)) poly srcPoly :=
+example : ProgramCert (Lift.id language model) (fun _ => .self _) poly srcPoly :=
   .of_progCert <| .main (fun x =>
     .builtin rfl <|
     .builtin rfl <|
     .ret rfl)
 
-example : ProgramCert (Lift.id language model) (fun _ => .rep (.self _)) branch srcBranch := by
+example : ProgramCert (Lift.id language model) (fun _ => .self _) branch srcBranch := by
   refine .of_progCert <| .main (fun _ =>
     .lam (Ri := Eq) (Ro := fun _ => Eq) (src := fun _ => pure 3)
       (fun _ _ _ => .lit (.ret rfl))
@@ -78,13 +78,13 @@ example : ProgramCert (Lift.id language model) (fun _ => .rep (.self _)) branch 
     · exact fun b => nomatch b
     · exact .app_tail hjp rfl
 
-example : ProgramCert (Lift.id language model) (fun _ => .rep (.self _)) hintSquare srcHintSquare :=
+example : ProgramCert (Lift.id language model) (fun _ => .self _) hintSquare srcHintSquare :=
   .of_progCert <| .main (fun _ =>
     .op_eq_tail fun _ _ =>
       .builtin rfl <|
       .ret rfl)
 
-example : ProgramCert (Lift.id language model) (fun _ => .rep (.self _)) doubleTwice srcDoubleTwice :=
+example : ProgramCert (Lift.id language model) (fun _ => .self _) doubleTwice srcDoubleTwice :=
   .of_progCert <|
     .define (Ri := Eq) (Ro := fun _ => Eq) (src := srcDouble)
       (fun _ _ _ h => h ▸ .builtin rfl (.ret rfl))

@@ -38,8 +38,8 @@ variable {L : Language} {M : L.Model} {Γ' : Type c} {F : Γ' → Type u}
 /-! ## Builtins that may fail
 
 Their success is a premise of `ExprCert.builtin`; for
-array accesses it follows from the source's bounds proof, and for mavros'
-integer operations from the source's proof that mavros accepts them
+array accesses it follows from the source's bounds proof, and for checked
+integer operations from the source's proof that they answer
 (`IntSemantics.checked`). -/
 
 theorem Builtin.denote_arrGet {a : L.Tp} {xs : Array (M.V a)} {i : BitVec 32}
@@ -60,31 +60,12 @@ theorem Builtin.denote_arith {n : Nat} {op : IntSemantics.IntOp} {x y : BitVec n
       some (IntSemantics.checked op x y h) := by
   simp [Builtin.denote, IntSemantics.eval_eq_checked h, Except.toOption]
 
-/-- `UInt32`'s equality is its bits'. -/
-theorem Builtin.denote_cmp_eq_u32 {x y : BitVec 32} :
-    Builtin.denote M (.cmp .eq 32) (h![x, y] : HList M.V [.int 32, .int 32]) =
-      some (UInt32.ofBitVec x == UInt32.ofBitVec y) := by
-  simp [Builtin.denote, IntSemantics.cmp]
-
-theorem Builtin.denote_cmp_eq_u32_decide {x y : BitVec 32} :
-    Builtin.denote M (.cmp .eq 32) (h![x, y] : HList M.V [.int 32, .int 32]) =
-      some (decide (UInt32.ofBitVec x = UInt32.ofBitVec y)) := by
-  simp only [Builtin.denote, IntSemantics.cmp, Option.some.injEq]
-  cases h : x == y <;> simp_all
-
 /-- A 32-bit bounds check against an array's length bounds the index: lengths
 wrap modulo `2^32`, so they only shrink. -/
-theorem toNat_lt_size_bv {α : Type} {i : BitVec 32} {xs : Array α}
+theorem toNat_lt_size {α : Type} {i : BitVec 32} {xs : Array α}
     (h : i < BitVec.ofNat 32 xs.size) : i.toNat < xs.size := by
   have := BitVec.lt_def.mp h
   simp only [BitVec.toNat_ofNat] at this
-  exact lt_of_lt_of_le this (Nat.mod_le _ _)
-
-/-- `toNat_lt_size_bv` for a source's `UInt32` index. -/
-theorem toNat_lt_size {α : Type} {i : UInt32} {xs : Array α} (h : i < xs.size.toUInt32) :
-    i.toNat < xs.size := by
-  have := UInt32.lt_iff_toNat_lt.mp h
-  simp only [Nat.toUInt32] at this
   exact lt_of_lt_of_le this (Nat.mod_le _ _)
 
 /-! ## Correctness -/
@@ -384,9 +365,9 @@ end ProgCert
 /-- The public program certificate, from the empty heap, with the result
 erased at its representation. -/
 theorem ProgramCert.of_progCert {ℓ : Lift.{u, w} L M} {iT oT : L.DataTp}
-    {α : M.V iT.val → Type} {r : (i : M.V iT.val) → OutRep ℓ oT (α i)}
+    {α : M.V iT.val → Type} {r : (i : M.V iT.val) → ℓ.Rep oT (α i)}
     {p : ∀ {V}, Program L γ iT oT V} {t : (i : M.V iT.val) → Free ℓ.SrcOp γ (α i)}
-    (hp : ProgCert ℓ.simSpec (Heap.empty L M) p (fun i => (r i).erase) t) :
+    (hp : ProgCert ℓ.simSpec (Heap.empty L M) p (fun i => ℓ.erase (r i)) t) :
     ProgramCert ℓ r p t := fun i => by
   rw [Program.denote_eq]
   exact hp i

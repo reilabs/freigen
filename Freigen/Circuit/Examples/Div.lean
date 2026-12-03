@@ -44,7 +44,7 @@ def divAst {V : language.Tp → Type} : Program language Scope.constraint pairTp
     assertR1CAst q y x fun _ =>
     .builtin (.vecGet 1 0 (by decide)) h![qs] fun q' => .ret q'
 
-theorem divCert : ProgramCert (lift P) (fun _ => .rep (Rep.self (P := P) wireTp)) divAst (srcDiv (P := P)) := by
+theorem divCert : ProgramCert (lift P) (fun _ => Rep.self (P := P) wireTp) divAst (srcDiv (P := P)) := by
   refine .of_progCert <| .main (fun xy => ?_)
   refine ExprCert.builtin (spec := simSpec P) (γ := Scope.constraint) (o := .base .wire)
     (R := Eq) (b := .fst (a := Tp.wire) (b := Tp.wire)) (args := h![xy]) (r := xy.1) rfl ?_
@@ -125,7 +125,7 @@ lift_program liftedDiv := srcDiv via lift
 
 /--
 info: Freigen.Circuit.Examples.Div.liftedDiv.cert (P : ℕ) [ctx : Context P] :
-  ProgramCert (lift P) (fun xy => OutRep.rep (Rep.self (DataTp.base Base.wire))) (fun {V} => liftedDiv.ast) srcDiv
+  ProgramCert (lift P) (fun xy => Rep.self (DataTp.base Base.wire)) (fun {V} => liftedDiv.ast) srcDiv
 -/
 #guard_msgs in #check liftedDiv.cert
 
@@ -152,7 +152,7 @@ lift_program liftedMore := srcMore via lift
 
 /--
 info: Freigen.Circuit.Examples.Div.liftedMore.cert (P : ℕ) [ctx : Context P] :
-  ProgramCert (lift P) (fun x => OutRep.rep (Rep.self (DataTp.base Base.wire))) (fun {V} => liftedMore.ast) srcMore
+  ProgramCert (lift P) (fun x => Rep.self (DataTp.base Base.wire)) (fun {V} => liftedMore.ast) srcMore
 -/
 #guard_msgs in #check liftedMore.cert
 
@@ -240,7 +240,7 @@ lift_program liftedBool := srcBool via lift
 /-- The result is a `CertW`, represented by its wire: the AST returns the
 wire of the source's `CertW`. -/
 example (P : Nat) [Context P] :
-    ProgramCert (lift P) (fun _ => .rep (Rep.certW (P := P) fun b ρ => ρ b = ρ b * ρ b)) liftedBool.ast
+    ProgramCert (lift P) (fun _ => Rep.certW (P := P) fun b ρ => ρ b = ρ b * ρ b) liftedBool.ast
       (srcBool (P := P)) :=
   liftedBool.cert P
 
@@ -300,7 +300,7 @@ lift_program liftedRange := srcRange via lift
 
 /--
 info: Freigen.Circuit.Examples.Div.liftedRange.cert (P : ℕ) [ctx : Context P] :
-  ProgramCert (lift P) (fun x => OutRep.rep (Rep.certW (RangeAssertion 8))) (fun {V} => liftedRange.ast) srcRange
+  ProgramCert (lift P) (fun x => Rep.certW (RangeAssertion 8)) (fun {V} => liftedRange.ast) srcRange
 -/
 #guard_msgs in #check liftedRange.cert
 
@@ -359,8 +359,7 @@ erased to the wire. -/
 
 /--
 info: Freigen.Circuit.Examples.Div.liftedDependent.cert (P : ℕ) [ctx : Context P] :
-  ProgramCert (lift P) (fun x => OutRep.rep (Rep.certW fun r => R1CSAssertion x x r)) (fun {V} => liftedDependent.ast)
-    srcDependent
+  ProgramCert (lift P) (fun x => Rep.certW fun r => R1CSAssertion x x r) (fun {V} => liftedDependent.ast) srcDependent
 -/
 #guard_msgs in #check liftedDependent.cert
 
@@ -374,8 +373,7 @@ lift_program liftedUseDependent := srcUseDependent via lift using [srcDependent]
 
 /--
 info: Freigen.Circuit.Examples.Div.liftedUseDependent.cert (P : ℕ) [ctx : Context P] :
-  ProgramCert (lift P) (fun x => OutRep.rep (Rep.self (DataTp.base Base.wire))) (fun {V} => liftedUseDependent.ast)
-    srcUseDependent
+  ProgramCert (lift P) (fun x => Rep.self (DataTp.base Base.wire)) (fun {V} => liftedUseDependent.ast) srcUseDependent
 -/
 #guard_msgs in #check liftedUseDependent.cert
 
@@ -437,8 +435,8 @@ info: (program
 The second access is in the continuation of an assertion, whose certificate
 may not exist; its bounds proof is the bounds check. -/
 
-def srcCertGet (p : Array ctx.W × UInt32) : Circuit P Unit :=
-  if h : p.2 < p.1.size.toUInt32 then do
+def srcCertGet (p : Array ctx.W × BitVec 32) : Circuit P Unit :=
+  if h : p.2 < BitVec.ofNat 32 p.1.size then do
     let w := p.1[p.2.toNat]'(Ast.toNat_lt_size h)
     let _ ← Circuit.assertR1C w w w
     let v := p.1[p.2.toNat]'(Ast.toNat_lt_size h)
@@ -481,14 +479,14 @@ info: (program
 /-! ## Proofs through certificates -/
 
 /-- A bounds proof that mentions a certificate it does not need. -/
-theorem boundWith {A : Assertion (ZMod P) ctx.W ctx.WI} (_ : Cert A) {i : UInt32} {xs : Array ctx.W}
-    (h : i < xs.size.toUInt32) : i.toNat < xs.size :=
+theorem boundWith {A : Assertion (ZMod P) ctx.W ctx.WI} (_ : Cert A) {i : BitVec 32} {xs : Array ctx.W}
+    (h : i < BitVec.ofNat 32 xs.size) : i.toNat < xs.size :=
   Ast.toNat_lt_size h
 
 /-- The second access is proved in bounds through the certificate `c`. The
 continuation is only certified where `c` exists, so it may use it. -/
-def srcCertBound (p : Array ctx.W × UInt32) : Circuit P Unit :=
-  if h : p.2 < p.1.size.toUInt32 then do
+def srcCertBound (p : Array ctx.W × BitVec 32) : Circuit P Unit :=
+  if h : p.2 < BitVec.ofNat 32 p.1.size then do
     let w := p.1[p.2.toNat]'(Ast.toNat_lt_size h)
     let c ← Circuit.assertR1C w w w
     let v := p.1[p.2.toNat]'(boundWith c h)
@@ -548,16 +546,17 @@ info: (program
 -/
 #guard_msgs in #eval IO.println (liftedLits.ast (V := fun _ => String)).pretty
 
-/-! ## Mavros' division
+/-! ## Division
 
-`x⁻¹` is `fInv`; `Mavros.inv x`, the same value, is mavros' division, which
-rejects a zero divisor, behind a test of the divisor. -/
+`x⁻¹` is `fInv` (with `0⁻¹ = 0`); `Circuit.fdiv a b h`, division by `b ≠ 0`
+with its proof, is `fDiv`. -/
 
-def srcInvMavros (x : ctx.W) : Circuit P ctx.W := do
-  let q ← Circuit.hint #v[x] fun ins => pure #v[Mavros.inv ins[0]]
+def srcFDiv (x : ctx.W) : Circuit P ctx.W := do
+  let q ← Circuit.hint #v[x] fun ins =>
+    if h : ins[0] = 0 then pure #v[ins[0]⁻¹] else pure #v[Circuit.fdiv 1 ins[0] h]
   pure q[0]
 
-lift_program liftedInvMavros := srcInvMavros via lift
+lift_program liftedFDiv := srcFDiv via lift
 
 /--
 info: (program
@@ -571,13 +570,16 @@ info: (program
           (let v6 (fEq v4 v5))
           (let v7
             (if v6
-              (ret v5)
-              (do (let v8 (fLit 1)) (let v9 (fDiv v8 v4)) (ret v9))))
-          (let v10 (vecLit v7))
-          (ret v10))))
-    (let v11 (vecGet 0 v2))
-    (ret v11)))
+              (do (let v8 (fInv v4)) (let v9 (vecLit v8)) (ret v9))
+              (do
+                (let v10 (fLit 1))
+                (let v11 (fDiv v10 v4))
+                (let v12 (vecLit v11))
+                (ret v12))))
+          (ret v7))))
+    (let v13 (vecGet 0 v2))
+    (ret v13)))
 -/
-#guard_msgs in #eval IO.println (liftedInvMavros.ast (V := fun _ => String)).pretty
+#guard_msgs in #eval IO.println (liftedFDiv.ast (V := fun _ => String)).pretty
 
 end Freigen.Circuit.Examples.Div

@@ -17,7 +17,7 @@ lift_program liftedBranch := srcBranch ops [srcPrint]
 lift_program liftedHintSquare := srcHintSquare ops [srcHint]
 lift_program liftedDoubleTwice := srcDoubleTwice using [srcDouble]
 
-example : ProgramCert (Lift.id language model) (fun _ => .rep (.self _)) liftedPoly.ast srcPoly := liftedPoly.cert
+example : ProgramCert (Lift.id language model) (fun _ => .self _) liftedPoly.ast srcPoly := liftedPoly.cert
 
 example : @liftedPoly.ast = @poly := rfl
 example : @liftedBranch.ast = @branch := rfl
@@ -77,7 +77,7 @@ def srcInput : Src .main (BitVec 32) :=
   Free.op (E := language.denote model) (γ := Scope.main) ⟨MainOp.input, ()⟩ nofun
 
 /-- Maximum of a pair: projections, a comparison, and a branch. -/
-def srcMax (p : UInt32 × UInt32) : Src .main UInt32 :=
+def srcMax (p : BitVec 32 × BitVec 32) : Src .main (BitVec 32) :=
   if decide (p.1 < p.2) then pure p.2 else pure p.1
 
 lift_program liftedMax := srcMax
@@ -94,14 +94,14 @@ info: (program
 -/
 #guard_msgs in #eval IO.println liftedMax.ast.pretty
 
-def srcInc (x : UInt32) : Src .main UInt32 := pure (x + 1)
+def srcInc (x : BitVec 32) : Src .main (BitVec 32) := pure (x + 1)
 
-def srcIncTwice (x : UInt32) : Src .main UInt32 := do
+def srcIncTwice (x : BitVec 32) : Src .main (BitVec 32) := do
   let y ← srcInc x
   srcInc y
 
 /-- A chain of helpers, one calling another. -/
-def srcChain (x : UInt32) : Src .main UInt32 := do
+def srcChain (x : BitVec 32) : Src .main (BitVec 32) := do
   let y ← srcIncTwice x
   let z ← srcInc y
   pure (y * z)
@@ -127,11 +127,11 @@ info: (program
 #guard_msgs in #eval IO.println liftedChain.ast.pretty
 
 /-- Effects inside branches, a block, and sequential branches. -/
-def srcLog (x : UInt32) : Src .main UInt32 := do
-  if x == 0 then srcPrint 0 else srcPrint x.toBitVec
-  let y ← srcHint x.toBitVec fun v => pure (v * v)
+def srcLog (x : BitVec 32) : Src .main (BitVec 32) := do
+  if x == 0 then srcPrint 0 else srcPrint x
+  let y ← srcHint x fun v => pure (v * v)
   if decide (y < 100) then srcPrint y else pure ()
-  pure (UInt32.ofBitVec y)
+  pure y
 
 lift_program liftedLog := srcLog ops [srcPrint, srcHint]
 
@@ -164,11 +164,9 @@ info: (program
 #guard_msgs in #eval IO.println liftedLog.ast.pretty
 
 /-- Reading input, with a raw operation and a pair result. -/
-def srcReadPair (_ : Unit) : Src .main (UInt32 × Bool) := do
+def srcReadPair (_ : Unit) : Src .main (BitVec 32 × Bool) := do
   let a ← srcInput
   let b ← srcInput
-  let a := UInt32.ofBitVec a
-  let b := UInt32.ofBitVec b
   pure (a + b, a == b && !(b == 0))
 
 lift_program liftedReadPair := srcReadPair ops [srcInput]
@@ -192,7 +190,7 @@ info: (program
 #guard_msgs in #eval IO.println liftedReadPair.ast.pretty
 
 /-- A subterm the source repeats is translated each time. -/
-def srcSquares (x : UInt32) : Src .main UInt32 := pure (x * x + x * x)
+def srcSquares (x : BitVec 32) : Src .main (BitVec 32) := pure (x * x + x * x)
 
 lift_program liftedSquares := srcSquares
 
@@ -207,7 +205,7 @@ info: (program
 #guard_msgs in #eval IO.println liftedSquares.ast.pretty
 
 /-- A branch followed by a bind, written without `do`. -/
-def srcIteBind (c : Bool) : Src .main UInt32 :=
+def srcIteBind (c : Bool) : Src .main (BitVec 32) :=
   (if c then pure 1 else pure 2) >>= fun x => pure (x + x)
 
 lift_program liftedIteBind := srcIteBind
@@ -225,7 +223,7 @@ info: (program
 #guard_msgs in #eval IO.println liftedIteBind.ast.pretty
 
 /-- A continuation that is a function, not a lambda. -/
-def srcEta (x : UInt32) : Src .main UInt32 := srcInc x >>= srcInc
+def srcEta (x : BitVec 32) : Src .main (BitVec 32) := srcInc x >>= srcInc
 
 lift_program liftedEta := srcEta using [srcInc]
 
@@ -259,8 +257,8 @@ info: (program
 #guard_msgs in #eval IO.println liftedFlags.ast.pretty
 
 /-- Arrays: the empty array, push, and length. -/
-def srcArr (x : UInt32) : Src .main UInt32 :=
-  pure ((#[] : Array (BitVec 32)).push x.toBitVec).size.toUInt32
+def srcArr (x : BitVec 32) : Src .main (BitVec 32) :=
+  pure (BitVec.ofNat 32 ((#[] : Array (BitVec 32)).push x).size)
 
 lift_program liftedArr := srcArr
 
@@ -276,8 +274,8 @@ info: (program
 
 /-- Indexing behind a bounds check: the check's outcome proves the access in
 bounds. -/
-def srcGet (p : Array (BitVec 32) × UInt32) : Src .main (BitVec 32) :=
-  if h : p.2 < p.1.size.toUInt32 then pure (p.1[p.2.toNat]'(toNat_lt_size h)) else pure 0
+def srcGet (p : Array (BitVec 32) × BitVec 32) : Src .main (BitVec 32) :=
+  if h : p.2 < BitVec.ofNat 32 p.1.size then pure (p.1[p.2.toNat]'(toNat_lt_size h)) else pure 0
 
 lift_program liftedGet := srcGet
 
@@ -321,8 +319,8 @@ info: (program
 #guard_msgs in #eval IO.println liftedVec.ast.pretty
 
 /-- Updating behind a bounds check. -/
-def srcSet (p : Array (BitVec 32) × UInt32) : Src .main (Array (BitVec 32)) :=
-  if h : p.2 < p.1.size.toUInt32 then pure (p.1.set p.2.toNat 7 (toNat_lt_size h)) else pure p.1
+def srcSet (p : Array (BitVec 32) × BitVec 32) : Src .main (Array (BitVec 32)) :=
+  if h : p.2 < BitVec.ofNat 32 p.1.size then pure (p.1.set p.2.toNat 7 (toNat_lt_size h)) else pure p.1
 
 lift_program liftedSet := srcSet
 
@@ -347,9 +345,9 @@ info: (program
 
 /-- Bounds known from how the array was built: the proof is about the computed
 array, which the certificates see through its `let`. -/
-def srcLast (x : UInt32) : Src .main (BitVec 32) :=
-  let xs := ((#[] : Array (BitVec 32)).push x.toBitVec).push (x + 1).toBitVec
-  pure (xs[(1 : UInt32).toNat]'(by simp [xs]))
+def srcLast (x : BitVec 32) : Src .main (BitVec 32) :=
+  let xs := ((#[] : Array (BitVec 32)).push x).push (x + 1)
+  pure (xs[(1 : BitVec 32).toNat]'(by simp [xs]))
 
 lift_program liftedLast := srcLast
 
@@ -389,62 +387,98 @@ info: (program
 
 /-! ## Rejected sources -/
 
-def srcBadProp (x : UInt32) : Src .main UInt32 :=
+def srcBadProp (x : BitVec 32) : Src .main (BitVec 32) :=
   if x < 3 then pure 1 else pure 2
 
 /--
 error: lift: no rule matches this form; conditions must be booleans: write `decide (x < y)` rather than `x < y`
-  if UInt32.ofBitVec x < UInt32.ofBitVec 3 then pure (UInt32.ofBitVec 1) else pure (UInt32.ofBitVec 2)
+  if x < 3 then pure 1 else pure 2
 -/
 #guard_msgs in lift_program badProp := srcBadProp
 
-def srcBadMatch (p : UInt32 × UInt32) : Src .main UInt32 :=
+def srcBadMatch (p : BitVec 32 × BitVec 32) : Src .main (BitVec 32) :=
   let (a, b) := p
   pure (a + b)
 
 /--
 error: lift: pattern matching (including destructuring) is not supported
-  match (UInt32.ofBitVec p.1, UInt32.ofBitVec p.2) with
-  | (a, b) => pure (UInt32.ofBitVec (a.toBitVec + b.toBitVec))
+  match p with
+  | (a, b) => pure (a + b)
 -/
 #guard_msgs in lift_program badMatch := srcBadMatch
 
 /--
 error: lift: call to `Freigen.Ast.Examples.srcInc`, which is neither a listed helper nor an operation
-  srcInc (UInt32.ofBitVec x)
+  srcInc x
 -/
 #guard_msgs in lift_program badCall := srcIncTwice
 
-def myDouble (a : UInt32) : UInt32 := a + a
+def myDouble (a : BitVec 32) : BitVec 32 := a + a
 
-def srcBadUserDef (x : UInt32) : Src .main UInt32 := pure (myDouble x)
+def srcBadUserDef (x : BitVec 32) : Src .main (BitVec 32) := pure (myDouble x)
 
 -- Matching never sees through user definitions, even ones that unfold to a
 -- builtin.
 /--
 error: lift: unsupported value
-  (myDouble (UInt32.ofBitVec x)).toBitVec
+  myDouble x
 -/
 #guard_msgs in lift_program badUserDef := srcBadUserDef
 
-def srcBadMut (c : Bool) : Src .main UInt32 := do
-  let mut a : UInt32 := 0
+def srcBadMut (c : Bool) : Src .main (BitVec 32) := do
+  let mut a : BitVec 32 := 0
   if c then a := 1 else a := 3
   pure (a + a)
 
 /--
 error: lift: join points with several arguments are not supported; they come from mutable variables
-  fun a y => pure (UInt32.ofBitVec (a.toBitVec + a.toBitVec))
+  fun a y => pure (a + a)
 -/
 #guard_msgs in lift_program badMut := srcBadMut
 
+/-- `UInt32` is not supported yet. -/
+def srcU32 (x : UInt32) : Src .main UInt32 := pure (x + 1)
+
+/--
+error: lift: `UInt32` is not supported yet; use `BitVec 32`
+  UInt32
+-/
+#guard_msgs in lift_program badU32 := srcU32
+
 /-! ## Integers at any width
 
-`BitVec n`'s operators keep Lean's semantics: those that mavros' agree with
-are mavros', the others Lean's own (`bv…`). -/
+Each of `BitVec n`'s operations is one builtin, with Lean's semantics. -/
 
 def srcBits (p : BitVec 8 × BitVec 8) : Src .main (BitVec 8) :=
   pure ((p.1 <<< p.2) ^^^ (p.1 - p.2) ||| (p.1.setWidth 4).signExtend 8)
+
+def srcSigned (p : BitVec 8 × BitVec 8) : Src .main (BitVec 8) :=
+  pure (-(p.1.sdiv p.2) + p.1.srem p.2 * p.1.smod p.2 + p.1.sshiftRight' p.2)
+
+lift_program liftedSigned := srcSigned
+
+/--
+info: (program
+  (main main (v0 (prod (int 8) (int 8))) (int 8)
+    (let v1 (fst v0))
+    (let v2 (snd v0))
+    (let v3 (bvSDiv v1 v2))
+    (let v4 (bvNeg v3))
+    (let v5 (fst v0))
+    (let v6 (snd v0))
+    (let v7 (bvSRem v5 v6))
+    (let v8 (fst v0))
+    (let v9 (snd v0))
+    (let v10 (bvSMod v8 v9))
+    (let v11 (bvMul v7 v10))
+    (let v12 (bvAdd v4 v11))
+    (let v13 (fst v0))
+    (let v14 (snd v0))
+    (let v15 (bvSShr v13 v14))
+    (let v16 (bvAdd v12 v15))
+    (ret v16)))
+-/
+#guard_msgs in #eval IO.println (liftedSigned.ast (V := fun _ => String)).pretty
 
 lift_program liftedBits := srcBits
 
@@ -495,12 +529,11 @@ info: (program
 -/
 #guard_msgs in #eval IO.println (liftedCompare.ast (V := fun _ => String)).pretty
 
-/-! ## Mavros' operations
+/-! ## Checked operations
 
-A program for mavros asks for them: `IntSemantics.checked` with its proof
-that mavros accepts the operation, or Lean's operation by its name in
-`Freigen.Mavros`, which is lifted to a sequence of mavros' operations that
-never rejects. -/
+A program asks for a checked operation (`Freigen.IntSemantics`) by writing it,
+with its proof that the operation answers, like an array access with its
+bounds proof. Comparisons and casts never reject. -/
 
 /-- `a ≤ ~~~b` says that `a + b` does not overflow. -/
 theorem add_fits {a b : BitVec 8} (h : a ≤ ~~~b) : (IntSemantics.eval .uAdd a b).isOk :=
@@ -510,55 +543,48 @@ theorem add_fits {a b : BitVec 8} (h : a ≤ ~~~b) : (IntSemantics.eval .uAdd a 
     have := b.isLt
     omega)
 
-def srcMavros (p : BitVec 8 × BitVec 8) : Src .main (BitVec 8) :=
-  let s := Mavros.add (Mavros.shl p.1 p.2) (Mavros.rem p.1 p.2)
-  if h : p.1 ≤ ~~~p.2 then pure (IntSemantics.checked .uAdd p.1 p.2 (add_fits h) ^^^ s)
-  else pure s
+def srcChecked (p : BitVec 8 × BitVec 8) : Src .main (BitVec 16) :=
+  let s := IntSemantics.cast 16 p.1
+  if h : p.1 ≤ ~~~p.2 then
+    pure (IntSemantics.sext 16 (IntSemantics.checked .uAdd p.1 p.2 (add_fits h)) ^^^ s)
+  else if IntSemantics.cmp .sLt p.1 p.2 then pure s else pure 0
 
-lift_program liftedMavros := srcMavros
+lift_program liftedChecked := srcChecked
 
 /--
 info: (program
-  (main main (v0 (prod (int 8) (int 8))) (int 8)
+  (main main (v0 (prod (int 8) (int 8))) (int 16)
     (let v1 (fst v0))
-    (let v2 (snd v0))
-    (let v3 (lit (int 8) 8))
-    (let v4 (ULt v2 v3))
-    (let v5 (lit (int 8) 0))
-    (let v6 (if v4 (do (let v7 (UShl v1 v2)) (ret v7)) (ret v5)))
-    (let v8 (fst v0))
-    (let v9 (snd v0))
-    (let v10 (lit (int 8) 0))
-    (let v11 (Eq v9 v10))
-    (let v12 (if v11 (ret v8) (do (let v13 (URem v8 v9)) (ret v13))))
-    (let v14 (Cast 9 v6))
-    (let v15 (Cast 9 v12))
-    (let v16 (UAdd v14 v15))
-    (let v17 (Cast 8 v16))
-    (let v18 (fst v0))
-    (let v19 (snd v0))
-    (let v20 (Not v19))
-    (let v21 (bvULe v18 v20))
-    (let v22
-      (if v21
+    (let v2 (Cast 16 v1))
+    (let v3 (fst v0))
+    (let v4 (snd v0))
+    (let v5 (Not v4))
+    (let v6 (bvULe v3 v5))
+    (let v7
+      (if v6
         (do
-          (let v23 (snd v0))
-          (let v24 (UAdd v18 v23))
-          (let v25 (Xor v24 v17))
-          (ret v25))
-        (ret v17)))
-    (ret v22)))
+          (let v8 (snd v0))
+          (let v9 (UAdd v3 v8))
+          (let v10 (SExt 16 v9))
+          (let v11 (Xor v10 v2))
+          (ret v11))
+        (do
+          (let v12 (snd v0))
+          (let v13 (SLt v3 v12))
+          (let v14 (if v13 (ret v2) (do (let v15 (lit (int 16) 0)) (ret v15))))
+          (ret v14))))
+    (ret v7)))
 -/
-#guard_msgs in #eval IO.println (liftedMavros.ast (V := fun _ => String)).pretty
+#guard_msgs in #eval IO.println (liftedChecked.ast (V := fun _ => String)).pretty
 
-/-- info: 'Freigen.Ast.Examples.liftedMavros.cert' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms liftedMavros.cert
+/-- info: 'Freigen.Ast.Examples.liftedChecked.cert' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms liftedChecked.cert
 
 /-- A counted loop over a `BitVec` counter. -/
 def srcSumBv (n : BitVec 16) : Src .main (BitVec 16) := do
   let mut acc := 0
   for i in (0 : BitVec 16)...<n do
-    acc := Mavros.add acc i
+    acc := acc + i
   pure acc
 
 lift_program liftedSumBv := srcSumBv
@@ -572,36 +598,33 @@ info: (program
       (fun (v4 (prod (int 16) (int 16)))
         (let v5 (fst v4))
         (let v6 (snd v4))
-        (let v7 (Cast 17 v6))
-        (let v8 (Cast 17 v5))
-        (let v9 (UAdd v7 v8))
-        (let v10 (Cast 16 v9))
-        (let v11 (lit bool true))
-        (let v12 (pair v10 v11))
-        (ret v12)))
-    (let v13 (ULt v2 v0))
-    (let v14
-      (if v13
+        (let v7 (bvAdd v6 v5))
+        (let v8 (lit bool true))
+        (let v9 (pair v7 v8))
+        (ret v9)))
+    (let v10 (ULt v2 v0))
+    (let v11
+      (if v10
         (do
-          (let v15 (pair v2 v1))
-          (let v16
-            (loop v15
-              (fun (v17 (prod (int 16) (int 16)))
-                (let v18 (fst v17))
-                (let v19 (app f3 v17))
-                (let v20 (fst v19))
-                (let v21 (snd v19))
-                (let v22 (lit (int 16) 1))
-                (let v23 (UAdd v18 v22))
-                (let v24 (ULt v23 v0))
-                (let v25 (and v21 v24))
-                (let v26 (pair v23 v20))
-                (let v27 (pair v26 v25))
-                (ret v27))))
-          (let v28 (snd v16))
-          (ret v28))
+          (let v12 (pair v2 v1))
+          (let v13
+            (loop v12
+              (fun (v14 (prod (int 16) (int 16)))
+                (let v15 (fst v14))
+                (let v16 (app f3 v14))
+                (let v17 (fst v16))
+                (let v18 (snd v16))
+                (let v19 (lit (int 16) 1))
+                (let v20 (bvAdd v15 v19))
+                (let v21 (ULt v20 v0))
+                (let v22 (and v18 v21))
+                (let v23 (pair v20 v17))
+                (let v24 (pair v23 v22))
+                (ret v24))))
+          (let v25 (snd v13))
+          (ret v25))
         (ret v1)))
-    (ret v14)))
+    (ret v11)))
 -/
 #guard_msgs in #eval IO.println (liftedSumBv.ast (V := fun _ => String)).pretty
 
