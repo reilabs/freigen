@@ -102,7 +102,7 @@ theorem ScheduleArrayRel.push (h : ScheduleArrayRel schedule count values)
       subst i
       rw [getElem!_pos (values.set count next hcount) count (by omega)]
       rw [Vector.getElem_set]
-      simp only [if_pos rfl]
+      simp only [ite_eq_left rfl]
       exact hvalue
 
 def BlockArrayRel (blocks : Array UInt32) (block : Nat)

@@ -498,6 +498,7 @@ def finish (x : Vector (U 32) 8 × RoundState (U 32)) :
     ←U.sum #[s[6], r.2.2.2.2.2.2.1],
     ←U.sum #[s[7], r.2.2.2.2.2.2.2]]
 
+set_option backward.do.legacy true in
 def structured (m : Vector (Word 32) 16) (s : Vector (Word 32) 8) :
     Circuit (Vector (U 32) 8) := do
   let su ← s.mapM U.fromWord

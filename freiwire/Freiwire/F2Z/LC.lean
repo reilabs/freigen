@@ -329,8 +329,11 @@ instance : AddCommMonoid (LC F) where
   add_zero := by intros; apply ext; intro; simp
   add_comm := by intros; apply ext; intro; simp [add_comm]
   nsmul n value := scale n value
-  nsmul_zero := by intros; apply ext; intro; simp
-  nsmul_succ := by intros; apply ext; intro; simp [Nat.cast_succ, add_mul]
+  nsmul_zero := by intros; apply ext; intro; change eval _ (scale _ _) = _; simp
+  nsmul_succ := by
+    intros; apply ext; intro
+    change eval _ (scale _ _) = eval _ (scale _ _ + _)
+    simp [Nat.cast_succ, add_mul]
 
 instance : Module F (LC F) where
   mul_smul := by intros; apply ext; intro; simp [mul_assoc]

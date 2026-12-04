@@ -886,8 +886,8 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
     value (shifted.toNat / p.modulus)
   refine ⟨bits, ?_, ?_⟩
   · simp only [WF.evalArgs]
-    rw [if_pos hdenominator.1, if_pos hnumerator.1,
-      if_neg hd, if_pos hgcd, if_pos hshifted]
+    rw [ite_eq_left hdenominator.1, ite_eq_left hnumerator.1,
+      ite_eq_right hd, ite_eq_left hgcd, ite_eq_left hshifted]
     rfl
   · mvcgen
     rename_i r hr q hq
@@ -1059,7 +1059,7 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
     quotient.testBit i.val
   refine ⟨bits, ?_, ?_⟩
   · simp only [WF.evalArgs]
-    rw [if_pos hshifted]
+    rw [ite_eq_left hshifted]
     rfl
   · mvcgen
     rename_i q hq
@@ -1376,7 +1376,7 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
             simp [product, hzVal, hzero]
           have hquotient : quotient = a.toNat / p.modulus := by
             simp [quotient, hproduct]
-          rw [hzVal, if_pos hzero, hquotient]
+          rw [hzVal, ite_eq_left hzero, hquotient]
           simp only [one_mul]
           calc
             a = (a.toNat : Int) := haNat.symm
@@ -1386,7 +1386,7 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
             simp [product, hzVal, hzero]
           have hquotient : quotient = 0 := by
             simp [quotient, hproduct]
-          rw [hzVal, if_neg hzero, hquotient]
+          rw [hzVal, ite_eq_right hzero, hquotient]
           simp
       · have hxZero : Modular.Lazy.evalZMod p x ρ = 0 ↔ isZero := by
           unfold evalZMod

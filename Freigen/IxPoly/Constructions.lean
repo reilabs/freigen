@@ -111,8 +111,8 @@ def one_action {x : I → Type w} {i : O}:
   left_inv := fun ⟨p, g⟩ => by
     congr 1
     · rcases p with ⟨v, lt⟩
-      have : v = 0 := Nat.lt_one_iff.mp lt
-      simp_all
+      obtain rfl : v = 0 := Nat.lt_one_iff.mp lt
+      rfl
     · ext a; cases a
   right_inv := fun p => by rfl
 

@@ -128,7 +128,7 @@ theorem eval_eq_checked {n : Nat} {op : IntOp} {a b : BitVec n} (h : (eval op a 
 /-- A sum that fits is accepted, as the wrapping sum. -/
 theorem eval_uAdd_of_lt {n : Nat} {a b : BitVec n} (h : a.toNat + b.toNat < 2 ^ n) :
     eval .uAdd a b = .ok (a + b) := by
-  simp only [eval, fitU, if_pos h, Except.ok.injEq]
+  simp only [eval, fitU, ite_eq_left h, Except.ok.injEq]
   apply BitVec.eq_of_toNat_eq
   simp [BitVec.toNat_add, Nat.mod_eq_of_lt h]
 
@@ -139,7 +139,7 @@ theorem isOk_uAdd_of_lt {n : Nat} {a b : BitVec n} (h : a.toNat + b.toNat < 2 ^ 
 /-- A product that fits is accepted, as the wrapping product. -/
 theorem eval_uMul_of_lt {n : Nat} {a b : BitVec n} (h : a.toNat * b.toNat < 2 ^ n) :
     eval .uMul a b = .ok (a * b) := by
-  simp only [eval, fitU, if_pos h, Except.ok.injEq]
+  simp only [eval, fitU, ite_eq_left h, Except.ok.injEq]
   apply BitVec.eq_of_toNat_eq
   simp [BitVec.toNat_mul, Nat.mod_eq_of_lt h]
 

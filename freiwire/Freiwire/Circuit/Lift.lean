@@ -480,8 +480,7 @@ erased. -/
   have := assertR1C (h := h) (a := a) (b := b) (c := c) (o := .unit)
     (R := fun v r => v = (lift P).erase (Rep.cert (P := P) (R1CSAssertion a b c)) r) (tk := pure)
     (k := fun u => .ret u) fun _ _ => .ret rfl
-  convert this using 1
-  exact (bind_pure (Circuit.assertR1C a b c)).symm
+  exact bind_pure (Circuit.assertR1C a b c) ▸ this
 
 /-- `rangeCheck` in tail position: the result is the checked wire. -/
 @[lift_rule lift] theorem rangeCheck_tail {n : Nat} {a : ctx.W} :
@@ -493,9 +492,7 @@ erased. -/
   have := rangeCheck (h := h) (n := n) (a := a)
     (R := fun v w => v = (lift P).erase (Rep.certW (P := P) (RangeAssertion n)) w) (tk := pure)
     (k := fun _ => .ret a) fun _ _ hw => .ret hw
-  convert this using 1
-  · congr
-  · exact (bind_pure (Circuit.rangeCheck n a)).symm
+  exact bind_pure (Circuit.rangeCheck n a) ▸ this
 
 /-- `assertSpread` in tail position: the certificate is the result. -/
 @[lift_rule lift] theorem assertSpread_tail {n : Nat} {a b : ctx.W} :
@@ -505,8 +502,7 @@ erased. -/
   have := assertSpread (h := h) (n := n) (a := a) (b := b) (o := .unit)
     (R := fun v r => v = (lift P).erase (Rep.cert (P := P) (SpreadAssertion n a b)) r) (tk := pure)
     (k := fun u => .ret u) fun _ _ => .ret rfl
-  convert this using 1
-  exact (bind_pure (Circuit.assertSpread n a b)).symm
+  exact bind_pure (Circuit.assertSpread n a b) ▸ this
 
 
 /-! ### Witness integers
@@ -532,8 +528,7 @@ certificate erased. -/
   have := intOp (h := h) (o := .base (.wint n))
     (R := fun v r => v = (lift P).erase (Rep.certWI (P := P) n (IntOpAssertion op a b)) r) (tk := pure)
     (k := fun v => .ret v) fun _ _ hv => .ret hv
-  convert this using 1
-  exact (bind_pure (Circuit.intOp op a b)).symm
+  exact bind_pure (Circuit.intOp op a b) ▸ this
 
 @[lift_rule lift] theorem intOpC {op : IntSemantics.IntOp} {n : Nat} {a : ctx.WI n} {b : BitVec n} {α : Type}
     {R : (model P).V o → α → Prop}
@@ -553,8 +548,7 @@ certificate erased. -/
   have := intOpC (h := h) (o := .base (.wint n))
     (R := fun v r => v = (lift P).erase (Rep.certWI (P := P) n (IntOpCAssertion op a b)) r) (tk := pure)
     (k := fun v => .ret v) fun _ _ hv => .ret hv
-  convert this using 1
-  exact (bind_pure (Circuit.intOpC op a b)).symm
+  exact bind_pure (Circuit.intOpC op a b) ▸ this
 
 @[lift_rule lift] theorem intCast {n m : Nat} {a : ctx.WI n} {α : Type}
     {R : (model P).V o → α → Prop}
@@ -572,8 +566,7 @@ certificate erased. -/
   have := intCast (h := h) (o := .base (.wint m))
     (R := fun v r => v = (lift P).erase (Rep.certWI (P := P) m (IntCastAssertion a)) r) (tk := pure)
     (k := fun v => .ret v) fun _ _ hv => .ret hv
-  convert this using 1
-  all_goals first | rfl | exact (bind_pure (Circuit.intCast m a)).symm
+  exact bind_pure (Circuit.intCast m a) ▸ this
 
 @[lift_rule lift] theorem intSExt {n m : Nat} {a : ctx.WI n} {α : Type}
     {R : (model P).V o → α → Prop}
@@ -591,8 +584,7 @@ certificate erased. -/
   have := intSExt (h := h) (o := .base (.wint m))
     (R := fun v r => v = (lift P).erase (Rep.certWI (P := P) m (IntSExtAssertion a)) r) (tk := pure)
     (k := fun v => .ret v) fun _ _ hv => .ret hv
-  convert this using 1
-  all_goals first | rfl | exact (bind_pure (Circuit.intSExt m a)).symm
+  exact bind_pure (Circuit.intSExt m a) ▸ this
 
 @[lift_rule lift] theorem intConst {n : Nat} {c : BitVec n} {α : Type}
     {R : (model P).V o → α → Prop}
@@ -610,8 +602,7 @@ certificate erased. -/
   have := intConst (h := h) (o := .base (.wint n))
     (R := fun v r => v = (lift P).erase (Rep.certWI (P := P) n (IntValueAssertion (P := P) c)) r) (tk := pure)
     (k := fun v => .ret v) fun _ _ hv => .ret hv
-  convert this using 1
-  all_goals first | rfl | exact (bind_pure (Circuit.intConst (P := P) c)).symm
+  exact bind_pure (Circuit.intConst (P := P) c) ▸ this
 
 @[lift_rule lift] theorem assertIntEq {n : Nat} {a b : ctx.WI n} {α : Type}
     {R : (model P).V o → α → Prop}
@@ -631,8 +622,7 @@ certificate erased. -/
   have := assertIntEq (h := h) (a := a) (b := b) (o := .unit)
     (R := fun v r => v = (lift P).erase (Rep.cert (P := P) (IntEqAssertion a b)) r) (tk := pure)
     (k := fun u => .ret u) fun _ _ => .ret rfl
-  convert this using 1
-  exact (bind_pure (Circuit.assertIntEq a b)).symm
+  exact bind_pure (Circuit.assertIntEq a b) ▸ this
 
 /-! ### Primitives -/
 

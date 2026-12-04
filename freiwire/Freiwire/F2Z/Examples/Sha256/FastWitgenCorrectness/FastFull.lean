@@ -111,7 +111,7 @@ theorem preparePackedInput_block_rel (h : PackedMessageRel packed message)
   rw [getElem!_pos _ _ (by simp; omega), Array.getElem_ofFn]
   by_cases hmessage : block < 32
   · have hglobal : block * 16 + word < 512 := by omega
-    simp only [show block * 16 + word < 32 * 16 by omega, if_pos]
+    simp only [show block * 16 + word < 32 * 16 by omega, ite_eq_left]
     have hp := packedHalfWord_eq h (block * 16 + word) hglobal
     dsimp only at hp
     have hactual :
@@ -126,7 +126,7 @@ theorem preparePackedInput_block_rel (h : PackedMessageRel packed message)
       · simpa [heven] using hp
     rw [hactual]
     unfold preparedBlockValues
-    simp only [hmessage, dif_pos]
+    simp only [hmessage, dite_eq_left]
     rw [messageBlockValues_get message block hmessage word hword]
     apply BitVec.eq_of_getElem_eq
     intro bit hbit
@@ -139,7 +139,7 @@ theorem preparePackedInput_block_rel (h : PackedMessageRel packed message)
   · have hblock32 : block = 32 := by omega
     subst block
     unfold preparedBlockValues
-    simp only [dif_neg (by omega : ¬32 < 32)]
+    simp only [dite_eq_right (by omega : ¬32 < 32)]
     interval_cases word <;>
       simp [sha256PaddingValues]
 
@@ -237,14 +237,14 @@ theorem preparedBlocksTrace_messageThenPadding
       rw [preparedBlocksTrace]
       simp only [List.range'_zero]
       rw [messageBlocksTrace.eq_def]
-      simp only [preparedBlockValues, dif_neg (by omega : ¬32 < 32)]
+      simp only [preparedBlockValues, dite_eq_right (by omega : ¬32 < 32)]
       exact ⟨True.intro, True.intro⟩
   | succ remaining ih =>
       have hblock : block < 32 := by omega
       rw [preparedBlocksTrace]
       simp only [List.range'_succ]
       rw [messageBlocksTrace.eq_def]
-      simp only [preparedBlockValues, hblock, dif_pos]
+      simp only [preparedBlockValues, hblock, dite_eq_left]
       exact ih (block := block + 1)
         (state := permutationFinalState state
           (messageBlockValues message block hblock) hash)

@@ -46,7 +46,7 @@ theorem ExactCodensity.equiv_bind
         ExactCodensity.equiv (f a) :=
   (x.exact _).symm
 
-def ExactCodensity.bind_def {M} [Monad M] [LawfulMonad M] {α β : Type _} (x : ExactCodensity M α) (f : α → ExactCodensity M β) :
+theorem ExactCodensity.bind_def {M} [Monad M] [LawfulMonad M] {α β : Type _} (x : ExactCodensity M α) (f : α → ExactCodensity M β) :
     x >>= f = ⟨fun g => x.run fun a => (f a).run g, by
       intros
       conv => lhs; rw [←x.exact]

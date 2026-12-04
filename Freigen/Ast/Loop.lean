@@ -34,10 +34,10 @@ theorem BitVec.toNat_add_one_of_lt {lo hi : BitVec n} (h : lo < hi) :
 
 theorem Rco.toList_bv_cons {lo hi : BitVec n} (h : lo < hi) :
     (lo...<hi).toList = lo :: ((lo + 1)...<hi).toList := by
-  rw [Rco.toList_eq_if_roo, if_pos h, Roo.toList_eq_match_rco]
+  rw [Rco.toList_eq_ite_roo, ite_eq_left h, Roo.toList_eq_match_rco]
   have : PRange.succ? lo = some (lo + 1) := by
     show (if lo + 1 = 0 then none else some (lo + 1)) = _
-    rw [if_neg]
+    rw [ite_eq_right]
     intro h0
     have := congrArg BitVec.toNat h0
     rw [BitVec.toNat_add_one_of_lt h] at this
@@ -72,7 +72,7 @@ theorem Rco.forIn'_bv_empty {m : Type → Type w} [Monad m] [LawfulMonad m] {σ 
     {lo hi : BitVec n} (h : ¬ lo < hi) {init : σ}
     {f : (i : BitVec n) → i ∈ (lo...<hi) → σ → m (ForInStep σ)} :
     forIn' (lo...<hi) init f = pure init := by
-  rw [Rco.forIn'_eq_if, dif_neg h]
+  rw [Rco.forIn'_eq_ite, dite_eq_right h]
 
 /-! ## The AST of a counted loop -/
 
@@ -153,7 +153,7 @@ theorem loop_unfold {c : L.Tp} {β : Type} {body : M.V c → Expr L M.V γ (.pro
   refine .tick ?_
   refine hb h' hle g _ _ fun h'' hle' v b hR => ?_
   have := hk v b hR h'' (Std.le_trans hle hle') g K tK (hK.mono hle')
-  cases hv : v.2 <;> simp only [hv, cond_true, cond_false] at this ⊢ <;> exact this
+  cases hv : v.2 <;> simp only [hv, Bool.cond_true, Bool.cond_false] at this ⊢ <;> exact this
 
 /-- What one iteration from counter `i` returns: the next counter and
 whether it is below the bound, or a stop, with the state. -/
@@ -212,11 +212,11 @@ private theorem loop_from {c : L.Tp} {σ : Type} {Ri : M.V c → σ → Prop} {l
         obtain ⟨rfl, rfl, h2⟩ := hst
         have hsucc := BitVec.toNat_add_one_of_lt hlt
         by_cases hlt' : i + 1 < hi
-        · simp only [decide_eq_true hlt', cond_true]
+        · simp only [decide_eq_true hlt', Bool.cond_true]
           have hlo' : lo ≤ i + 1 := BitVec.le_def.mpr (by
             have := BitVec.le_def.mp hlo; omega)
           exact ih (i + 1) (by omega) hlo' hlt' x' b h2
-        · simp only [decide_eq_false hlt', cond_false]
+        · simp only [decide_eq_false hlt', Bool.cond_false]
           rw [Rco.forIn'_bv_empty hlt']
           exact builtin rfl (ret h2)
 

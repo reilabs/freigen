@@ -432,7 +432,7 @@ def srcBadMut (c : Bool) : Src .main (BitVec 32) := do
 
 /--
 error: lift: join points with several arguments are not supported; they come from mutable variables
-  fun a y => pure (a + a)
+  fun __r a => pure (a + a)
 -/
 #guard_msgs in lift_program badMut := srcBadMut
 

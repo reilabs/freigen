@@ -4,7 +4,7 @@ import Freigen.Eff
 
 namespace Freigen
 
-def CompM
+@[implicit_reducible] def CompM
     {Γ : Type c} (E : Γ → Type u) [Eff.Spec E]
     (γ : Γ) (α : Type v) : Type _ :=
   ExactCodensity (ITree E γ) α

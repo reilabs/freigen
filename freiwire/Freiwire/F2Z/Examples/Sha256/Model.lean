@@ -4,6 +4,7 @@ open Freigen
 
 namespace Freiwire.F2Z.Examples
 
+set_option backward.do.legacy true in
 def perm (m : Vector (BitVec 32) 16)
     (s : Vector (BitVec 32) 8) : Vector (BitVec 32) 8 := Id.run $ do
   let mut w := Vector.replicate 64 (0 : BitVec 32)

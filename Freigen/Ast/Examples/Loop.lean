@@ -243,10 +243,11 @@ info: (program
 -/
 #guard_msgs in #eval IO.println liftedNested.ast.pretty
 
-/-! ## Rejected loops -/
+/-! ## Early exit -/
 
-/-- `break` without an `else`: the rest of the body is a join point over the
-state and the branch's result. -/
+/-- `break` without an `else`. Since Lean's new `do` elaborator (v4.32) the
+rest of the body is inlined into the `if` branches, so no join point over the
+state remains and the loop lifts. -/
 def srcEarly (n : BitVec 32) : Src .main (BitVec 32) := do
   let mut acc : BitVec 32 := 0
   for i in (0 : BitVec 32)...<n do
@@ -254,14 +255,52 @@ def srcEarly (n : BitVec 32) : Src .main (BitVec 32) := do
     acc := acc + i
   pure acc
 
+lift_program liftedEarly := srcEarly
+
 /--
-error: lift: join points with several arguments are not supported; they come from mutable variables
-  fun acc y =>
-    have acc := acc + i;
-    do
-    pure PUnit.unit
-    pure (ForInStep.yield acc)
+info: (program
+  (main main (v0 (int 32)) (int 32)
+    (let v1 (lit (int 32) 0))
+    (let v2 (lit (int 32) 0))
+    (let f3
+      (fun (v4 (prod (int 32) (int 32)))
+        (let v5 (fst v4))
+        (let v6 (snd v4))
+        (let v7 (lit (int 32) 3))
+        (let v8 (bvEq v5 v7))
+        (let v9
+          (if v8
+            (do (let v10 (lit bool false)) (let v11 (pair v6 v10)) (ret v11))
+            (do
+              (let v12 (bvAdd v6 v5))
+              (let v13 (lit bool true))
+              (let v14 (pair v12 v13))
+              (ret v14))))
+        (ret v9)))
+    (let v15 (bvULt v2 v0))
+    (let v16
+      (if v15
+        (do
+          (let v17 (pair v2 v1))
+          (let v18
+            (loop v17
+              (fun (v19 (prod (int 32) (int 32)))
+                (let v20 (fst v19))
+                (let v21 (app f3 v19))
+                (let v22 (fst v21))
+                (let v23 (snd v21))
+                (let v24 (lit (int 32) 1))
+                (let v25 (bvAdd v20 v24))
+                (let v26 (bvULt v25 v0))
+                (let v27 (and v23 v26))
+                (let v28 (pair v25 v22))
+                (let v29 (pair v28 v27))
+                (ret v29))))
+          (let v30 (snd v18))
+          (ret v30))
+        (ret v1)))
+    (ret v16)))
 -/
-#guard_msgs in lift_program badEarly := srcEarly
+#guard_msgs in #eval IO.println liftedEarly.ast.pretty
 
 end Freigen.Ast.Examples

@@ -50,7 +50,7 @@ theorem program_corr :
   rw [hs, step₁, read, bind_assoc]
   refine .op (spec := .id) (.mk Op.read) nofun fun n => ?_
   simp only [pure_bind]
-  rw [step₂, if_pos (by omega)]
+  rw [step₂, ite_eq_left (by omega)]
   exact .tick (.pure _)
 
 end Freigen.CompM.Examples.Implements
