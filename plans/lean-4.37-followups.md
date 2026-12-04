@@ -138,9 +138,6 @@ were fragile. Use `a...<b` throughout, with the `Rco` lemmas already in
 - Make warnings fail CI with `lake build --wfail`, or add `lake lint` (4.31).
   This needs item 9 first.
 - Use `lake build --fail-fast` in CI.
-- Use `lake samply` (4.36) to profile `sha256_fast_witgen_bench`.
-- Re-run the benchmark against the rc1 numbers. This was not done during the
-  bump.
 
 ## 9. Clean up the remaining warnings
 
