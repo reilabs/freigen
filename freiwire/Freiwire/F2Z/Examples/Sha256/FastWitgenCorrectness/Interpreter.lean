@@ -242,7 +242,7 @@ theorem foldl_set_get (xs : List Nat) (hxs : xs.Nodup)
       · by_cases hij : i = j
         · subst j
           simp only [List.mem_cons, true_or, ↓reduceIte]
-          rw [if_neg himem]
+          rw [ite_eq_right himem]
           change (init.setIfInBounds i (f i))[i] = f i
           exact Vector.getElem_setIfInBounds_self hi
         · have hji : j ≠ i := Ne.symm hij

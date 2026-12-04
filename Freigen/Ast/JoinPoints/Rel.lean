@@ -279,9 +279,9 @@ theorem Builtin.denote_rel {ρ : Refs} {inp : List L.Tp} {out : L.Tp}
     simp only [Array.size_push] at h₁ h₂ ⊢
     rw [Array.getElem_push, Array.getElem_push]
     by_cases hi : i < xs.size
-    · rw [dif_pos hi, dif_pos (hs ▸ hi)]
+    · rw [dite_eq_left hi, dite_eq_left (hs ▸ hi)]
       exact hxs i hi (hs ▸ hi)
-    · rw [dif_neg hi, dif_neg (hs ▸ hi)]
+    · rw [dite_eq_right hi, dite_eq_right (hs ▸ hi)]
       exact hx
   | arrGet =>
     rcases a₁ with _ | ⟨xs, _ | ⟨i, _ | _⟩⟩
@@ -302,15 +302,15 @@ theorem Builtin.denote_rel {ρ : Refs} {inp : List L.Tp} {out : L.Tp}
     cases (hij : i = j)
     simp only [Builtin.denote]
     by_cases hi : i.toNat < xs.size
-    · rw [dif_pos hi, dif_pos (hs ▸ hi)]
+    · rw [dite_eq_left hi, dite_eq_left (hs ▸ hi)]
       refine .some ⟨by simp [hs], fun k h₁ h₂ => ?_⟩
       simp only [Array.getElem_set]
       by_cases hk : i.toNat = k
-      · rw [if_pos hk, if_pos hk]
+      · rw [ite_eq_left hk, ite_eq_left hk]
         exact hx
-      · rw [if_neg hk, if_neg hk]
+      · rw [ite_eq_right hk, ite_eq_right hk]
         exact hxs k (by simpa using h₁) (by simpa using h₂)
-    · rw [dif_neg hi, dif_neg (hs ▸ hi)]
+    · rw [dite_eq_right hi, dite_eq_right (hs ▸ hi)]
       exact .none
   | vecLit n =>
     refine .some fun i hi => ?_

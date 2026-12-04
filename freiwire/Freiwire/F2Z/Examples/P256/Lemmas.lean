@@ -107,7 +107,7 @@ theorem represents_some {P : AffineSlope.Point}
   rcases h with ⟨hbit, hcoords⟩
   unfold Reference.circuitCoordinates Reference.coordinates at hcoords
   rcases hbit with hzero | hone
-  · rw [if_neg (by omega)] at hcoords
+  · rw [ite_eq_right (by omega)] at hcoords
     exact ⟨hzero, Reference.Coordinates.finite.inj hcoords⟩
   · simp [hone] at hcoords
 
@@ -395,7 +395,7 @@ theorem double_specs_mathlib {P out : AffineSlope.Point}
       · rw [houtInf, hpinf]
         exact Or.inl rfl
       · unfold Reference.circuitCoordinates
-        rw [if_neg (by simp [houtInf, hpinf])]
+        rw [ite_eq_right (by simp [houtInf, hpinf])]
         rw [WeierstrassCurve.Affine.Point.add_self_of_Y_ne hyneg]
         simp only [Reference.coordinates]
         apply congrArg₂ Reference.Coordinates.finite
@@ -1510,7 +1510,7 @@ theorem add_specs_raw {P Q out : AffineSlope.Point}
             norm_num
           rcases hcandidate hac with ⟨slope, hslope, hcandidateX,
             hcandidateY⟩
-          rw [if_pos hdouble] at hslope
+          rw [ite_eq_left hdouble] at hslope
           have hslopeEq : Modular.Lazy.evalZMod base slope ρ =
               (3 * qx ^ 2 - 3) / (2 * py) := by
             rw [hpx, hpy, hx] at hslope
@@ -1531,8 +1531,8 @@ theorem add_specs_raw {P Q out : AffineSlope.Point}
           constructor
           · exact Or.inl houtInf
           · unfold Reference.circuitCoordinates
-            rw [if_neg (by omega)]
-            simp only [Reference.slopeAddCoordinates, if_pos hx, if_neg hy]
+            rw [ite_eq_right (by omega)]
+            simp only [Reference.slopeAddCoordinates, ite_eq_left hx, ite_eq_right hy]
             congr 1
             · rw [houtX, hcandidateX, hslopeEq, hpx, hqx, hx]
               simp only [Reference.tangentSlope, Reference.resultX]
@@ -1563,7 +1563,7 @@ theorem add_specs_raw {P Q out : AffineSlope.Point}
           norm_num
         rcases hcandidate hac with ⟨slope, hslope, hcandidateX,
           hcandidateY⟩
-        rw [if_neg (by omega)] at hslope
+        rw [ite_eq_right (by omega)] at hslope
         have hslopeEq : Modular.Lazy.evalZMod base slope ρ =
             (qy - py) / (qx - px) := (eq_div_iff hden).2 (by
           rw [hpx, hpy, hqx, hqy] at hslope
@@ -1584,8 +1584,8 @@ theorem add_specs_raw {P Q out : AffineSlope.Point}
         constructor
         · exact Or.inl houtInf
         · unfold Reference.circuitCoordinates
-          rw [if_neg (by omega)]
-          simp only [Reference.slopeAddCoordinates, if_neg hx]
+          rw [ite_eq_right (by omega)]
+          simp only [Reference.slopeAddCoordinates, ite_eq_right hx]
           congr 1
           · rw [houtX, hcandidateX, hslopeEq, hpx, hqx]
             simp only [Reference.chordSlope, Reference.resultX]

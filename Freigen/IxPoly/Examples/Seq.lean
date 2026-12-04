@@ -63,7 +63,7 @@ private theorem StreamP_liftR_iff:
     · cases a
     exact h2
 
-def Stream.bisim {A a b} (R : Stream A → Stream A → Prop)
+theorem Stream.bisim {A a b} (R : Stream A → Stream A → Prop)
   (h_stable : ∀x y, R x y → x.head = y.head ∧ R x.tail y.tail)
   (h : R a b) : a = b := by
   apply M.Bisim.coind (R := fun _ x y => R x y)

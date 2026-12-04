@@ -214,9 +214,9 @@ theorem tr_wf {γ : L.Ctx} {o : L.Tp} {Δx : WfCtx L (PVar V₁) (PVar V₂)}
       split
       · by_cases hinp : inp = τ
         · subst hinp
-          rw [dif_pos rfl, dif_pos rfl]
+          rw [dite_eq_left rfl, dite_eq_left rfl]
           exact var_wf hs hx hκ
-        · rw [dif_neg hinp, dif_neg hinp]
+        · rw [dite_eq_right hinp, dite_eq_right hinp]
           exact stuck_wf hκ
       · exact hcong (.jump hκ) ha
   | @ite γc _ _ out cA cB tA eA tB eB kA kB hc _ _ hk iht ihe ihk =>

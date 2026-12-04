@@ -48,7 +48,7 @@ inductive HintEff where
 
 end Eff
 
-def Eff : Eff.Scope → Type _
+@[implicit_reducible] def Eff : Eff.Scope → Type _
 | .constraint => Eff.ConstraintEff
 | .hint => Eff.HintEff
 

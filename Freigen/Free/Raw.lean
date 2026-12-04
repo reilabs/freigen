@@ -3,7 +3,7 @@ import Freigen.Eff
 
 namespace Freigen
 
-def RawFree
+@[implicit_reducible] def RawFree
     {Γ : Type c} (E : Γ → Type u) [Eff.Spec.{_, u, v} E]
     (γ : Γ) (α : Type v) : Type _ :=
   IxPoly.W (Eff.Step Γ E) (γ, α)

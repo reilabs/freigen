@@ -267,6 +267,10 @@ theorem ofElems_valid {P : P256.Projective} (hP : P.Valid ρ) :
     rfl, Modular.Lazy.ofElem_valid P256.base hP.2.1, hP.2.1.2,
     by simp [P256.AffineSlope.ofElems]⟩
 
+-- After `fin_cases`, each `ite`'s `Decidable` instance still mentions the unreduced
+-- `#v[…][⟨k, _⟩]` while `simp` rewrites the proposition; since Lean 4.33 the two no longer
+-- agree at `implicit` transparency and `simp_all` cannot close the goals.
+set_option backward.isDefEq.respectTransparency.types false in
 @[spec] theorem materializeMultiples_sound {P : P256.Projective}
     {q : P256.Reference.Point}
     (hP : P256.Reference.Represents ρ
@@ -905,7 +909,7 @@ def LookupFlagSpec (ρ : WF.Valuation) (indicators : U 16)
     · by_cases hi0 : i.val = 0
       · have hieq : i = 0 := Fin.eq_of_val_eq hi0
         subst i
-        simp only [P256.Reference.coordinates, if_pos (by simpa using hone)]
+        simp only [P256.Reference.coordinates, ite_eq_left (by simpa using hone)]
         rfl
       · have hzero : indicators.intBits[0].eval ρ.int = 0 := by
           have hbit := hi.1 (0 : Fin 256)
@@ -918,7 +922,7 @@ def LookupFlagSpec (ρ : WF.Valuation) (indicators : U 16)
           exact hcases.resolve_right fun h => by
             have := hunique 0 h
             omega
-        rw [if_neg (show indicators.intBits[0].eval ρ.int ≠ 1 by omega)]
+        rw [ite_eq_right (show indicators.intBits[0].eval ρ.int ≠ 1 by omega)]
         have hnonzero := Reference.Aux.generator_nsmul_ne_zero hi0
           (i.isLt.trans (by native_decide : 256 < P256.scalarModulus))
         rcases hpoint : i.val • P256.Reference.generator with _ | ⟨x, y, hxy⟩
@@ -1081,14 +1085,14 @@ def LookupFlagSpec (ρ : WF.Valuation) (indicators : U 16)
           · have hieq : i = 0 := Fin.eq_of_val_eq hi0
             subst i
             simp only [P256.Reference.coordinates,
-              if_pos (by simpa using hone)]
+              ite_eq_left (by simpa using hone)]
             constructor
           · have hzero0 : indicators.intBits[0].eval ρ.int = 0 :=
               hzero 0 (by
                 intro h
                 apply hi0
                 exact (congrArg Fin.val h).symm)
-            rw [if_neg (show indicators.intBits[0].eval ρ.int ≠ 1 by
+            rw [ite_eq_right (show indicators.intBits[0].eval ρ.int ≠ 1 by
               omega)]
             have hnonzero := Reference.Aux.generator_nsmul_ne_zero hi0
               (i.isLt.trans
@@ -1777,7 +1781,7 @@ theorem ofElems_represents_of_hasCoordinates {qx qy : P256.Fp}
         (Int.castRingHom P256.Reference.Field (qx.val.intVal.eval ρ.int))
         (Int.castRingHom P256.Reference.Field (qy.val.intVal.eval ρ.int))) =
       P256.Reference.coordinates publicKey
-    rw [if_neg (by norm_num)]
+    rw [ite_eq_right (by norm_num)]
     exact hcoords.symm
 
 theorem elem_evalNat_eq_u_eval {a : P256.Fn} {u : U 256}

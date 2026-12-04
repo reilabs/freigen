@@ -3,7 +3,7 @@ import Freigen.Eff
 
 namespace Freigen
 
-def ITree
+@[implicit_reducible] def ITree
     {Γ : Type c} (E : Γ → Type u) [Eff.Spec E]
     (γ : Γ) (α : Type v) : Type _ :=
   (Eff.Step Γ E).M (γ, α)
@@ -286,7 +286,7 @@ theorem op_bind
   congr 2
   ext a; cases a
   · rfl
-  · simp [bindCo_copy]
+  · exact bindCo_copy (i := (_, _))
 
 @[simp]
 theorem hasOp_bind
@@ -610,7 +610,6 @@ private theorem loopCo_bind
         rw [observe_loopCo]
         simp only [loopCo, observe_ret, Eff.Step.ret, Eff.Step.map_tau,
           observe_tau]
-        rfl
       simp only [roll_ret]
       rw [unfold k, unfold pure]
       simp only [tau_bind, observe_tau]

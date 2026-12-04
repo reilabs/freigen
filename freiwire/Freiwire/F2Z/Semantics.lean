@@ -48,7 +48,7 @@ namespace CSBuilder
 def fresh : StateM CSBuilder (LC Bool) := do
   modifyGet (fun s => ({ s.nextWit }, { s with nextWit := s.nextWit + 1 }))
 
-def NoMonad : Type → Type u := fun _ => PUnit
+@[implicit_reducible] def NoMonad : Type → Type u := fun _ => PUnit
 
 instance : Monad NoMonad where
   pure _ := PUnit.unit

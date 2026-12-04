@@ -62,7 +62,7 @@ end
 /-! ## Certificates -/
 
 example : ProgramCert (Lift.id language model) (fun _ => .self _) poly srcPoly :=
-  .of_progCert <| .main (fun x =>
+  .of_progCert <| .main (fun _ =>
     .builtin rfl <|
     .builtin rfl <|
     .ret rfl)

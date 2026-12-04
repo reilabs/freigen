@@ -481,7 +481,7 @@ theorem tr_jp {γ : L.Ctx} {o : L.Tp} {Δw : WfCtx L V (PVar V)} {e₁ : Expr L 
         simp only [ok, Mode.act, Bool.or_eq_true, Bool.and_eq_true] at hok
         simp only [tr]
         by_cases hlr : (isLabel ℓ fC && isRet n kC) = true
-        · rw [if_pos hlr]
+        · rw [ite_eq_left hlr]
           simp only [Bool.and_eq_true] at hlr
           obtain ⟨hl, hr⟩ := hlr
           rcases fC with f₂ | l
@@ -502,9 +502,9 @@ theorem tr_jp {γ : L.Ctx} {o : L.Tp} {Δw : WfCtx L V (PVar V)} {e₁ : Expr L 
           cases e
           have hk₁' : k₁ = fun r => .ret r := hk₁
           subst hk₁'
-          rw [dif_pos rfl]
+          rw [dite_eq_left rfl]
           exact .jump hx₂
-        · rw [if_neg hlr]
+        · rw [ite_eq_right hlr]
           rcases hok with ⟨⟨h₁, h₂⟩, _⟩ | ⟨⟨h₁, h₂⟩, h₃⟩
           · exact absurd (by simp [h₁, h₂]) hlr
           · exact hcong (.jump hjm hℓ) h₁ h₂ h₃
@@ -525,7 +525,7 @@ theorem tr_jp {γ : L.Ctx} {o : L.Tp} {Δw : WfCtx L V (PVar V)} {e₁ : Expr L 
         simp only [ok, Mode.act] at hok
         simp only [tr]
         by_cases hr : isRet n kC = true
-        · rw [if_pos hr] at hok ⊢
+        · rw [ite_eq_left hr] at hok ⊢
           simp only [Bool.and_eq_true] at hok
           obtain ⟨⟨hfc, hot⟩, hoe⟩ := hok
           obtain ⟨c₂, rfl, hc₂⟩ := hg.free hc hfc
@@ -534,7 +534,7 @@ theorem tr_jp {γ : L.Ctx} {o : L.Tp} {Δw : WfCtx L V (PVar V)} {e₁ : Expr L 
           have hk₁' : k₁ = fun r => .ret r := hk₁
           subst hk₁'
           exact .sync (.iteJump hc₂ (iht hdt hg (.jump hjm hℓ) hot) (ihe hde hg (.jump hjm hℓ) hoe))
-        · rw [if_neg hr] at hok ⊢
+        · rw [ite_eq_right hr] at hok ⊢
           simp only [Bool.and_eq_true] at hok
           obtain ⟨⟨⟨hfc, hot⟩, hoe⟩, hok'⟩ := hok
           obtain ⟨c₂, rfl, hc₂⟩ := hg.free hc hfc

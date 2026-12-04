@@ -6,7 +6,7 @@ namespace Freigen
 variable {Γ : Type c} {E : Γ → Type u} [eS : Eff.Spec.{_, u, v} E]
   {γ : Γ} {α β : Type v}
 
-def Free
+@[implicit_reducible] def Free
     {Γ : Type c} (E : Γ → Type u) [Eff.Spec.{_, u, v} E]
     (γ : Γ) (α : Type v) : Type _ :=
   ExactCodensity (RawFree E γ) α

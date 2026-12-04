@@ -24,7 +24,7 @@ inductive Tp (B : Type)
 | fn (inp : Tp B) (out : Tp B)
 deriving DecidableEq
 
-def FnRef : Type := Nat
+@[implicit_reducible] def FnRef : Type := Nat
 
 /-- Denotation of types, given a denotation `D` of the base types. -/
 abbrev Tp.denote {B : Type} (D : B → Type) : Tp B → Type
@@ -355,10 +355,12 @@ inductive EvalState (L : Language) (M : L.Model) : L.Ctx × Type → Type 1 wher
 | cont {γ} {R} {i : L.Tp}: Heap L M → Expr L M.V γ i →
     (Heap L M → M.V i → EvalState L M (γ, R)) → EvalState L M (γ, R)
 
-def Expr.denoteCo {L : Language} {M : L.Model} (i : L.Ctx × Type) :
-    EvalState L M i → Eff.Step L.Ctx (EvalEff L M) (EvalState L M) i
-| .done v => Eff.Step.ret v
-| .cont s e k => match e with
+-- The index is matched as `(_, _)`: Lean v4.37.0-rc2 fails to generate the
+-- match equations when the `(γ, R)` index is left as a variable.
+def Expr.denoteCo {L : Language} {M : L.Model} :
+    (i : L.Ctx × Type) → EvalState L M i → Eff.Step L.Ctx (EvalEff L M) (EvalState L M) i
+| (_, _), .done v => Eff.Step.ret v
+| (_, _), .cont s e k => match e with
   | .ret v => Eff.Step.tau (k s v)
   | .lit tp v k' => Eff.Step.tau (EvalState.cont s (k' (tp.val.embed v)) k)
   | .builtin b args k' => match b.denote M args with

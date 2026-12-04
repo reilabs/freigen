@@ -78,7 +78,7 @@ example : SamePrints Eq printAllInts printAllIntsBy2 := by
   · apply SamePrints.loop_coind Eq (RR := Eq) (by simp)
     rintro s _ rfl
     apply Step.loop
-    simp only [↓reduceIte, bind_pure_comp, map_pure, bind_map_left, bind_assoc]
+    simp only [↓reduceIte, bind_pure_comp, bind_map_left, bind_assoc]
     apply Step.print
     apply Steps.tick_left
     apply Step.loop_left

@@ -123,10 +123,10 @@ theorem uint64PrefixBits_completed_full (pending value : UInt64)
   · rw [uint64PrefixBits_getElem _ _ _ (by simpa using hi64)]
     rw [uint64_completed_getLsbD pending value p i hp hclean hi64]
     by_cases hip : i < p
-    · simp only [dif_pos hip]
+    · simp only [dite_eq_left hip]
       rw [uint64PrefixBits_getElem _ _ _ hip]
       simp [hip]
-    · simp only [dif_neg hip]
+    · simp only [dite_eq_right hip]
       rw [uint64PrefixBits_getElem _ _ _ (by omega)]
       simp [hip]
   · have h64i : 64 ≤ i := by omega
@@ -136,7 +136,7 @@ theorem uint64PrefixBits_completed_full (pending value : UInt64)
     have harith : 64 - p + (i - 64) = i - p := by omega
     rw [harith]
     have hip : ¬i < p := by omega
-    simp only [dif_neg hip]
+    simp only [dite_eq_right hip]
     rw [uint64PrefixBits_getElem _ _ _ (by omega)]
 
 theorem uint64_completed_clean (pending value : UInt64) (p width : Nat)
@@ -147,7 +147,7 @@ theorem uint64_completed_clean (pending value : UInt64) (p width : Nat)
   intro i hi
   by_cases hi64 : i < 64
   · rw [uint64_completed_getLsbD pending value p i hp hpending hi64]
-    simp only [if_neg (by omega : ¬i < p)]
+    simp only [ite_eq_right (by omega : ¬i < p)]
     exact hvalue (i - p) (by omega)
   · exact uint64CleanAbove_sixtyFour
       (pending ||| (value <<< UInt64.ofNat p)) i (by omega)

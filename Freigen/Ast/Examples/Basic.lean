@@ -27,7 +27,7 @@ abbrev Tag : Scope → Type
 | .main => MainOp
 | .hint => Empty
 
-def language : Language where
+@[implicit_reducible] def language : Language where
   Ctx := Scope
   Base := Empty
   Prim := fun _ _ => Empty
@@ -70,7 +70,7 @@ def language : Language where
 
 /-- The test language has no base types or primitives, so its model is
 trivial. -/
-def model : language.Model where
+@[implicit_reducible] def model : language.Model where
   denote := nofun
   prim := nofun
 

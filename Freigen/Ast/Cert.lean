@@ -217,9 +217,9 @@ theorem dite {inp : List L.Tp} {b : Builtin L inp .bool} {args : HList M.V inp}
   simp only [Expr.denote_ite, bind_assoc]
   refine .tick ?_
   by_cases hp : p
-  · simp only [dif_pos hp, decide_eq_true hp, ↓reduceIte]
+  · simp only [dite_eq_left hp, decide_eq_true hp, ↓reduceIte]
     exact ht hp h' hle _ _ _ (cont hk hle hK)
-  · simp only [dif_neg hp, decide_eq_false hp, Bool.false_eq_true, ↓reduceIte]
+  · simp only [dite_eq_right hp, decide_eq_false hp, Bool.false_eq_true, ↓reduceIte]
     exact he hp h' hle _ _ _ (cont hk hle hK)
 
 theorem dite_tail {inp : List L.Tp} {b : Builtin L inp .bool} {args : HList M.V inp}

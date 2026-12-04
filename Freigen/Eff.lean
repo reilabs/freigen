@@ -37,7 +37,7 @@ def NodeTag.elem {Γ : Type c} {T : Γ → Type u} {γ} [s : Spec T] {α : Type 
   | Sum.inl _ => (γ, α)
   | Sum.inr ⟨o, _⟩ => (s.blockCtx γ e o, s.blockOutputs γ e o)
 
-def NoEff {Γ : Type c} : Γ → Type u := fun _ => PEmpty
+@[implicit_reducible] def NoEff {Γ : Type c} : Γ → Type u := fun _ => PEmpty
 
 instance {Γ : Type c} : Spec (@NoEff Γ) where
   output := nofun
@@ -46,7 +46,7 @@ instance {Γ : Type c} : Spec (@NoEff Γ) where
   blockInputs := nofun
   blockOutputs := nofun
 
-def Sum {Γ : Type c} (T₁ T₂ : Γ → Type u) : Γ → Type u := fun γ => T₁ γ ⊕ T₂ γ
+@[implicit_reducible] def Sum {Γ : Type c} (T₁ T₂ : Γ → Type u) : Γ → Type u := fun γ => T₁ γ ⊕ T₂ γ
 
 infixr:65 " ⊕ₑ " => Sum
 
@@ -99,14 +99,14 @@ def Has.out {Γ} {α β : Γ → Type u} {γ : Γ} [Spec α] [Spec β] [r: Has �
   | Has.inr _, Sum.inl _ => none
   | Has.inr _, Sum.inr a => Has.out a
 
-def Step (Γ : Type c) (T : Γ → Type u) [Spec T] :
+@[implicit_reducible] def Step (Γ : Type c) (T : Γ → Type u) [Spec T] :
     IxPoly.Endo (Γ × Type v) where
-  Tag := fun (γ, α) => NodeTag Γ T γ α
+  Tag := fun i => NodeTag Γ T i.1 i.2
   Field := fun _ n => n.fields
   Elem := fun _ n p => n.elem p
 
 structure TauCarrier : Type v
-def Tau {Γ : Type c} : Γ → Type v := fun _ => TauCarrier
+@[implicit_reducible] def Tau {Γ : Type c} : Γ → Type v := fun _ => TauCarrier
 
 instance tauSpec {Γ : Type c} : Spec (Tau (Γ := Γ)) where
   output := fun _ _ => PUnit
@@ -116,7 +116,7 @@ instance tauSpec {Γ : Type c} : Spec (Tau (Γ := Γ)) where
   blockOutputs := nofun
 
 structure FailCarrier : Type v
-def Fail {Γ : Type c} : Γ → Type v := fun _ => FailCarrier
+@[implicit_reducible] def Fail {Γ : Type c} : Γ → Type v := fun _ => FailCarrier
 
 instance failSpec {Γ : Type c} : Spec (Fail (Γ := Γ)) where
   output := fun _ _ => PEmpty

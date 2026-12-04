@@ -50,27 +50,7 @@ namespace Projective.Lazy
   intro hcurve
   unfold OnCurveZModSpec
   dsimp
-  let X : ZMod base.modulus :=
-    Int.castRingHom (ZMod base.modulus) (x.val.intVal.eval ρ.int)
-  let Y : ZMod base.modulus :=
-    Int.castRingHom (ZMod base.modulus) (y.val.intVal.eval ρ.int)
-  let X3 : ZMod base.modulus :=
-    Int.castRingHom (ZMod base.modulus) (x3.intVal.eval ρ.int)
-  change Y * Y = X3 +
-      (0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b :
-        ZMod base.modulus) - 3 * X at hcurve
-  change X3 = X * X * X at hx3
-  change Y ^ 2 = X ^ 3 - 3 * X +
-    (0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b :
-      ZMod base.modulus)
-  calc
-    Y ^ 2 = Y * Y := by ring
-    _ = X3 +
-        (0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b :
-          ZMod base.modulus) - 3 * X := hcurve
-    _ = X ^ 3 - 3 * X +
-        (0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b :
-          ZMod base.modulus) := by rw [hx3]; ring
+  linear_combination hcurve
 
 @[spec] theorem assertOnCurve_complete {x y : Fp}
     (hx : x.Valid ρ) (hy : y.Valid ρ)
@@ -165,15 +145,15 @@ theorem slopeAddCoordinates_eq_mathlib (P Q : Point) :
   · rfl
   by_cases hx : x₁ = x₂
   · by_cases hy : y₁ = curve.toAffine.negY x₂ y₂
-    · simp only [slopeAddCoordinates, if_pos hx, if_pos hy]
+    · simp only [slopeAddCoordinates, ite_eq_left hx, ite_eq_left hy]
       rw [WeierstrassCurve.Affine.Point.add_of_Y_eq hx hy]
       rfl
-    · simp only [slopeAddCoordinates, if_pos hx, if_neg hy]
+    · simp only [slopeAddCoordinates, ite_eq_left hx, ite_eq_right hy]
       rw [WeierstrassCurve.Affine.Point.add_of_Y_ne hy]
       simp only [coordinates]
       rw [Aux.resultX_eq_mathlib, Aux.resultY_eq_mathlib,
         Aux.tangentSlope_eq_mathlib hx hy]
-  · simp only [slopeAddCoordinates, if_neg hx]
+  · simp only [slopeAddCoordinates, ite_eq_right hx]
     rw [WeierstrassCurve.Affine.Point.add_of_X_ne hx]
     simp only [coordinates]
     rw [Aux.resultX_eq_mathlib, Aux.resultY_eq_mathlib,

@@ -839,7 +839,7 @@ private def solve (db : RuleDB) (cache : LocalRuleCache)
   let candidates ← withoutModifyingState do
     Sym.SymM.run do
       let normalizedTarget ← Sym.share normalizedTarget
-      let candidates := Sym.getMatch db.tree normalizedTarget
+      let candidates := Sym.getMatch (← getMCtx) db.tree normalizedTarget
       candidates.filterM fun rule =>
         Option.isSome <$> rule.pattern.match? normalizedTarget
   if candidates.isEmpty then

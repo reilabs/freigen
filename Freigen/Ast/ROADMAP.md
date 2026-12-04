@@ -65,8 +65,9 @@ an `else`. Still missing:
   loop as one `MProd` state, which has no AST type. Needs a representation
   of `MProd` as nested `prod` (with item 3's several-argument join points,
   which the same sources produce).
-- **`break` or `continue` without `else`**, which leave the rest of the body
-  in a join point over the state and the branch's result (item 3).
+- **`continue` without `else`.** Since Lean v4.32's `do` elaborator, `break`
+  without `else` inlines the rest of the body into the branches and lifts
+  (`liftedEarly` in `Examples/Loop.lean`); `continue` is untested.
 - **`Nat` ranges** (`[a:b]`), which all current F2Z sources use. Their
   counter has no injective `int 32` representation, so they need a bound
   `hi < 2^32` as a side condition.

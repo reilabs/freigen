@@ -75,13 +75,13 @@ theorem tr_bind {γ : L.Ctx} {o : L.Tp} (e : Expr L (PVar V) γ o) :
     intro _ _ τ n J ℓ κ₀ κ
     simp only [tr]
     by_cases hc : (isLabel ℓ f && isRet n k) = true
-    · rw [if_pos hc, if_pos hc]
+    · rw [ite_eq_left hc, ite_eq_left hc]
       by_cases hi : inp = τ
       · subst hi
-        rw [dif_pos rfl, dif_pos rfl, var_bind]
-      · rw [dif_neg hi, dif_neg hi]
+        rw [dite_eq_left rfl, dite_eq_left rfl, var_bind]
+      · rw [dite_eq_right hi, dite_eq_right hi]
         rfl
-    · rw [if_neg hc, if_neg hc, var_bind]
+    · rw [ite_eq_right hc, ite_eq_right hc, var_bind]
       congr 1
       funext f'
       rw [var_bind]
@@ -95,9 +95,9 @@ theorem tr_bind {γ : L.Ctx} {o : L.Tp} (e : Expr L (PVar V) γ o) :
     intro _ _ _ n J ℓ κ₀ κ
     simp only [tr]
     by_cases hr : isRet n k = true
-    · rw [if_pos hr, if_pos hr, var_bind]
+    · rw [ite_eq_left hr, ite_eq_left hr, var_bind]
       rfl
-    · rw [if_neg hr, if_neg hr, var_bind]
+    · rw [ite_eq_right hr, ite_eq_right hr, var_bind]
       congr 1
       funext c'
       simp only [Expr.bind]

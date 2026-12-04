@@ -67,7 +67,7 @@ theorem packMessageWordLoop_refines
         intro i hi
         unfold packed' value
         cases hvalue : message[base + bit]!
-        · simp only [Bool.false_eq_true, if_false]
+        · simp only [Bool.false_eq_true, ite_false]
           rw [hpacked i hi]
           by_cases hieq : i = bit
           · subst i
@@ -77,7 +77,7 @@ theorem packMessageWordLoop_refines
               simp [hil, hil']
             · have hil' : ¬i < bit + 1 := by omega
               simp [hil, hil']
-        · simp only [if_true, UInt64.toBitVec_or, BitVec.getLsbD_or,
+        · simp only [ite_true, UInt64.toBitVec_or, BitVec.getLsbD_or,
             uint64_shifted_one_getLsbD bit i hbit]
           rw [hpacked i hi]
           by_cases hieq : i = bit
@@ -226,7 +226,7 @@ theorem finishWords_embeds (builder : WitnessBuilder) (bits : List Bool)
   unfold Sha2562KBPackedWitness.Embeds WitnessBuilder.bits
   by_cases hpending : builder.pendingBits = 0
   · simp [hpending, uint64PrefixBits]
-  · simp only [hpending, if_false, Array.toList_push, List.flatMap_append,
+  · simp only [hpending, ite_false, Array.toList_push, List.flatMap_append,
       List.flatMap_singleton, List.length_append, uint64PrefixBits_length]
     rw [List.take_append]
     rw [List.take_of_length_le (by omega)]
