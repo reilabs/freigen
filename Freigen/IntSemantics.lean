@@ -1,5 +1,3 @@
-import Mathlib.Data.ZMod.Basic
-
 /-!
 Checked integer operations. An integer is a raw bit pattern, `BitVec n`, with
 no sign: signedness belongs to the operation, so `uAdd` and `sAdd` read the

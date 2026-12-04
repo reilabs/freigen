@@ -4,7 +4,7 @@ import Freigen.CompM.Basic
 import Freigen.CompM.Implements
 import Freigen.Wheels
 import Freigen.IntSemantics
-import Mathlib.Data.FinEnum
+import Freigen.Enum
 import Std.Data.ExtHashMap.Lemmas
 
 namespace Freigen.Ast
@@ -102,9 +102,9 @@ structure Language where
   blockOutputs : (γ : Ctx) → (e : Op γ) → Block γ e → DataTp Base
   /-- Each operation has finitely many blocks, since compiling it compiles
   each of them, in this order. -/
-  [finEnumBlock : ∀ γ e, FinEnum (Block γ e)]
+  [enumBlock : ∀ γ e, Enum (Block γ e)]
 
-attribute [instance] Language.decidableEqCtx Language.decidableEqBase Language.finEnumBlock
+attribute [instance] Language.decidableEqCtx Language.decidableEqBase Language.enumBlock
 
 abbrev Language.Tp (L : Language) : Type := Ast.Tp L.Base
 abbrev Language.DataTp (L : Language) : Type := Ast.DataTp L.Base
@@ -294,10 +294,14 @@ structure Heap (L : Language) (M : L.Model) where
           M.V i → Expr L M.V γ o)
   env_supp : ∀ id, id < next ↔ env.contains id
 
-instance {L : Language} {M : L.Model} : PartialOrder (Heap L M) where
+instance {L : Language} {M : L.Model} : LE (Heap L M) where
   le s₁ s₂ := s₁.next ≤ s₂.next ∧ ∀ id, id < s₁.next → s₁.env.get? id = s₂.env.get? id
-  le_refl := by simp
-  le_trans := by grind
+
+instance {L : Language} {M : L.Model} : Std.IsPartialOrder (Heap L M) where
+  le_refl _ := ⟨Nat.le_refl _, fun _ _ => rfl⟩
+  le_trans _ _ _ h₁ h₂ := by
+    simp only [LE.le] at *
+    grind
   le_antisymm := by
     rintro a b ⟨_, _⟩ ⟨_, _⟩
     rcases a with ⟨na, sa, _⟩

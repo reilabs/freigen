@@ -92,7 +92,7 @@ def ok : {γ : L.Ctx} → {o : L.Tp} → (n : Nat) → (J : List Nat) → (act :
   | _, _, n, J, a, .loop body init k =>
     free J init && ok (n + 1) J none (body (.inr n)) && ok (n + 1) J a (k (.inr n))
   | γ, _, n, J, a, .op e inp blocks k =>
-    free J inp && (FinEnum.toList (L.Block γ e)).all (fun b => ok (n + 1) J none (blocks b (.inr n))) &&
+    free J inp && (Enum.toList (L.Block γ e)).all (fun b => ok (n + 1) J none (blocks b (.inr n))) &&
       ok (n + 1) J a (k (.inr n))
 
 /-- Whether `lam b k` is a join point that can be removed. -/

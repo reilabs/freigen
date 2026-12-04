@@ -163,17 +163,17 @@ def language : Language where
     | .constraint, .intSExt .., b => nomatch b
     | .constraint, .intConst .., b => nomatch b
     | .constraint, .assertIntEq .., b => nomatch b
-  finEnumBlock := fun
-    | .constraint, .hint _ _ => inferInstanceAs (FinEnum Unit)
-    | .constraint, .assertR1C => inferInstanceAs (FinEnum Empty)
-    | .constraint, .rangeCheck _ => inferInstanceAs (FinEnum Empty)
-    | .constraint, .assertSpread _ => inferInstanceAs (FinEnum Empty)
-    | .constraint, .intOp .. => inferInstanceAs (FinEnum Empty)
-    | .constraint, .intOpC .. => inferInstanceAs (FinEnum Empty)
-    | .constraint, .intCast .. => inferInstanceAs (FinEnum Empty)
-    | .constraint, .intSExt .. => inferInstanceAs (FinEnum Empty)
-    | .constraint, .intConst .. => inferInstanceAs (FinEnum Empty)
-    | .constraint, .assertIntEq .. => inferInstanceAs (FinEnum Empty)
+  enumBlock := fun
+    | .constraint, .hint _ _ => inferInstanceAs (Enum Unit)
+    | .constraint, .assertR1C => inferInstanceAs (Enum Empty)
+    | .constraint, .rangeCheck _ => inferInstanceAs (Enum Empty)
+    | .constraint, .assertSpread _ => inferInstanceAs (Enum Empty)
+    | .constraint, .intOp .. => inferInstanceAs (Enum Empty)
+    | .constraint, .intOpC .. => inferInstanceAs (Enum Empty)
+    | .constraint, .intCast .. => inferInstanceAs (Enum Empty)
+    | .constraint, .intSExt .. => inferInstanceAs (Enum Empty)
+    | .constraint, .intConst .. => inferInstanceAs (Enum Empty)
+    | .constraint, .assertIntEq .. => inferInstanceAs (Enum Empty)
 
 /-! ## Printing -/
 

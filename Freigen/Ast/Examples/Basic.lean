@@ -62,10 +62,10 @@ def language : Language where
     | .main, .print, b => nomatch b
     | .main, .input, b => nomatch b
     | .hint, e, _ => nomatch e
-  finEnumBlock := fun
-    | .main, .hint => inferInstanceAs (FinEnum Unit)
-    | .main, .print => inferInstanceAs (FinEnum Empty)
-    | .main, .input => inferInstanceAs (FinEnum Empty)
+  enumBlock := fun
+    | .main, .hint => inferInstanceAs (Enum Unit)
+    | .main, .print => inferInstanceAs (Enum Empty)
+    | .main, .input => inferInstanceAs (Enum Empty)
     | .hint, e => nomatch e
 
 /-- The test language has no base types or primitives, so its model is
