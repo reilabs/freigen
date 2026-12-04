@@ -55,7 +55,7 @@ theorem Compat.free_eq {n : Nat} {J : List Nat} {t : L.Tp} {x : PVar V t} {y : P
 theorem Compat.isLabel_eq {n : Nat} {J : List Nat} {ℓ : Nat} (hℓ : ℓ ∈ J) {t : L.Tp}
     {x : PVar V t} {y : PVar V' t} (h : Compat n J x y) : isLabel ℓ x = isLabel ℓ y := by
   have := h.2.2 ℓ hℓ
-  rcases x with x | l <;> rcases y with y | l' <;> simp_all [isLabel]
+  rcases x with x | l <;> rcases y with y | l' <;> simp_all [isLabel] <;> grind
 
 theorem Compat.fresh {n : Nat} {J : List Nat} (t : L.Tp) :
     Compat (n + 1) J (.inr n : PVar V t) (.inr n : PVar V' t) := by
@@ -562,7 +562,7 @@ theorem tr_jp {γ : L.Ctx} {o : L.Tp} {Δw : WfCtx L V (PVar V)} {e₁ : Expr L 
       obtain ⟨i₂, rfl, hi₂⟩ := hg.free hi hfi
       simp only [tr]
       exact .sync (.op hi₂ (fun b x₁ x₂ => ihb b x₁ (.inl x₂) (hdb b _ _) (hg.var x₁ x₂).succ
-          .normal (ok_inst (hdb b) hg.diag hg.lt hnone (hbl b (FinEnum.mem_toList b)) x₂))
+          .normal (ok_inst (hdb b) hg.diag hg.lt hnone (hbl b (Enum.mem_toList b)) x₂))
         fun r₁ r₂ => ihk r₁ (.inl r₂) (hdk _ _) (hg.var r₁ r₂).succ (hm.cons _)
           (ok_inst hdk hg.diag hg.lt hm.act hok' r₂))
 
