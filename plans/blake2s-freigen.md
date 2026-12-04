@@ -23,9 +23,9 @@ Keep the two files in sync.
 - **The split.** Freigen ships two Rust crates under `rust/`:
   - `freigen-ast`: the S-expression reader, the generic syntax tree, type
     checking, printing, and later an interpreter. It knows nothing about circuits.
-  - `freigen-circuit`: the circuit language plugged into `freigen-ast`.
+  - `freiwire`: the circuit language plugged into `freigen-ast`.
 
-  Mavros depends on `freigen-circuit` at a pinned git revision. Mavros never parses
+  Mavros depends on `freiwire` at a pinned git revision. Mavros never parses
   text.
 - **Mavros' input.** The printed program is mavros' whole input. There is no
   builtin replacement, no interop with Noir code, and no enable flags or guards.
@@ -40,7 +40,7 @@ Keep the two files in sync.
   field-agnostic: bn254 and Goldilocks alike.
 - **Closures.** The local Freigen passes, on another branch, remove local
   closures before printing. Printed programs call only `define`d functions.
-- **`op_sig` is a hand-written copy** in `freigen-circuit` of the Lean language
+- **`op_sig` is a hand-written copy** in `freiwire` of the Lean language
   definition. The fixture tests catch drift. Generating it from Lean can come
   later.
 - **The interpreter.** The `freigen-ast` interpreter is in scope, but as its own
@@ -74,7 +74,7 @@ What landed:
   through `IntSemantics` (`IntOpAssertion` etc.); a rejection makes the assertion
   unsatisfiable. The circuit language has the base type `wint n`, the matching
   constraint ops, lift rules (bind and tail position) and printing;
-  `Freigen/Circuit/Examples/Int.lean` lifts and prints four programs.
+  `freiwire/Freiwire/Circuit/Examples/Int.lean` lifts and prints four programs.
 - **Printing.** `(int n)`, `(wint n)`, the op names above, `(Cast m v)`,
   `(bvSExt m v)`, `(op (uAdd n) p)`, `(op (uAdd n pure) p)`,
   `(op (bvCast n m) a)`, `(op (toWitness n) c)`, `(op (assertEq n) p)`, `(fLit n)`. The mavros brief
@@ -82,7 +82,7 @@ What landed:
 
 Moved to M1: the print header `; freigen-sexp v1 <commit>`.
 
-### M1. Rust crates: `freigen-ast` and `freigen-circuit`
+### M1. Rust crates: `freigen-ast` and `freiwire`
 
 `rust/` is a Cargo workspace.
 
@@ -118,7 +118,7 @@ Moved to M1: the print header `; freigen-sexp v1 <commit>`.
 - **Prior art:** the pre-rewrite `rust/` crate, deleted in `91256cb`, for the
   parsing and error code. It used an older format.
 
-**`freigen-circuit`:**
+**`freiwire`:**
 - `Base { Field, Wire, WInt(u32) }` (pure integers are the core's `Int(n)`).
 - `Prim { FAdd, FSub, FMul, FDiv, FNeg, FInv, FEq, FLit, WAdd, WSub, WNeg, WScale }`.
 - `Ctx { Constraint, Hint }` and `Block { Body }`.
@@ -146,7 +146,7 @@ Witness integers, their ops, `int n` and base-type literals landed in M0. Left:
    helpers `wrappingAdd`, `rotr` returning certified results.
 2. **Vectors:** `vecSet` (static index), and `vecGetAt`/`vecSetAt` with an
    `int 32` index and a bound proof.
-3. **`freigen-circuit` updated** with each new construct, and the fixtures
+3. **`freiwire` updated** with each new construct, and the fixtures
    (`add_xor`, `rot`, `wide_mul`, a `wint` counted loop) round-tripping in Rust.
 
 Done when: the build is green and the fixtures print and round-trip.
@@ -200,7 +200,7 @@ This milestone is separate from M1–M3, and nothing else waits for it.
 - **An `eval` feature.** It is an `Eval` extension of `Language`: values for base
   types, primitive results (`Option`, for rejection), and operation handlers.
   This mirrors `Ast/Eval`.
-- **`freigen-circuit` implements it.**
+- **`freiwire` implements it.**
   - Witness integers are bigints, and fields come from a modulus.
   - Assertions are checked.
   - Hints run their block.

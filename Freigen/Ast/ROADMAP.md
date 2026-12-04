@@ -8,7 +8,7 @@ must be made before work starts, where there is one.
 ## 0. Lifting `Circuit` programs: open points
 
 `lift_program … via lift` lifts simple circuits
-(`Circuit/Examples/Div.lean`). Still missing or rough:
+(`freiwire/Freiwire/Circuit/Examples/Div.lean`). Still missing or rough:
 
 - **Field literals** in the circuit language are `fLit n`, from numerals
   (`0`, `1` and `n ≥ 2` have separate rules). Wires have no literals.

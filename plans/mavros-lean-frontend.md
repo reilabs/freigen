@@ -26,9 +26,9 @@ preimage.
 then lifted to a small first-order AST and printed as an S-expression. Freigen
 also ships the Rust crates that read that file:
 - `freigen-ast`: the generic reader, syntax tree and type checker;
-- `freigen-circuit`: the circuit language.
+- `freiwire`: the circuit language.
 
-Mavros depends on `freigen-circuit` and gets a fully checked `Program`. Mavros'
+Mavros depends on `freiwire` and gets a fully checked `Program`. Mavros'
 job is to lower that `Program` to HLSSA, as its whole input in place of a Noir
 package, and then:
 - build the R1CS;
@@ -52,8 +52,8 @@ interop with Noir code.
 ## Fixed design decisions
 
 1. **Freigen owns the format.** Parsing, scoping, typing and printing live in
-   Freigen's `freigen-ast` and `freigen-circuit` crates (Freigen repo, `rust/`).
-   - Mavros adds a git dependency on `freigen-circuit` at a pinned revision, and
+   Freigen's `freigen-ast` and `freiwire` crates (Freigen repo, `rust/`).
+   - Mavros adds a git dependency on `freiwire` at a pinned revision, and
      never sees text.
    - A grammar change means a new version in Freigen, regenerated fixtures, and a
      bump of mavros' pin.
@@ -81,7 +81,7 @@ interop with Noir code.
    - The pipeline joins the normal one at `spill_witness`.
 5. **Field-agnostic.** The same program must compile on bn254 and on Goldilocks.
 
-## What `freigen-circuit` gives you
+## What `freiwire` gives you
 
 Freigen milestone M1 delivers the crates; the sketch is what to expect. The
 vocabulary below is final as of Freigen M0 and is what Freigen's Lean printer
@@ -119,7 +119,7 @@ pub enum Rhs<L> {
     Op { op: L::Op, input: VarId, blocks: Vec<BlockBody<L>> },
 }
 
-// freigen-circuit: the circuit language.
+// freiwire: the circuit language.
 pub enum Base { Field, Wire, WInt(u32) }
 pub enum Prim { FAdd, FSub, FMul, FDiv, FNeg, FInv, FEq, FLit(BigUint),
                 WAdd, WSub, WNeg, WScale }
@@ -181,8 +181,8 @@ wraps (it is below `hi`).
 ### Circuit-language meaning
 
 The authoritative version is in each variant's documentation in
-`freigen-circuit`; the Lean source is `Freigen/Circuit/Defs.lean` and
-`Freigen/Circuit/Lift.lean`.
+`freiwire`; the Lean source is `freiwire/Freiwire/Circuit/Defs.lean` and
+`freiwire/Freiwire/Circuit/Lift.lean`.
 
 | Construct | Printed | Input → output | Meaning | HLSSA |
 |---|---|---|---|---|
@@ -224,7 +224,7 @@ hint parts are supported by Freigen but can wait on the mavros side.
 ### What the printed form looks like
 
 Only for reading fixtures and debug dumps. The lowering never parses. These are
-real outputs of Freigen's printer (`Freigen/Circuit/Examples/Int.lean`); the
+real outputs of Freigen's printer (`freiwire/Freiwire/Circuit/Examples/Int.lean`); the
 `; freigen-sexp v1 <commit>` header line is not emitted yet (Freigen M1).
 
 ```
@@ -314,7 +314,7 @@ Line numbers below are approximate.
 
 Done when: the vocabulary is agreed.
 
-### L1. Lowering: `lean_import::lower(&freigen_circuit::Program, FieldConfig) -> HLSSA`
+### L1. Lowering: `lean_import::lower(&freiwire::Program, FieldConfig) -> HLSSA`
 
 One match over `Rhs` and `Op`:
 
@@ -332,7 +332,7 @@ One match over `Rhs` and `Op`:
 - Lowering-specific rejections only: `Hint`, `Array`, and wire/field constructs if
   they are left for later. Report them with the
   Freigen variable name in `vars`.
-- Until `freigen-circuit` is published, build against a local checkout or a stub
+- Until `freiwire` is published, build against a local checkout or a stub
   with the same types. The sketch above is the shape to expect.
 
 ### L2. Import pipeline
@@ -380,7 +380,7 @@ and Goldilocks, on the VM and WASM, with the AD check, and is added to
 | `counted_loop` | an `Int(32)` counted loop doubling a `WInt 32` via `bvCast`/`uAdd`, to exercise `If`/`Loop` | — |
 
 `add_xor`, `rot` and `wide_mul` are printed by Freigen today
-(`Freigen/Circuit/Examples/Int.lean`); `counted_loop` is hand-written until
+(`freiwire/Freiwire/Circuit/Examples/Int.lean`); `counted_loop` is hand-written until
 Freigen prints one over witness integers.
 
 **To confirm while doing L1–L4:**
@@ -400,7 +400,7 @@ Done when: all three fixtures pass on both fields, on both lanes.
 
 ### L5. Blake2s
 
-- Pin the `freigen-circuit` revision that carries Freigen's `blake2s_32.sexp`.
+- Pin the `freiwire` revision that carries Freigen's `blake2s_32.sexp`.
 - Run it with known-answer vectors (RFC 7693 plus fixed 32-byte preimages) on
   bn254 and Goldilocks.
 
