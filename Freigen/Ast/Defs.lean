@@ -3,15 +3,18 @@ import Freigen.Free.Basic
 import Freigen.CompM.Basic
 import Freigen.CompM.Implements
 import Freigen.Wheels
+import Freigen.IntSemantics
 import Freigen.Enum
 import Std.Data.ExtHashMap.Lemmas
 
 namespace Freigen.Ast
 
-/-- Object-language types, over a language's base types `B`. -/
+/-- Object-language types, over a language's base types `B`. Integers are
+`n`-bit patterns with no sign (`BitVec n`), which the operations read as they
+say. -/
 inductive Tp (B : Type)
 | base (b : B)
-| uInt32
+| int (n : Nat)
 | bool
 | array (tp : Tp B)
 /-- Vectors of a fixed length. -/
@@ -26,7 +29,7 @@ def FnRef : Type := Nat
 /-- Denotation of types, given a denotation `D` of the base types. -/
 abbrev Tp.denote {B : Type} (D : B → Type) : Tp B → Type
 | .base b => D b
-| .uInt32 => UInt32
+| .int n => BitVec n
 | .bool => Bool
 | .array tp => Array (Tp.denote D tp)
 | .vec n tp => Vector (Tp.denote D tp) n
@@ -41,7 +44,7 @@ abbrev Tp.Lit {B : Type} (tp : Tp B) : Type := Tp.denote (fun _ => Empty) tp
 /-- A literal, as a value of any denotation. -/
 @[reducible] def Tp.embed {B : Type} {D : B → Type} : (tp : Tp B) → tp.Lit → Tp.denote D tp
 | .base _, v => nomatch v
-| .uInt32, v => v
+| .int _, v => v
 | .bool, v => v
 | .array tp, v => v.map (Tp.embed tp)
 | .vec _ tp, v => v.map (Tp.embed tp)
@@ -52,7 +55,7 @@ abbrev Tp.Lit {B : Type} (tp : Tp B) : Type := Tp.denote (fun _ => Empty) tp
 /-- Types without functions anywhere in them. -/
 inductive Tp.FnFree {B : Type} : Tp B → Prop
 | base {b} : FnFree (.base b)
-| uInt32 : FnFree .uInt32
+| int {n} : FnFree (.int n)
 | bool : FnFree .bool
 | unit : FnFree .unit
 | array {tp} : FnFree tp → FnFree (.array tp)
@@ -67,7 +70,7 @@ abbrev DataTp (B : Type) := {tp : Tp B // tp.FnFree}
 section
 variable {B : Type}
 abbrev DataTp.base (b : B) : DataTp B := ⟨.base b, .base⟩
-abbrev DataTp.uInt32 : DataTp B := ⟨.uInt32, .uInt32⟩
+abbrev DataTp.int (n : Nat) : DataTp B := ⟨.int n, .int⟩
 abbrev DataTp.bool : DataTp B := ⟨.bool, .bool⟩
 abbrev DataTp.unit : DataTp B := ⟨.unit, .unit⟩
 abbrev DataTp.array (tp : DataTp B) : DataTp B :=
@@ -136,18 +139,54 @@ abbrev EvalEff (L : Language) (M : L.Model) : L.Ctx → Type :=
 abbrev EvalM (L : Language) (M : L.Model) (γ : L.Ctx) (α : Type) :=
   CompM (EvalEff L M) γ α
 
+/-- Lean's binary `BitVec` operations, which are total: arithmetic wraps,
+division by zero gives `0` and remainder by zero the dividend, and shifts by
+any amount give `0` (or the sign) past the width. -/
+inductive BvOp
+| add | sub | mul | udiv | umod | sdiv | srem | smod | shl | ushr | sshr
+deriving DecidableEq
+
+@[reducible] def BvOp.denote {n : Nat} : BvOp → BitVec n → BitVec n → BitVec n
+| .add, x, y => x + y
+| .sub, x, y => x - y
+| .mul, x, y => x * y
+| .udiv, x, y => x / y
+| .umod, x, y => x % y
+| .sdiv, x, y => x.sdiv y
+| .srem, x, y => x.srem y
+| .smod, x, y => x.smod y
+| .shl, x, y => x <<< y
+| .ushr, x, y => x >>> y
+| .sshr, x, y => x.sshiftRight' y
+
+open IntSemantics in
 /-- Primitive operations. Data construction and projection are builtins too,
 so the AST has a single node (and a single certificate rule) for all of them.
-`prim` embeds the language's own primitives. -/
+`prim` embeds the language's own primitives.
+
+Integers have Lean's total operations (`bv`, `bneg`, `ule`, `sle`) and the
+checked ones of `Freigen.IntSemantics` (`arith`), which fail where they
+reject. Comparisons, casts and the complement are shared: Lean's and the
+checked ones agree. -/
 inductive Builtin (L : Language) : List L.Tp → L.Tp → Type
-| uAdd : Builtin L [.uInt32, .uInt32] .uInt32
-| uSub : Builtin L [.uInt32, .uInt32] .uInt32
-| uMul : Builtin L [.uInt32, .uInt32] .uInt32
-| uDiv : Builtin L [.uInt32, .uInt32] .uInt32
-| uMod : Builtin L [.uInt32, .uInt32] .uInt32
-| uEq : Builtin L [.uInt32, .uInt32] .bool
-| uLt : Builtin L [.uInt32, .uInt32] .bool
-| uLe : Builtin L [.uInt32, .uInt32] .bool
+/-- Lean's operation `op` at width `n`. -/
+| bv (op : BvOp) (n : Nat) : Builtin L [.int n, .int n] (.int n)
+/-- Lean's negation at width `n`. -/
+| bneg (n : Nat) : Builtin L [.int n] (.int n)
+/-- Lean's `≤` at width `n`, unsigned and signed. -/
+| ule (n : Nat) : Builtin L [.int n, .int n] .bool
+| sle (n : Nat) : Builtin L [.int n, .int n] .bool
+
+/-- A checked binary operation, at width `n`. -/
+| arith (op : IntOp) (n : Nat) : Builtin L [.int n, .int n] (.int n)
+/-- A comparison, at width `n`. -/
+| cmp (op : CmpOp) (n : Nat) : Builtin L [.int n, .int n] .bool
+/-- The low `m` bits, zero-extended if `m` is wider. -/
+| cast (n m : Nat) : Builtin L [.int n] (.int m)
+/-- The low `m` bits, sign-extended if `m` is wider. -/
+| sext (n m : Nat) : Builtin L [.int n] (.int m)
+/-- Bitwise complement. -/
+| bnot (n : Nat) : Builtin L [.int n] (.int n)
 
 | not : Builtin L [.bool] .bool
 | and : Builtin L [.bool, .bool] .bool
@@ -160,9 +199,9 @@ inductive Builtin (L : Language) : List L.Tp → L.Tp → Type
 
 | arrEmpty {a} : Builtin L [] (.array a)
 | arrPush {a} : Builtin L [.array a, a] (.array a)
-| arrGet {a} : Builtin L [.array a, .uInt32] a
-| arrSet {a} : Builtin L [.array a, .uInt32, a] (.array a)
-| arrLen {a} : Builtin L [.array a] .uInt32
+| arrGet {a} : Builtin L [.array a, .int 32] a
+| arrSet {a} : Builtin L [.array a, .int 32, a] (.array a)
+| arrLen {a} : Builtin L [.array a] (.int 32)
 
 /-- A vector of its `n` arguments. -/
 | vecLit {a} (n : Nat) : Builtin L (List.replicate n a) (.vec n a)
@@ -172,19 +211,21 @@ inductive Builtin (L : Language) : List L.Tp → L.Tp → Type
 | prim {inp out} : L.Prim inp out → Builtin L (inp.map Subtype.val) out.val
 
 /-- Semantics of builtins in a model. `none` means the evaluator fails
-(out-of-bounds array access, or a failing primitive). Division and remainder
-by zero follow `UInt32` (result `0` and the dividend respectively); array
-lengths wrap modulo `2^32`. -/
+(out-of-bounds array access, a checked operation that rejects
+(`IntSemantics.eval`), or a failing primitive). Lean's division and remainder
+by zero give `0` and the dividend respectively; array lengths wrap modulo
+`2^32`. -/
 def Builtin.denote {L : Language} (M : L.Model) {inp : List L.Tp} {out : L.Tp} :
     Builtin L inp out → HList M.V inp → Option (M.V out)
-| .uAdd, h![x, y] => some (x + y)
-| .uSub, h![x, y] => some (x - y)
-| .uMul, h![x, y] => some (x * y)
-| .uDiv, h![x, y] => some (x / y)
-| .uMod, h![x, y] => some (x % y)
-| .uEq, h![x, y] => some (decide (x = y))
-| .uLt, h![x, y] => some (decide (x < y))
-| .uLe, h![x, y] => some (decide (x ≤ y))
+| .bv op _, h![x, y] => some (op.denote x y)
+| .bneg _, h![x] => some (-x)
+| .ule _, h![x, y] => some (decide (x ≤ y))
+| .sle _, h![x, y] => some (x.sle y)
+| .arith op _, h![x, y] => (IntSemantics.eval op x y).toOption
+| .cmp op _, h![x, y] => some (IntSemantics.cmp op x y)
+| .cast _ m, h![x] => some (IntSemantics.cast m x)
+| .sext _ m, h![x] => some (IntSemantics.sext m x)
+| .bnot _, h![x] => some (~~~x)
 | .not, h![x] => some (!x)
 | .and, h![x, y] => some (x && y)
 | .or, h![x, y] => some (x || y)
@@ -197,7 +238,7 @@ def Builtin.denote {L : Language} (M : L.Model) {inp : List L.Tp} {out : L.Tp} :
 | .arrGet, h![xs, i] => xs[i.toNat]?
 | .arrSet, h![xs, i, x] =>
     if h : i.toNat < xs.size then some (xs.set i.toNat x h) else none
-| .arrLen, h![xs] => some xs.size.toUInt32
+| .arrLen, h![xs] => some (BitVec.ofNat 32 xs.size)
 | .vecLit n, xs => some ⟨(HList.elems n xs).toArray, by simp [HList.length_elems]⟩
 | .vecGet _ i h, h![v] => some v[i]
 | .prim p, args => M.prim p args

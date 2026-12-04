@@ -13,28 +13,28 @@ namespace Freigen.Ast.Examples
 
 abbrev Src (γ : Scope) (α : Type) := Free (language.denote model) γ α
 
-def srcPrint (x : UInt32) : Src .main Unit :=
+def srcPrint (x : BitVec 32) : Src .main Unit :=
   Free.op (E := language.denote model) (γ := Scope.main) ⟨MainOp.print, x⟩ nofun
 
-def srcHint (x : UInt32) (body : UInt32 → Src .hint UInt32) : Src .main UInt32 :=
+def srcHint (x : BitVec 32) (body : BitVec 32 → Src .hint (BitVec 32)) : Src .main (BitVec 32) :=
   Free.op (E := language.denote model) (γ := Scope.main) ⟨MainOp.hint, x⟩ fun _ => body
 
-def srcPoly (x : UInt32) : Src .main UInt32 :=
+def srcPoly (x : BitVec 32) : Src .main (BitVec 32) :=
   let y := x * x
   pure (x + y)
 
 /-- Elaborates to a join point for the code after the branch. -/
-def srcBranch (c : Bool) : Src .main UInt32 := do
+def srcBranch (c : Bool) : Src .main (BitVec 32) := do
   if c then srcPrint 1 else srcPrint 2
   pure 3
 
-def srcHintSquare (x : UInt32) : Src .main UInt32 :=
+def srcHintSquare (x : BitVec 32) : Src .main (BitVec 32) :=
   srcHint x fun y => pure (y * y)
 
-def srcDouble (x : UInt32) : Src .main UInt32 :=
+def srcDouble (x : BitVec 32) : Src .main (BitVec 32) :=
   pure (x + x)
 
-def srcDoubleTwice (x : UInt32) : Src .main UInt32 := do
+def srcDoubleTwice (x : BitVec 32) : Src .main (BitVec 32) := do
   let y ← srcDouble x
   srcDouble y
 
@@ -43,18 +43,18 @@ def srcDoubleTwice (x : UInt32) : Src .main UInt32 := do
 section
 variable {V : language.Tp → Type}
 
-def poly : Program language Scope.main .uInt32 .uInt32 V :=
+def poly : Program language Scope.main (.int 32) (.int 32) V :=
   .main fun x =>
-    .builtin .uMul h![x, x] fun y =>
-    .builtin .uAdd h![x, y] .ret
+    .builtin (.bv .mul 32) h![x, x] fun y =>
+    .builtin (.bv .add 32) h![x, y] .ret
 
 /-- The join point becomes a local closure, called from both branches. -/
-def branch : Program language Scope.main .bool .uInt32 V :=
+def branch : Program language Scope.main .bool (.int 32) V :=
   .main fun c =>
-    .lam (inp := .unit) (fun _ => .lit .uInt32 3 .ret) fun jp =>
+    .lam (inp := .unit) (fun _ => .lit (.int 32) 3 .ret) fun jp =>
     .ite c
-      (.lit .uInt32 1 fun one => print one fun y => .app jp y .ret)
-      (.lit .uInt32 2 fun two => print two fun y => .app jp y .ret)
+      (.lit (.int 32) 1 fun one => print one fun y => .app jp y .ret)
+      (.lit (.int 32) 2 fun two => print two fun y => .app jp y .ret)
       .ret
 
 end
@@ -73,7 +73,7 @@ example : ProgramCert (Lift.id language model) (fun _ => .self _) branch srcBran
       (fun _ _ _ => .lit (.ret rfl))
       fun _ _ _ hjp => ?_)
   refine .ite_tail ?_ ?_ <;>
-  · refine .lit (tp := .uInt32) ?_
+  · refine .lit (tp := (.int 32)) ?_
     refine .op_eq ?_ fun _ => ?_
     · exact fun b => nomatch b
     · exact .app_tail hjp rfl

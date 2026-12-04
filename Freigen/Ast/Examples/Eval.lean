@@ -11,7 +11,7 @@ namespace Freigen.Ast.Examples
 open CompM (tick)
 
 /-- A helper defined once and called twice. -/
-example (x : UInt32) :
+example (x : BitVec 32) :
     (doubleTwice (V := model.V)).denote x =
       tick >>= fun _ => tick >>= fun _ => tick >>= fun _ =>
       tick >>= fun _ => tick >>= fun _ => tick >>= fun _ =>
@@ -22,11 +22,11 @@ example (x : UInt32) :
     pure_bind, map_bind, map_pure]
 
 /-- An effect with a block: the block is an independent evaluation. -/
-example (x : UInt32) :
+example (x : BitVec 32) :
     (hintSquare (V := model.V)).denote x =
       CompM.op (E := EvalEff language model) (γ := Scope.main)
           (.inr (.inr (Sigma.mk (MainOp.hint : language.Op Scope.main) x)))
-          (fun _ (y : UInt32) =>
+          (fun _ (y : BitVec 32) =>
             tick >>= fun _ => tick >>= fun _ => pure (y * y)) >>=
         fun r => tick >>= fun _ => pure r := by
   simp only [Program.denote_eq, hintSquare, Program.denote'_go_main, hint,

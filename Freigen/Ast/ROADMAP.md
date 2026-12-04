@@ -10,9 +10,8 @@ must be made before work starts, where there is one.
 `lift_program … via lift` lifts simple circuits
 (`Circuit/Examples/Div.lean`). Still missing or rough:
 
-- **Field literals.** There is no primitive for `(2 : ZMod P)`. `0` and `1`
-  are not definitionally casts of naturals when `P` is a variable, so they
-  need their own primitives or a rule with a proof.
+- **Field literals** in the circuit language are `fLit n`, from numerals
+  (`0`, `1` and `n ≥ 2` have separate rules). Wires have no literals.
 - **Vector literals** have one rule per size (up to 4).
 - **Repeated subterms** are translated at each occurrence (`ins[0]` three times
   in `srcMore`), as for every language.
@@ -58,9 +57,9 @@ that calls itself cannot be certified.
 
 ## 2. Loops
 
-`for h : i in lo...<hi` with a `UInt32` counter and step 1 lifts to
-`Expr.forRange` (`Ast/Loop.lean`), with `break` in a branch that has an
-`else`. Still missing:
+`for h : i in lo...<hi` with a `BitVec n` counter and step 1
+lifts to `Expr.forRange` (`Ast/Loop.lean`), with `break` in a branch that has
+an `else`. Still missing:
 
 - **Several mutable variables.** The do-elaborator threads them through the
   loop as one `MProd` state, which has no AST type. Needs a representation
@@ -69,7 +68,7 @@ that calls itself cannot be certified.
 - **`break` or `continue` without `else`**, which leave the rest of the body
   in a join point over the state and the branch's result (item 3).
 - **`Nat` ranges** (`[a:b]`), which all current F2Z sources use. Their
-  counter has no injective `u32` representation, so they need a bound
+  counter has no injective `int 32` representation, so they need a bound
   `hi < 2^32` as a side condition.
 - **Other ranges**: closed and open bounds, steps other than 1, and
   iteration over arrays and vectors.
@@ -93,7 +92,7 @@ The macro rejects constructs that ordinary source code produces:
   exactly one argument. Either curry through tuples automatically, or
   extend definitions.
 - **More array forms.** `xs[i.toNat]'h` and `xs.set i.toNat v h` are
-  supported, with `u32` indices and a bounds proof. Missing: `xs[i]!` and
+  supported, with `BitVec 32` indices and a bounds proof. Missing: `xs[i]!` and
   `getD` (a builtin with a default, or a bounds check in the AST), indices
   of other types, and array literals (`#[a, b]`).
 
@@ -135,29 +134,51 @@ so this is not a function of the value alone. Deferred until a source program
 needs it. Representations could also change data layouts (source lists as AST
 arrays), which no rule does yet.
 
-## 6b. Generic representations
+## 6b. User-extensible representations
 
-Each lift fixes injective representations of the source types it supports
-(`Lift.Rep`, indexed by the AST type and the source type, with the erasure at
-each). Every value crossing an operation is represented at both its types
-(`Lift.OpRep`), and program certificates state the representation of the
-result. Still missing:
+The macro represents a source value in one of two ways. A value of an object
+type (`BitVec n`, `Bool`, arrays, vectors and pairs of these) *is* its AST
+value: the source variable stands for the AST variable, and every rule relies
+on it. A value of another type is represented by the lift (`Lift.Rep`, with an
+injective erasure, such as `CertW` by its wire): it is a "ghost" with no AST
+variable, only at the top of a type, and only for the lift's own types. Any
+other source type is rejected, `UInt32` included (use `BitVec 32`).
 
-- User types. The lift's representation type gets closure constructors
-  (products, subtypes, and a structure as an equivalence to a product of its
-  non-`Prop` fields), erased by the same function; injectivity is proved once
-  by recursion on representations. The macro then generates representations
-  for the user types it meets, never erasers. The equivalence in a
-  structure's representation is the one generated part an auditor has to
-  check.
-- Program inputs of non-object types. Inputs are AST values today; the
-  certificate would hold for erasures of source inputs, so invariants become
-  preconditions.
-- A source type may have several representations (`Fin n` kept or as
-  `u32`). Each has a default, overridable explicitly. The macro inserts
+The goal is one mechanism, open to users, so that custom data is lifted
+without changing the macro:
+
+- **Representations.** A representation of a source type `α` is an AST type
+  `t` with an injective `enc : α → V t`, registered by the user
+  (`@[lift_rep]`). Object types have the identity, `CertW` is its wire, and
+  `UInt32` is `int 32` by `toBitVec`. `Lift.Rep` becomes the lift's own
+  instances of this.
+- **Composition.** Pairs, arrays and vectors of represented types are
+  represented by generic instances (`Prod.map`, `Array.map`, `Vector.map`),
+  with injectivity and the `get`/`set`/`push` lemmas proved once. Structures
+  are an equivalence to a product of their non-`Prop` fields, the one
+  generated part an auditor checks.
+- **Operations are rules.** Operations on a represented type are ordinary
+  `@[lift_rule]`s relating them to AST code through `enc`, e.g. `UInt32`'s
+  `+` as `bvAdd`, by `toBitVec (a + b) = toBitVec a + toBitVec b`. No source
+  rewriting, no special entries.
+- **One relation.** Every source variable has a representation, and every
+  premise relates an AST value to a source value by `v = enc a`. The identity
+  keeps today's path, where the source variable is the AST variable; the
+  ghost machinery, generalized, handles the rest. Rules take represented
+  operands with relation premises, discharged from what is known of each
+  ghost.
+- **Programs.** Program certificates state their input and output through
+  representations, so an entry point may take and return represented types
+  (today inputs are AST values, and outputs the lift's representations).
+- **Several representations** of one source type (`Fin n` kept or as
+  `int 32`), each with a default, overridable explicitly; the macro inserts
   conversions where two choices meet.
-- Ghost variables and the rewriting of projections (`w.val`) are replaced
-  by projection rules derived from the representation.
+
+First test case: `UInt32` sources lowered uniformly with `BitVec 32` (main's
+`UInt32` examples, now over `BitVec 32`, should lift to the same ASTs from
+`UInt32` sources). A prototype that special-cased `UInt32` in the macro
+(definitional rewriting of the source to `BitVec 32`) was dropped: it does
+not extend to user types.
 
 ## 7. F2Z
 
@@ -180,8 +201,9 @@ The goal of the whole roadmap. It needs its own design pass, which items
 Still needed:
 
 - The format's semantics written down for the external compiler, in terms of
-  the evaluator: division and remainder by zero, `u32` wrap-around, array
-  lengths modulo 2^32, and when evaluation fails (out-of-bounds access).
+  the evaluator: division and remainder by zero, `bv…` wrap-around,
+  array lengths modulo 2^32, and when evaluation fails (out-of-bounds access,
+  and checked operations where they reject, `Freigen/IntSemantics.lean`).
 - A parser and a round-trip test, since the printer promises the format
   can be parsed back.
 

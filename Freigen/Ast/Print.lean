@@ -32,6 +32,7 @@ rhs      = "(" "lit" tp val ")"
          | "(" "arrEmpty" tp ")"
          | "(" "vecLit" tp ")"   (* an empty vector *)
          | "(" "vecGet" digit { digit } var ")"
+         | "(" ( "bvCast" | "bvSExt" ) digit { digit } var ")"
          | "(" builtin { var } ")"
          | prim
          | "(" "fun" param stmts ")"
@@ -40,11 +41,15 @@ rhs      = "(" "lit" tp val ")"
          | "(" "loop" var "(" "fun" param stmts ")" ")"
          | "(" "op" op var { block } ")" ;
 block    = "(" "block" name "(" var ")" stmts ")" ;
-builtin  = "uAdd" | "uSub" | "uMul" | "uDiv" | "uMod" | "uEq" | "uLt" | "uLe"
+builtin  = "bvAdd" | "bvSub" | "bvMul" | "bvUDiv" | "bvUMod" | "bvSDiv" | "bvSRem"
+         | "bvSMod" | "bvShl" | "bvUShr" | "bvSShr" | "bvNeg" | "bvNot"
+         | "bvAnd" | "bvOr" | "bvXor" | "bvEq" | "bvULt" | "bvULe" | "bvSLt" | "bvSLe"
+         | "uAdd" | "sAdd" | "uSub" | "sSub" | "uMul" | "sMul" | "uDiv" | "sDiv"
+         | "uRem" | "sRem" | "uShl" | "uShr" | "sShr"
          | "not" | "and" | "or" | "bEq" | "pair" | "fst" | "snd"
          | "arrPush" | "arrGet" | "arrSet" | "arrLen" | "vecLit" ;
 prim     = sexp ;  (* a primitive of the language, applied to its arguments *)
-tp       = base | "u32" | "bool" | "unit" | "(" "array" tp ")"
+tp       = base | "(" "int" digit { digit } ")" | "bool" | "unit" | "(" "array" tp ")"
          | "(" "vec" digit { digit } tp ")"
          | "(" "prod" tp tp ")" | "(" "fn" tp tp ")" ;
 val      = digit { digit } | "true" | "false" | "(" ")"
@@ -61,7 +66,15 @@ Variables are `f` for function types and `v` otherwise, numbered in reading
 order, so each is bound once. A definition's name is in scope in its own body
 and in everything after it, a parameter in its body, and a `let`-bound
 variable in the statements after it, including nested ones. A `val` has the
-shape of its literal's type, with `u32` values in decimal.
+shape of its literal's type, with integers as their unsigned value in decimal.
+
+`(int n)` is `BitVec n`. Its `bv` builtins are Lean's operations, which are
+total (arithmetic wraps, division by zero gives `0`, remainder by zero the
+dividend, a shift past the width `0` or the sign), as are `bvAnd`, `bvOr`,
+`bvXor`, `bvNot` and the comparisons `bvEq`, `bvULt`, `bvULe`, `bvSLt`,
+`bvSLe`. `uAdd` … `sShr` are the checked operations of
+`Freigen.IntSemantics`, which may reject. Widths are the operands'; `bvCast`
+and `bvSExt` carry the width they produce.
 -/
 
 namespace Freigen.Ast
@@ -118,7 +131,7 @@ variable {L : Language} [Language.Print L]
 
 def Tp.sexp : L.Tp → Sexp
 | .base b => Language.Print.baseSexp b
-| .uInt32 => .atom "u32"
+| .int n => .list [.atom "int", .atom (toString n)]
 | .bool => .atom "bool"
 | .unit => .atom "unit"
 | .array tp => .list [.atom "array", tp.sexp]
@@ -129,7 +142,7 @@ def Tp.sexp : L.Tp → Sexp
 /-- Literal values. -/
 def Tp.valSexp : (tp : L.Tp) → tp.Lit → Sexp
 | .base _, v => nomatch v
-| .uInt32, v => .atom (toString v)
+| .int _, v => .atom (toString v.toNat)
 | .bool, v => .atom (toString v)
 | .unit, _ => .list []
 | .array tp, xs => .list (.atom "array" :: xs.toList.map (Tp.valSexp tp))
@@ -138,8 +151,13 @@ def Tp.valSexp : (tp : L.Tp) → tp.Lit → Sexp
 | .fn _ _, r => .atom ("fn#" ++ toString (show Nat from r))
 
 def Builtin.name : Builtin L inp out → String
-| .uAdd => "uAdd" | .uSub => "uSub" | .uMul => "uMul" | .uDiv => "uDiv"
-| .uMod => "uMod" | .uEq => "uEq" | .uLt => "uLt" | .uLe => "uLe"
+| .bv op _ => match op with
+  | .add => "bvAdd" | .sub => "bvSub" | .mul => "bvMul" | .udiv => "bvUDiv"
+  | .umod => "bvUMod" | .sdiv => "bvSDiv" | .srem => "bvSRem" | .smod => "bvSMod"
+  | .shl => "bvShl" | .ushr => "bvUShr" | .sshr => "bvSShr"
+| .bneg _ => "bvNeg" | .ule _ => "bvULe" | .sle _ => "bvSLe"
+| .arith op _ => op.name | .cmp op _ => op.name
+| .cast _ _ => "bvCast" | .sext _ _ => "bvSExt" | .bnot _ => "bvNot"
 | .not => "not" | .and => "and" | .or => "or" | .bEq => "bEq"
 | .pair => "pair" | .fst => "fst" | .snd => "snd"
 | .arrEmpty => "arrEmpty" | .arrPush => "arrPush" | .arrGet => "arrGet"
@@ -149,12 +167,15 @@ def Builtin.name : Builtin L inp out → String
 
 /-- A builtin applied to its arguments. `arrEmpty` and an empty `vecLit` have
 none to infer their element type from, so they carry it; `vecGet` carries its
-index. Primitives print as the language says. -/
+index, and `bvCast` and `bvSExt` the width they produce. Primitives print as the
+language says. -/
 def Builtin.sexp (b : Builtin L inp out) (args : List Sexp) : Sexp :=
   match b with
   | .arrEmpty (a := a) => .list [.atom b.name, Tp.sexp a]
   | .vecLit (a := a) n => if n = 0 then .list [.atom b.name, Tp.sexp a] else .list (.atom b.name :: args)
   | .vecGet _ i _ => .list (.atom b.name :: .atom (toString i) :: args)
+  | .cast _ m => .list (.atom b.name :: .atom (toString m) :: args)
+  | .sext _ m => .list (.atom b.name :: .atom (toString m) :: args)
   | .prim p => Language.Print.primSexp p args
   | _ => .list (.atom b.name :: args)
 

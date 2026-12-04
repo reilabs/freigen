@@ -179,7 +179,7 @@ abbrev Refs := FnRef → FnRef → Prop
 /-- Values related at a type: equal, except for references, related by `ρ`. -/
 def VRel (ρ : Refs) : (t : L.Tp) → M.V t → M.V t → Prop
   | .base _, x, y => x = y
-  | .uInt32, x, y => x = y
+  | .int _, x, y => x = y
   | .bool, x, y => x = y
   | .unit, _, _ => True
   | .array t, xs, ys =>
@@ -190,7 +190,7 @@ def VRel (ρ : Refs) : (t : L.Tp) → M.V t → M.V t → Prop
 
 theorem VRel.mono {ρ ρ' : Refs} (hρ : ∀ a b, ρ a b → ρ' a b) :
     ∀ {t : L.Tp} {x y : M.V t}, VRel ρ t x y → VRel ρ' t x y
-  | .base _, _, _, h | .uInt32, _, _, h | .bool, _, _, h | .unit, _, _, h => h
+  | .base _, _, _, h | .int _, _, _, h | .bool, _, _, h | .unit, _, _, h => h
   | .array _, _, _, ⟨hs, h⟩ => ⟨hs, fun i h₁ h₂ => VRel.mono hρ (h i h₁ h₂)⟩
   | .vec _ _, _, _, h => fun i hi => VRel.mono hρ (h i hi)
   | .prod _ _, _, _, ⟨ha, hb⟩ => ⟨VRel.mono hρ ha, VRel.mono hρ hb⟩
@@ -199,7 +199,7 @@ theorem VRel.mono {ρ ρ' : Refs} (hρ : ∀ a b, ρ a b → ρ' a b) :
 /-- At types without functions, related values are equal. -/
 theorem VRel.iff_eq {ρ : Refs} : ∀ {t : L.Tp}, t.FnFree → ∀ {x y : M.V t},
     VRel ρ t x y ↔ x = y
-  | .base _, _, _, _ | .uInt32, _, _, _ | .bool, _, _, _ => Iff.rfl
+  | .base _, _, _, _ | .int _, _, _, _ | .bool, _, _, _ => Iff.rfl
   | .unit, _, _, _ => ⟨fun _ => rfl, fun _ => trivial⟩
   | .array t, .array h, xs, ys => by
     refine ⟨fun ⟨hs, hx⟩ => Array.ext hs fun i h₁ h₂ =>
@@ -325,14 +325,24 @@ theorem Builtin.denote_rel {ρ : Refs} {inp : List L.Tp} {out : L.Tp}
     rcases a₂ with _ | ⟨ys, _ | _⟩
     obtain ⟨⟨hs, _⟩, _⟩ := ha
     exact .some (by simp only [hs]; rfl)
-  | uAdd | uSub | uMul | uDiv | uMod | uEq | uLt | uLe | and | or | bEq =>
+  | bv _ _ | ule _ | sle _ | cmp _ _ | and | or | bEq =>
     rcases a₁ with _ | ⟨x₁, _ | ⟨y₁, _ | _⟩⟩
     rcases a₂ with _ | ⟨x₂, _ | ⟨y₂, _ | _⟩⟩
     obtain ⟨hx, hy, _⟩ := ha
     cases (hx : x₁ = x₂)
     cases (hy : y₁ = y₂)
     exact .some rfl
-  | not =>
+  | arith _ _ =>
+    rcases a₁ with _ | ⟨x₁, _ | ⟨y₁, _ | _⟩⟩
+    rcases a₂ with _ | ⟨x₂, _ | ⟨y₂, _ | _⟩⟩
+    obtain ⟨hx, hy, _⟩ := ha
+    cases (hx : x₁ = x₂)
+    cases (hy : y₁ = y₂)
+    -- A checked operation may reject; either way, both sides agree.
+    rcases Builtin.denote M _ _ with _ | r
+    · exact .none
+    · exact .some rfl
+  | cast _ _ | sext _ _ | bnot _ | bneg _ | not =>
     rcases a₁ with _ | ⟨x₁, _ | _⟩
     rcases a₂ with _ | ⟨x₂, _ | _⟩
     obtain ⟨hx, _⟩ := ha

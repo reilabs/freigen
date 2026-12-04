@@ -107,7 +107,7 @@ def elimOk {γ : L.Ctx} {o inp out : L.Tp} (n : Nat) (J : List Nat) (act : Optio
 cases that well-formed inputs never reach. -/
 def stuck {γ : L.Ctx} {o : L.Tp} (t : L.Tp) (k : V t → Expr L V γ o) : Expr L V γ o :=
   .builtin .arrEmpty .nil fun xs =>
-    .lit DataTp.uInt32 (0 : UInt32) fun i =>
+    .lit (DataTp.int 32) (0 : BitVec 32) fun i =>
       .builtin .arrGet h![xs, i] k
 
 /-- Uses a variable of the output, or gets `stuck` on a label. -/
