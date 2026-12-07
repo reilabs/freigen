@@ -19,8 +19,7 @@ namespace Freiwire.F2Z.Examples.P256
 
 set_option maxRecDepth 10000
 
-open Std.Do
-open scoped Std.Do
+open Std.WP Lean.Order Std.Internal.Order
 open Modular
 
 def baseModulus : Nat :=

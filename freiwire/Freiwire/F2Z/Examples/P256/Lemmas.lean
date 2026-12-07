@@ -15,8 +15,8 @@ namespace Freiwire.F2Z.Examples.P256
 set_option maxRecDepth 100000
 set_option maxHeartbeats 1000000
 
-open Std.Do
-open scoped Std.Do
+open Std.WP Lean.Order Std.Internal.Order
+set_option experimental.vcgen true
 
 namespace Reference.Aux
 
@@ -169,11 +169,13 @@ def FinishDoubleSpec (ρ : WF.Valuation) (P : AffineSlope.Point)
     out.infinity = P.infinity
 
 @[spec] theorem doubleSlope_sound {P : AffineSlope.Point} :
-    ⦃⌜True⌝⦄ Sound.interp ρ (AffineSlope.doubleSlope P)
-    ⦃⇓ slope => ⌜DoubleSlopeSpec ρ P slope⌝⦄ := by
-  mvcgen [AffineSlope.doubleSlope]
-  rename_i x2 hx2 slope
-  intro hslope
+    ⦃True⦄ Sound.interp ρ (AffineSlope.doubleSlope P)
+    ⦃fun slope => DoubleSlopeSpec ρ P slope⦄ := by
+  unfold AffineSlope.doubleSlope
+  dsimp only
+  vcgen
+  rename Modular.Lazy.MulZModSpec _ _ _ _ _ => hx2
+  rename Modular.Lazy.DivideZModSpec _ _ _ _ _ => hslope
   unfold DoubleSlopeSpec
   unfold Modular.Lazy.MulZModSpec at hx2
   unfold Modular.Lazy.DivideZModSpec at hslope
@@ -184,10 +186,12 @@ def FinishDoubleSpec (ρ : WF.Valuation) (P : AffineSlope.Point)
 
 @[spec] theorem finishDouble_sound {P : AffineSlope.Point}
     {slope : AffineSlope.Rep} :
-    ⦃⌜True⌝⦄ Sound.interp ρ (AffineSlope.finishDouble P slope)
-    ⦃⇓ out => ⌜FinishDoubleSpec ρ P slope out⌝⦄ := by
-  mvcgen [AffineSlope.finishDouble]
-  rename_i x3 hx3 y3 hy3
+    ⦃True⦄ Sound.interp ρ (AffineSlope.finishDouble P slope)
+    ⦃fun out => FinishDoubleSpec ρ P slope out⦄ := by
+  unfold AffineSlope.finishDouble
+  dsimp only
+  vcgen
+  rename_i x3 hx3 hy3
   unfold FinishDoubleSpec
   refine ⟨?_, ?_, rfl⟩
   · simpa [Modular.Lazy.MulSubToElemZModSpec, AffineSlope.scale,
@@ -200,9 +204,9 @@ def FinishDoubleSpec (ρ : WF.Valuation) (P : AffineSlope.Point)
     (hvalid : P.Valid ρ)
     (hP : Reference.NormalizedRep ρ P p)
     (hdouble : p = 0 ∨ p + p ≠ 0) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (AffineSlope.doubleSlope P)
-    ⦃⇓ slope => ⌜slope.Valid ρ ∧ slope.bound = 2 ∧
-      DoubleSlopeSpec ρ P slope⌝⦄ := by
+    ⦃True⦄ Complete.interp ρ (AffineSlope.doubleSlope P)
+    ⦃fun slope => slope.Valid ρ ∧ slope.bound = 2 ∧
+      DoubleSlopeSpec ρ P slope⦄ := by
   rcases hvalid with
     ⟨hPXbound, hPX, _, hPYbound, hPY, _, hPinf⟩
   have hx2Bound : P.X.bound * P.X.bound <
@@ -247,87 +251,66 @@ def FinishDoubleSpec (ρ : WF.Valuation) (P : AffineSlope.Point)
       simp only [WeierstrassCurve.Affine.negY, Reference.curve, zero_mul]
       have hzero' : 2 * py = 0 := by simpa using hzero
       linear_combination hzero'
-  mvcgen [AffineSlope.doubleSlope]
-  all_goals first
-    | exact hPX
-    | exact hx2Bound
-    | exact Modular.Lazy.sub_valid base
-        (Modular.Lazy.scale_valid base (by assumption) (by omega)) hthree
-    | apply Modular.Lazy.add_valid base
-      · apply Modular.Lazy.sub_valid base
-        · apply Modular.Lazy.scale_valid base <;> assumption
-        · exact hthree
-      · exact hinfinityNum
-    | apply Modular.Lazy.add_valid base
-      · exact Modular.Lazy.scale_valid base hPY (by omega)
-      · exact hinfinityDen
-    | exact hden
-    | exact hdenValid
-    | skip
-  case vc5 =>
-    intros
-    exact hdenValid
-  case vc6 =>
-    intro _ hx2valid _
-    exact Modular.Lazy.add_valid base
-      (Modular.Lazy.sub_valid base
-        (Modular.Lazy.scale_valid (p := base) (k := 3) hx2valid (by omega))
-        hthree)
-      hinfinityNum
-  case vc7 =>
-    intros
-    exact hden
-  case vc8 =>
-    intro _ _ hrbound
-    simp [AffineSlope.add, AffineSlope.sub, AffineSlope.scale,
-      AffineSlope.ofElem, Modular.Lazy.add, Modular.Lazy.sub,
-      Modular.Lazy.scale, Modular.Lazy.ofElem,
-      Modular.Lazy.quotientExtraBits, hrbound, hPYbound]
-  case vc4.success.success =>
-    intros
+  unfold AffineSlope.doubleSlope
+  dsimp only
+  vcgen
+  vcgen_trivial
+  case vc3 =>
     simp_all [DoubleSlopeSpec, Modular.Lazy.MulZModSpec,
       Modular.Lazy.DivideZModSpec, AffineSlope.add, AffineSlope.sub,
       AffineSlope.scale, AffineSlope.ofElem, three_evalElemZMod]
+  case vc5 hx2 =>
+    exact Modular.Lazy.add_valid base
+      (Modular.Lazy.sub_valid base
+        (Modular.Lazy.scale_valid (p := base) (k := 3) hx2.2.1 (by omega))
+        hthree)
+      hinfinityNum
+  case vc7 hx2 =>
+    simp [AffineSlope.add, AffineSlope.sub, AffineSlope.scale,
+      AffineSlope.ofElem, Modular.Lazy.add, Modular.Lazy.sub,
+      Modular.Lazy.scale, Modular.Lazy.ofElem,
+      Modular.Lazy.quotientExtraBits, hx2.2.2, hPYbound]
+
 
 @[spec] theorem finishDouble_complete {P : AffineSlope.Point}
     {slope : AffineSlope.Rep}
     (hP : P.Valid ρ) (hslope : slope.Valid ρ)
     (hslopeBound : slope.bound = 2) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (AffineSlope.finishDouble P slope)
-    ⦃⇓ out => ⌜out.Valid ρ ∧ FinishDoubleSpec ρ P slope out⌝⦄ := by
+    ⦃True⦄ Complete.interp ρ (AffineSlope.finishDouble P slope)
+    ⦃fun out => out.Valid ρ ∧ FinishDoubleSpec ρ P slope out⦄ := by
   rcases hP with
     ⟨hPXbound, hPX, hPXcanonical, hPYbound, hPY, hPYcanonical, hPinf⟩
-  mvcgen [AffineSlope.finishDouble]
-  all_goals first
-    | exact hslope
-    | exact hPX
-    | exact hPY
-    | exact Modular.Lazy.scale_valid base hPX (by omega)
-    | exact Modular.Lazy.sub_valid base hPX
-        (Modular.Lazy.ofElem_valid base (by assumption))
-    | skip
-  case vc4.hbound =>
-    simp [AffineSlope.scale, Modular.Lazy.scale,
-      Modular.Lazy.quotientExtraBits, hPXbound, hslopeBound]
-  case vc6.hy x3 hx3 =>
+  unfold AffineSlope.finishDouble
+  dsimp only
+  vcgen
+  vcgen_trivial
+  case vc1 =>
+    rename_i x3 hx3 hy3
+    exact ⟨rfl, Modular.Lazy.ofElem_valid base hx3.1,
+      hx3.1.2, rfl, Modular.Lazy.ofElem_valid base hy3.1,
+      hy3.1.2, hPinf⟩
+  case vc2 =>
+    rename_i x3 hx3 hy3
+    unfold FinishDoubleSpec
+    unfold Modular.Lazy.MulSubToElemZModSpec at hx3 hy3
+    constructor
+    · simpa [AffineSlope.ofElem, AffineSlope.scale] using hx3.2
+    · constructor
+      · simpa [AffineSlope.ofElem, AffineSlope.sub] using hy3.2
+      · rfl
+  case vc4 =>
+    rename_i hx3
     exact Modular.Lazy.sub_valid base hPX
       (Modular.Lazy.ofElem_valid base hx3.1)
-  case vc8.hbound x3 hx3 =>
+  case vc6 =>
     simp [AffineSlope.sub, AffineSlope.ofElem, Modular.Lazy.sub,
       Modular.Lazy.ofElem, Modular.Lazy.quotientExtraBits,
       hPXbound, hPYbound, hslopeBound]
-  case vc9.success x3 hx3 y3 hy3 =>
-    constructor
-    · exact ⟨rfl, Modular.Lazy.ofElem_valid base hx3.1,
-        hx3.1.2, rfl, Modular.Lazy.ofElem_valid base hy3.1,
-        hy3.1.2, hPinf⟩
-    · unfold FinishDoubleSpec
-      unfold Modular.Lazy.MulSubToElemZModSpec at hx3 hy3
-      constructor
-      · simpa [AffineSlope.ofElem, AffineSlope.scale] using hx3.2
-      · constructor
-        · simpa [AffineSlope.ofElem, AffineSlope.sub] using hy3.2
-        · rfl
+  case vc9 => exact Modular.Lazy.scale_valid base hPX (by omega)
+  case vc10 =>
+    simp [AffineSlope.scale, Modular.Lazy.scale,
+      Modular.Lazy.quotientExtraBits, hPXbound, hslopeBound]
+
 
 theorem double_specs_mathlib {P out : AffineSlope.Point}
     {p : Reference.Point} {slope : AffineSlope.Rep}
@@ -414,45 +397,50 @@ theorem double_specs_mathlib {P out : AffineSlope.Point}
       contradiction
 
 @[spec] theorem andBit_sound {x y : LC ℤ} :
-    ⦃⌜True⌝⦄ Sound.interp ρ (AffineSlope.andBit x y)
-    ⦃⇓ out => ⌜AffineSlope.AndBitSpec ρ x y out⌝⦄ := by
-  mvcgen [AffineSlope.andBit, AffineSlope.AndBitSpec]
-  intro bits
-  mvcgen
-  rename_i out hout hmul
-  refine ⟨hmul.symm, ?_⟩
-  have hz := hout.1 (0 : Fin 1)
-  cases hb : out.bits.bitsLE[0].eval ρ.bool <;> simp [hb] at hz
-  · left
-    simp [U.intVal, hz]
-  · right
-    simp [U.intVal, hz]
+    ⦃True⦄ Sound.interp ρ (AffineSlope.andBit x y)
+    ⦃fun out => AffineSlope.AndBitSpec ρ x y out⦄ := by
+  unfold AffineSlope.andBit AffineSlope.AndBitSpec
+  vcgen
+  all_goals rename_i _ hout hmul
+  case vc1 => exact hmul.symm
+  case vc2 =>
+    have hz := hout.1 (0 : Fin 1)
+    cases hb : a.bits.bitsLE[0].eval ρ.bool <;> simp [hb] at hz
+    · left
+      simp [U.intVal, hz]
+    · right
+      simp [U.intVal, hz]
+
 
 @[spec] theorem andBit_complete {x y : LC ℤ}
     (hx : x.eval ρ.int = 0 ∨ x.eval ρ.int = 1)
     (hy : y.eval ρ.int = 0 ∨ y.eval ρ.int = 1) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (AffineSlope.andBit x y)
-    ⦃⇓ out => ⌜AffineSlope.AndBitSpec ρ x y out⌝⦄ := by
-  mvcgen [AffineSlope.andBit]
+    ⦃True⦄ Complete.interp ρ (AffineSlope.andBit x y)
+    ⦃fun out => AffineSlope.AndBitSpec ρ x y out⦄ := by
+  unfold AffineSlope.andBit
+  vcgen
   let value : Bool := x.eval ρ.int = 1 && y.eval ρ.int = 1
   let bits : Vector Bool 1 := Vector.ofFn fun _ => value
   refine ⟨bits, ?_, ?_⟩
   · simp [WF.interpHint, WF.evalArgs, bits, value]
-  · mvcgen
-    rename_i out hout
-    have hword :
+  · have hword :
         (Word.eval ρ.bool { bitsLE := Vector.map LC.ofConst bits }).toNat =
           if value then 1 else 0 := by
       cases hv : value <;>
         simp [Word.eval, BitVec.toNat_ofFnLE, bits, hv, Nat.ofBits] <;>
         native_decide
-    have houtVal : out.intVal.eval ρ.int = if value then 1 else 0 := by
-      rw [U.Rel.intVal hout]
-      exact_mod_cast hword
-    constructor
-    · rcases hx with hx | hx <;> rcases hy with hy | hy <;>
+    apply wp_of_triple
+    vcgen
+    all_goals
+      rename U 1 => out
+      rename_i hout
+      have houtVal : out.intVal.eval ρ.int = if value then 1 else 0 := by
+        rw [U.Rel.intVal hout]
+        exact_mod_cast hword
+    case vc1 =>
+      rcases hx with hx | hx <;> rcases hy with hy | hy <;>
         simp [value, hx, hy] at houtVal ⊢ <;> omega
-    · mvcgen
+    case vc2 =>
       unfold AffineSlope.AndBitSpec
       refine ⟨?_, ?_⟩
       · rcases hx with hx | hx <;> rcases hy with hy | hy <;>
@@ -465,44 +453,47 @@ def And3BitSpec (ρ : WF.Valuation) (x y z out : LC ℤ) : Prop :=
     AffineSlope.AndBitSpec ρ z xy out
 
 @[spec] theorem and3Bit_sound {x y z : LC ℤ} :
-    ⦃⌜True⌝⦄ Sound.interp ρ (AffineSlope.and3Bit x y z)
-    ⦃⇓ out => ⌜And3BitSpec ρ x y z out⌝⦄ := by
-  mvcgen [AffineSlope.and3Bit, And3BitSpec]
-  rename_i xy hxy out
-  intro hout
-  exact ⟨xy, hxy, hout⟩
+    ⦃True⦄ Sound.interp ρ (AffineSlope.and3Bit x y z)
+    ⦃fun out => And3BitSpec ρ x y z out⦄ := by
+  unfold AffineSlope.and3Bit And3BitSpec
+  vcgen
+  rename_i hxy out hout
+  exact ⟨a, hxy, hout⟩
+
 
 @[spec] theorem and3Bit_complete {x y z : LC ℤ}
     (hx : x.eval ρ.int = 0 ∨ x.eval ρ.int = 1)
     (hy : y.eval ρ.int = 0 ∨ y.eval ρ.int = 1)
     (hz : z.eval ρ.int = 0 ∨ z.eval ρ.int = 1) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (AffineSlope.and3Bit x y z)
-    ⦃⇓ out => ⌜And3BitSpec ρ x y z out⌝⦄ := by
-  mvcgen [AffineSlope.and3Bit, And3BitSpec]
-  all_goals intros
-  all_goals first
-    | assumption
-    | exact (by assumption : AffineSlope.AndBitSpec ρ x y _).2
-    | exact ⟨_, by assumption, by assumption⟩
+    ⦃True⦄ Complete.interp ρ (AffineSlope.and3Bit x y z)
+    ⦃fun out => And3BitSpec ρ x y z out⦄ := by
+  unfold AffineSlope.and3Bit And3BitSpec
+  vcgen
+  vcgen_trivial
+  case vc1 =>
+    rename_i hxy _ hout
+    exact ⟨value, hxy, hout⟩
+  case vc3 =>
+    rename_i hxy
+    exact hxy.2
+
 
 @[spec] theorem selectRep_sound {width outBound : Nat} {description : String}
     {choose : LC ℤ} {whenOne whenZero : AffineSlope.Rep} :
-    ⦃⌜True⌝⦄ Sound.interp ρ
+    ⦃True⦄ Sound.interp ρ
       (AffineSlope.selectRep width outBound description choose whenOne whenZero)
-    ⦃⇓ out => ⌜AffineSlope.SelectZModSpec ρ choose whenOne whenZero out⌝⦄ := by
-  mvcgen [AffineSlope.selectRep, AffineSlope.SelectZModSpec]
-  intro bits
-  mvcgen
-  rename_i out hout heq
-  constructor
-  · intro hc
-    have hval : out.intVal.eval ρ.int = whenOne.intVal.eval ρ.int := by
+    ⦃fun out => AffineSlope.SelectZModSpec ρ choose whenOne whenZero out⦄ := by
+  unfold AffineSlope.selectRep AffineSlope.SelectZModSpec
+  vcgen
+  all_goals rename_i _ hout heq hc
+  case vc1 =>
+    have hval : a.intVal.eval ρ.int = whenOne.intVal.eval ρ.int := by
       simp only [LC.eval_sub, hc, one_mul] at heq
       omega
     unfold Modular.Lazy.evalZMod
     rw [hval]
-  · intro hc
-    have hval : out.intVal.eval ρ.int = whenZero.intVal.eval ρ.int := by
+  case vc2 =>
+    have hval : a.intVal.eval ρ.int = whenZero.intVal.eval ρ.int := by
       simp only [LC.eval_sub, hc, zero_mul] at heq
       omega
     unfold Modular.Lazy.evalZMod
@@ -518,12 +509,13 @@ def And3BitSpec (ρ : WF.Valuation) (x y z out : LC ℤ) : Prop :=
     (hzeroFit : whenZero.intVal.eval ρ.int < limit)
     (hwidth : limit ≤ 2 ^ width)
     (hbound : limit ≤ outBound * base.modulus) :
-    ⦃⌜True⌝⦄ Complete.interp ρ
+    ⦃True⦄ Complete.interp ρ
       (AffineSlope.selectRep width outBound description choose whenOne whenZero)
-    ⦃⇓ out => ⌜AffineSlope.SelectZModSpec ρ choose whenOne whenZero out ∧
+    ⦃fun out => AffineSlope.SelectZModSpec ρ choose whenOne whenZero out ∧
       out.Valid ρ ∧ out.intVal.eval ρ.int < limit ∧
-      out.bound = outBound⌝⦄ := by
-  mvcgen [AffineSlope.selectRep]
+      out.bound = outBound⦄ := by
+  unfold AffineSlope.selectRep
+  vcgen
   let value := if choose.eval ρ.int = 1 then
     whenOne.intVal.eval ρ.int else whenZero.intVal.eval ρ.int
   let bits : Vector Bool width := Vector.ofFn fun i => value.toNat.testBit i.val
@@ -531,9 +523,7 @@ def And3BitSpec (ρ : WF.Valuation) (x y z out : LC ℤ) : Prop :=
   · rcases hchoose with hc | hc
     · simp [WF.interpHint, WF.evalArgs, bits, value, hc, hzero.1]
     · simp [WF.interpHint, WF.evalArgs, bits, value, hc, hone.1]
-  · mvcgen
-    rename_i out hout
-    have hvalue0 : 0 ≤ value := by
+  · have hvalue0 : 0 ≤ value := by
       unfold value
       split
       · exact hone.1
@@ -555,27 +545,32 @@ def And3BitSpec (ρ : WF.Valuation) (x y z out : LC ℤ) : Prop :=
         ext i
         simp [bits]]
       exact Modular.Aux.constWord_eval_toNat value.toNat hfit ρ
-    have houtVal : out.intVal.eval ρ.int = value := by
-      rw [U.Rel.intVal hout, hword, Int.toNat_of_nonneg hvalue0]
-    constructor
-    · rcases hchoose with hc | hc
+    apply wp_of_triple
+    vcgen
+    all_goals
+      rename U width => out
+      rename_i hout
+      have houtVal : out.intVal.eval ρ.int = value := by
+        rw [U.Rel.intVal hout, hword, Int.toNat_of_nonneg hvalue0]
+    case vc1 =>
+      rcases hchoose with hc | hc
       · simp [LC.eval_sub, hc, value, houtVal]
       · simp [LC.eval_sub, hc, value, houtVal]
-    · mvcgen
-      constructor
-      · unfold AffineSlope.SelectZModSpec Modular.Lazy.evalZMod
-        constructor <;> intro hc <;> simp [value, hc] at houtVal ⊢ <;>
-          rw [houtVal]
-      · refine ⟨⟨U.intVal_nonneg out hout.1, ?_⟩, ?_⟩
-        · rw [houtVal]
-          exact hvalueFit.trans_le (by exact_mod_cast hbound)
-        · simpa [houtVal] using hvalueFit
+    case vc2 =>
+      unfold AffineSlope.SelectZModSpec Modular.Lazy.evalZMod
+      constructor <;> intro hc <;> simp [value, hc] at houtVal ⊢ <;>
+        rw [houtVal]
+    case vc3 =>
+      refine ⟨U.intVal_nonneg out hout.1, ?_⟩
+      rw [houtVal]
+      exact hvalueFit.trans_le (by exact_mod_cast hbound)
+    case vc4 => simpa [houtVal] using hvalueFit
 
 @[spec] theorem selectCanonical_sound {choose : LC ℤ}
     {whenOne whenZero : AffineSlope.Rep} :
-    ⦃⌜True⌝⦄ Sound.interp ρ
+    ⦃True⦄ Sound.interp ρ
       (AffineSlope.selectCanonical choose whenOne whenZero)
-    ⦃⇓ out => ⌜AffineSlope.SelectZModSpec ρ choose whenOne whenZero out⌝⦄ := by
+    ⦃fun out => AffineSlope.SelectZModSpec ρ choose whenOne whenZero out⦄ := by
   exact selectRep_sound
 
 @[spec] theorem selectCanonical_complete {choose : LC ℤ}
@@ -585,20 +580,20 @@ def And3BitSpec (ρ : WF.Valuation) (x y z out : LC ℤ) : Prop :=
     (honeCanonical : whenOne.intVal.eval ρ.int < base.modulus)
     (hzero : whenZero.Valid ρ)
     (hzeroCanonical : whenZero.intVal.eval ρ.int < base.modulus) :
-    ⦃⌜True⌝⦄ Complete.interp ρ
+    ⦃True⦄ Complete.interp ρ
       (AffineSlope.selectCanonical choose whenOne whenZero)
-    ⦃⇓ out => ⌜AffineSlope.SelectZModSpec ρ choose whenOne whenZero out ∧
+    ⦃fun out => AffineSlope.SelectZModSpec ρ choose whenOne whenZero out ∧
       out.Valid ρ ∧ out.intVal.eval ρ.int < base.modulus ∧
-      out.bound = 2⌝⦄ := by
+      out.bound = 2⦄ := by
   unfold AffineSlope.selectCanonical
   exact selectRep_complete hchoose hone honeCanonical hzero hzeroCanonical
     base.fits (by norm_num [base, baseModulus])
 
 @[spec] theorem selectFormula_sound {choose : LC ℤ}
     {whenOne whenZero : AffineSlope.Rep} :
-    ⦃⌜True⌝⦄ Sound.interp ρ
+    ⦃True⦄ Sound.interp ρ
       (AffineSlope.selectFormula choose whenOne whenZero)
-    ⦃⇓ out => ⌜AffineSlope.SelectZModSpec ρ choose whenOne whenZero out⌝⦄ := by
+    ⦃fun out => AffineSlope.SelectZModSpec ρ choose whenOne whenZero out⦄ := by
   exact selectRep_sound
 
 @[spec] theorem selectFormula_complete {choose : LC ℤ}
@@ -608,11 +603,11 @@ def And3BitSpec (ρ : WF.Valuation) (x y z out : LC ℤ) : Prop :=
     (honeFit : whenOne.intVal.eval ρ.int < (2 ^ 262 : Nat))
     (hzero : whenZero.Valid ρ)
     (hzeroFit : whenZero.intVal.eval ρ.int < (2 ^ 262 : Nat)) :
-    ⦃⌜True⌝⦄ Complete.interp ρ
+    ⦃True⦄ Complete.interp ρ
       (AffineSlope.selectFormula choose whenOne whenZero)
-    ⦃⇓ out => ⌜AffineSlope.SelectZModSpec ρ choose whenOne whenZero out ∧
+    ⦃fun out => AffineSlope.SelectZModSpec ρ choose whenOne whenZero out ∧
       out.Valid ρ ∧ out.intVal.eval ρ.int < (2 ^ 262 : Nat) ∧
-      out.bound = 66⌝⦄ := by
+      out.bound = 66⦄ := by
   unfold AffineSlope.selectFormula
   exact selectRep_complete hchoose hone honeFit hzero hzeroFit le_rfl
     (by norm_num [base, baseModulus]; native_decide)
@@ -656,18 +651,20 @@ theorem AddControlSpec.active_bit {P Q : AffineSlope.Point}
     simpa using hdoubleCase.2
 
 @[spec] theorem classifyAdd_sound {P Q : AffineSlope.Point} :
-  ⦃⌜True⌝⦄ Sound.interp ρ (AffineSlope.classifyAdd P Q)
-    ⦃⇓ control => ⌜AddControlSpec ρ P Q control⌝⦄ := by
-  mvcgen [AffineSlope.classifyAdd, AddControlSpec]
+  ⦃True⦄ Sound.interp ρ (AffineSlope.classifyAdd P Q)
+    ⦃fun control => AddControlSpec ρ P Q control⦄ := by
+  unfold AffineSlope.classifyAdd AddControlSpec
+  dsimp only
+  vcgen
+  vcgen_trivial
   rename_i sameX hsame oppositeY hopposite finite hfinite
-    doubleKind hdoubleKind doubleCase hdoubleCase genericCase hgenericCase
-  exact ⟨hsame, hopposite, hfinite, doubleKind, genericCase,
-    hdoubleKind, hdoubleCase, hgenericCase, by simp⟩
+    doubleKind hdoubleKind doubleCase hdoubleCase hgenericCase
+  exact ⟨doubleKind, a, hdoubleKind, hdoubleCase, hgenericCase, by simp⟩
 
 @[spec] theorem classifyAdd_complete {P Q : AffineSlope.Point}
     (hP : P.Valid ρ) (hQ : Q.Valid ρ) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (AffineSlope.classifyAdd P Q)
-    ⦃⇓ control => ⌜AddControlSpec ρ P Q control⌝⦄ := by
+    ⦃True⦄ Complete.interp ρ (AffineSlope.classifyAdd P Q)
+    ⦃fun control => AddControlSpec ρ P Q control⦄ := by
   rcases hP with ⟨hPXb, hPX, _, hPYb, hPY, _, hPinf⟩
   rcases hQ with ⟨hQXb, hQX, _, hQYb, hQY, _, hQinf⟩
   have hdx : (AffineSlope.sub Q.X P.X).Valid ρ :=
@@ -699,7 +696,11 @@ theorem AddControlSpec.active_bit {P Q : AffineSlope.Point}
       (LC.ofConst 1 - z).eval ρ.int = 0 ∨
         (LC.ofConst 1 - z).eval ρ.int = 1 := by
     rcases h with h | h <;> simp [h]
-  mvcgen [AffineSlope.classifyAdd, AddControlSpec] <;> first
+  unfold AffineSlope.classifyAdd AddControlSpec
+  dsimp only
+  vcgen
+  vcgen_trivial
+  all_goals first
     | exact hdx
     | exact hysum
     | exact hdxBound
@@ -712,9 +713,8 @@ theorem AddControlSpec.active_bit {P Q : AffineSlope.Point}
     | exact oneSubBit (andSpecBit (by assumption))
     | skip
   rename_i sameX hsame oppositeY hopposite finite hfinite
-    doubleKind hdoubleKind doubleCase hdoubleCase genericCase hgenericCase
-  exact ⟨hsame, hopposite, hfinite, doubleKind, genericCase,
-    hdoubleKind, hdoubleCase, hgenericCase, by simp⟩
+    doubleKind hdoubleKind doubleCase hdoubleCase hgenericCase
+  exact ⟨doubleKind, value, hdoubleKind, hdoubleCase, hgenericCase, by simp⟩
 
 def RawSlopeOperandsSpec (ρ : WF.Valuation) (P Q : AffineSlope.Point)
     (control : AffineSlope.AddControl)
@@ -756,12 +756,13 @@ def SlopeOperandsSpec (ρ : WF.Valuation) (P Q : AffineSlope.Point)
 
 @[spec] theorem selectRawSlopeOperands_sound {P Q : AffineSlope.Point}
     {control : AffineSlope.AddControl} :
-    ⦃⌜True⌝⦄ Sound.interp ρ
+    ⦃True⦄ Sound.interp ρ
       (AffineSlope.selectRawSlopeOperands P Q control)
-    ⦃⇓ selected => ⌜RawSlopeOperandsSpec ρ P Q control selected⌝⦄ := by
-  mvcgen [AffineSlope.selectRawSlopeOperands]
-  rename_i x2 hx2 selectedNumerator hselectedNumerator
-    selectedDenominator hselectedDenominator
+    ⦃fun selected => RawSlopeOperandsSpec ρ P Q control selected⦄ := by
+  unfold AffineSlope.selectRawSlopeOperands
+  dsimp only
+  vcgen
+  rename_i x2 hx2 selectedNumerator hselectedNumerator hselectedDenominator
   unfold RawSlopeOperandsSpec
   constructor
   · intro hdouble
@@ -777,7 +778,7 @@ def SlopeOperandsSpec (ρ : WF.Valuation) (P Q : AffineSlope.Point)
           simp [hx2, AffineSlope.sub, AffineSlope.scale,
             AffineSlope.ofElem]
     · calc
-        Modular.Lazy.evalZMod base selectedDenominator ρ =
+        Modular.Lazy.evalZMod base a ρ =
             Modular.Lazy.evalZMod base (AffineSlope.scale 2 P.Y) ρ :=
           hselectedDenominator.1 hdouble
         _ = _ := by simp [AffineSlope.scale]
@@ -789,20 +790,22 @@ def SlopeOperandsSpec (ρ : WF.Valuation) (P Q : AffineSlope.Point)
           hselectedNumerator.2 hdouble
         _ = _ := by simp [AffineSlope.sub]
     · calc
-        Modular.Lazy.evalZMod base selectedDenominator ρ =
+        Modular.Lazy.evalZMod base a ρ =
             Modular.Lazy.evalZMod base (AffineSlope.sub Q.X P.X) ρ :=
           hselectedDenominator.2 hdouble
         _ = _ := by simp [AffineSlope.sub]
+
 
 @[spec] theorem activateSlopeOperands_sound
     {P Q : AffineSlope.Point} {control : AffineSlope.AddControl}
     {selected : AffineSlope.SlopeOperands}
     (hselected : RawSlopeOperandsSpec ρ P Q control selected) :
-    ⦃⌜True⌝⦄ Sound.interp ρ
+    ⦃True⦄ Sound.interp ρ
       (AffineSlope.activateSlopeOperands P Q control selected)
-    ⦃⇓ operands => ⌜SlopeOperandsSpec ρ P Q control operands⌝⦄ := by
-  mvcgen [AffineSlope.activateSlopeOperands]
-  rename_i numerator hnumerator denominator hdenominator
+    ⦃fun operands => SlopeOperandsSpec ρ P Q control operands⦄ := by
+  unfold AffineSlope.activateSlopeOperands
+  vcgen
+  rename_i numerator hnumerator hdenominator
   unfold SlopeOperandsSpec
   constructor
   · intro hactive
@@ -817,16 +820,16 @@ def SlopeOperandsSpec (ρ : WF.Valuation) (P Q : AffineSlope.Point)
     exact ⟨by simpa [AffineSlope.ofElem] using hnumerator.2 hactive,
       by simpa [AffineSlope.ofElem] using hdenominator.2 hactive⟩
 
+
 @[spec] theorem selectSlopeOperands_sound {P Q : AffineSlope.Point}
     {control : AffineSlope.AddControl}
     (hcontrol : AddControlSpec ρ P Q control) :
-    ⦃⌜True⌝⦄ Sound.interp ρ
+    ⦃True⦄ Sound.interp ρ
       (AffineSlope.selectSlopeOperands P Q control)
-    ⦃⇓ operands => ⌜SlopeOperandsSpec ρ P Q control operands⌝⦄ := by
-  mvcgen [AffineSlope.selectSlopeOperands]
-  all_goals intros
-  all_goals try assumption
-  all_goals intros <;> assumption
+    ⦃fun operands => SlopeOperandsSpec ρ P Q control operands⦄ := by
+  unfold AffineSlope.selectSlopeOperands
+  vcgen
+
 
 theorem SlopeOperandsSpec.denominator_ne_zero
     {P Q : AffineSlope.Point} {control : AffineSlope.AddControl}
@@ -889,12 +892,12 @@ theorem SlopeOperandsSpec.denominator_ne_zero
     (hPvalid : P.Valid ρ) (hQvalid : Q.Valid ρ)
     (hdoubleBit : control.doubleCase.eval ρ.int = 0 ∨
       control.doubleCase.eval ρ.int = 1) :
-    ⦃⌜True⌝⦄ Complete.interp ρ
+    ⦃True⦄ Complete.interp ρ
       (AffineSlope.selectRawSlopeOperands P Q control)
-    ⦃⇓ selected => ⌜selected.Valid ρ ∧
+    ⦃fun selected => selected.Valid ρ ∧
       RawSlopeOperandsSpec ρ P Q control selected ∧
       selected.numerator.intVal.eval ρ.int < (2 ^ 262 : Nat) ∧
-      selected.denominator.intVal.eval ρ.int < (2 ^ 262 : Nat)⌝⦄ := by
+      selected.denominator.intVal.eval ρ.int < (2 ^ 262 : Nat)⦄ := by
   rcases hPvalid with ⟨hPXbound, hPX, _, hPYbound, hPY, _, _⟩
   rcases hQvalid with ⟨hQXbound, hQX, _, hQYbound, hQY, _, _⟩
   have hthree : (AffineSlope.ofElem three).Valid ρ :=
@@ -913,54 +916,15 @@ theorem SlopeOperandsSpec.denominator_ne_zero
   have hx2Bound : P.X.bound * P.X.bound <
       2 ^ Modular.Lazy.quotientExtraBits := by
     simp [hPXbound, Modular.Lazy.quotientExtraBits]
-  mvcgen [AffineSlope.selectRawSlopeOperands]
-  all_goals first
-    | exact hPX
-    | exact hx2Bound
-    | exact hdoubleBit
-    | exact Modular.Lazy.sub_valid base hQY hPY
-    | exact Modular.Lazy.sub_valid base hQX hPX
-    | exact Modular.Lazy.scale_valid base hPY (by omega)
-    | exact Modular.Lazy.sub_valid base
-        (Modular.Lazy.scale_valid base (by assumption) (by omega)) hthree
-    | apply fit8
-      · exact Modular.Lazy.sub_valid base
-          (Modular.Lazy.scale_valid base (by assumption) (by omega)) hthree
-      · simp_all [AffineSlope.sub, AffineSlope.scale, AffineSlope.ofElem]
-    | apply fit8
-      · exact Modular.Lazy.sub_valid base hQY hPY
-      · simp [AffineSlope.sub, hQYbound, hPYbound]
-    | apply fit8
-      · exact Modular.Lazy.scale_valid base hPY (by omega)
-      · simp [AffineSlope.scale, hPYbound]
-    | apply fit8
-      · exact Modular.Lazy.sub_valid base hQX hPX
-      · simp [AffineSlope.sub, hQXbound, hPXbound]
-    | skip
-  case vc5.hone x2 hx2 =>
-    exact Modular.Lazy.sub_valid base
-      (Modular.Lazy.scale_valid base hx2.2.1 (by omega)) hthree
-  case vc6.honeFit x2 hx2 =>
-    apply fit8
-    · exact Modular.Lazy.sub_valid base
-        (Modular.Lazy.scale_valid base hx2.2.1 (by omega)) hthree
-    · change 3 * x2.bound + 2 ≤ 8
-      omega
-  case vc8.hzeroFit =>
-    apply fit8 (Modular.Lazy.sub_valid base hQY hPY)
-    change Q.Y.bound + P.Y.bound ≤ 8
-    omega
-  case vc11.honeFit =>
-    apply fit8 (Modular.Lazy.scale_valid base hPY (by omega))
-    change 2 * P.Y.bound ≤ 8
-    omega
-  case vc13.hzeroFit =>
-    apply fit8 (Modular.Lazy.sub_valid base hQX hPX)
-    change Q.X.bound + P.X.bound ≤ 8
-    omega
-  case vc14.success x2 hx2 num hnum den hden =>
-    refine ⟨⟨hnum.2.1, hnum.2.2.2, hden.2.1, hden.2.2.2⟩, ?_,
-      hnum.2.2.1, hden.2.2.1⟩
+  unfold AffineSlope.selectRawSlopeOperands
+  dsimp only
+  vcgen
+  vcgen_trivial
+  case vc1 =>
+    rename_i x2 hx2 num hnum hden
+    exact ⟨hnum.2.1, hnum.2.2.2, hden.2.1, hden.2.2.2⟩
+  case vc2 =>
+    rename_i x2 hx2 num hnum hden
     unfold RawSlopeOperandsSpec
     constructor
     · intro hd
@@ -975,7 +939,7 @@ theorem SlopeOperandsSpec.denominator_ne_zero
             simp [hx2.1, AffineSlope.sub, AffineSlope.scale,
               AffineSlope.ofElem]
       · calc
-          Modular.Lazy.evalZMod base den ρ =
+          Modular.Lazy.evalZMod base value ρ =
               Modular.Lazy.evalZMod base (AffineSlope.scale 2 P.Y) ρ :=
             hden.1.1 hd
           _ = _ := by simp [AffineSlope.scale]
@@ -987,10 +951,37 @@ theorem SlopeOperandsSpec.denominator_ne_zero
             hnum.1.2 hd
           _ = _ := by simp [AffineSlope.sub]
       · calc
-          Modular.Lazy.evalZMod base den ρ =
+          Modular.Lazy.evalZMod base value ρ =
               Modular.Lazy.evalZMod base (AffineSlope.sub Q.X P.X) ρ :=
             hden.1.2 hd
           _ = _ := by simp [AffineSlope.sub]
+  case vc6 => exact Modular.Lazy.scale_valid base hPY (by omega)
+  case vc7 =>
+    apply fit8 (Modular.Lazy.scale_valid base hPY (by omega))
+    change 2 * P.Y.bound ≤ 8
+    omega
+  case vc8 => exact Modular.Lazy.sub_valid base hQX hPX
+  case vc9 =>
+    apply fit8 (Modular.Lazy.sub_valid base hQX hPX)
+    change Q.X.bound + P.X.bound ≤ 8
+    omega
+  case vc11 =>
+    rename_i hx2
+    exact Modular.Lazy.sub_valid base
+      (Modular.Lazy.scale_valid base hx2.2.1 (by omega)) hthree
+  case vc12 =>
+    rename_i hx2
+    apply fit8
+    · exact Modular.Lazy.sub_valid base
+        (Modular.Lazy.scale_valid base hx2.2.1 (by omega)) hthree
+    · change 3 * value.bound + 2 ≤ 8
+      omega
+  case vc13 => exact Modular.Lazy.sub_valid base hQY hPY
+  case vc14 =>
+    apply fit8 (Modular.Lazy.sub_valid base hQY hPY)
+    change Q.Y.bound + P.Y.bound ≤ 8
+    omega
+
 
 @[spec] theorem activateSlopeOperands_complete
     {P Q : AffineSlope.Point} {control : AffineSlope.AddControl}
@@ -1001,10 +992,10 @@ theorem SlopeOperandsSpec.denominator_ne_zero
     (hdenFit : selected.denominator.intVal.eval ρ.int < (2 ^ 262 : Nat))
     (hactiveBit : control.active.eval ρ.int = 0 ∨
       control.active.eval ρ.int = 1) :
-    ⦃⌜True⌝⦄ Complete.interp ρ
+    ⦃True⦄ Complete.interp ρ
       (AffineSlope.activateSlopeOperands P Q control selected)
-    ⦃⇓ operands => ⌜operands.Valid ρ ∧
-      SlopeOperandsSpec ρ P Q control operands⌝⦄ := by
+    ⦃fun operands => operands.Valid ρ ∧
+      SlopeOperandsSpec ρ P Q control operands⦄ := by
   have hzero : (AffineSlope.ofElem zero).Valid ρ :=
     Modular.Lazy.ofElem_valid base
       (Modular.ofNat_valid base 0 (by native_decide) (by native_decide))
@@ -1020,21 +1011,14 @@ theorem SlopeOperandsSpec.denominator_ne_zero
     norm_num [AffineSlope.ofElem, base, baseModulus]
     native_decide)
   rcases hselected with ⟨hnum, hnumBound, hden, hdenBound⟩
-  mvcgen [AffineSlope.activateSlopeOperands]
-  all_goals first
-    | exact hactiveBit
-    | exact hnum
-    | exact hden
-    | exact hnumFit
-    | exact hdenFit
-    | exact hzero
-    | exact hone
-    | exact hzeroFit
-    | exact honeFit
-    | skip
-  case vc11.success.success num hnumOut den hdenOut =>
-    refine ⟨⟨hnumOut.2.1, hnumOut.2.2.2,
-      hdenOut.2.1, hdenOut.2.2.2⟩, ?_⟩
+  unfold AffineSlope.activateSlopeOperands
+  vcgen
+  vcgen_trivial
+  case vc1 =>
+    rename_i hnumOut hdenOut
+    exact ⟨hnumOut.2.1, hnumOut.2.2.2, hdenOut.2.1, hdenOut.2.2.2⟩
+  case vc2 =>
+    rename_i hnumOut hdenOut
     unfold SlopeOperandsSpec
     constructor
     · intro hactive
@@ -1056,23 +1040,22 @@ theorem SlopeOperandsSpec.denominator_ne_zero
     (hcontrol : AddControlSpec ρ P Q control)
     (hP : Reference.Represents ρ P p)
     (hnoTwoTorsion : p = 0 ∨ p + p ≠ 0) :
-    ⦃⌜True⌝⦄ Complete.interp ρ
+    ⦃True⦄ Complete.interp ρ
       (AffineSlope.selectSlopeOperands P Q control)
-    ⦃⇓ operands => ⌜operands.Valid ρ ∧
+    ⦃fun operands => operands.Valid ρ ∧
       SlopeOperandsSpec ρ P Q control operands ∧
-      Modular.Lazy.evalZMod base operands.denominator ρ ≠ 0⌝⦄ := by
+      Modular.Lazy.evalZMod base operands.denominator ρ ≠ 0⦄ := by
   have hactiveBit := hcontrol.active_bit
   have hdoubleBit : control.doubleCase.eval ρ.int = 0 ∨
       control.doubleCase.eval ρ.int = 1 := by
     rcases hcontrol with ⟨_, _, _, _, _, _, hdoubleCase, _, _⟩
     exact hdoubleCase.2
-  mvcgen [AffineSlope.selectSlopeOperands]
-  all_goals intros
-  all_goals try assumption
-  case vc4.success.success selected hselected out houtValid houtSpec =>
-    exact ⟨houtValid, houtSpec,
-      SlopeOperandsSpec.denominator_ne_zero hcontrol houtSpec hP
-        hnoTwoTorsion⟩
+  unfold AffineSlope.selectSlopeOperands
+  vcgen
+  vcgen_trivial
+  case vc3 =>
+    rename_i hout
+    exact SlopeOperandsSpec.denominator_ne_zero hcontrol hout.2 hP hnoTwoTorsion
 
 def AddCandidateSpec (ρ : WF.Valuation) (P Q : AffineSlope.Point)
     (control : AffineSlope.AddControl)
@@ -1107,11 +1090,13 @@ def AddCandidateSpec (ρ : WF.Valuation) (P Q : AffineSlope.Point)
     (hoperands : SlopeOperandsSpec ρ P Q control operands)
     (hdoubleBit : control.doubleCase.eval ρ.int = 0 ∨
       control.doubleCase.eval ρ.int = 1) :
-    ⦃⌜True⌝⦄ Sound.interp ρ
+    ⦃True⦄ Sound.interp ρ
       (AffineSlope.finishAddCandidate P Q operands)
-    ⦃⇓ candidate => ⌜AddCandidateSpec ρ P Q control candidate⌝⦄ := by
-  mvcgen [AffineSlope.finishAddCandidate]
-  rename_i slope hslope candidateX hcandidateX candidateY hcandidateY
+    ⦃fun candidate => AddCandidateSpec ρ P Q control candidate⦄ := by
+  unfold AffineSlope.finishAddCandidate
+  dsimp only
+  vcgen
+  rename_i slope hslope candidateX hcandidateX hcandidateY
   unfold AddCandidateSpec
   intro hactive
   rcases hoperands.1 hactive with ⟨hdouble, hgeneric⟩
@@ -1140,69 +1125,37 @@ def AddCandidateSpec (ρ : WF.Valuation) (P Q : AffineSlope.Point)
     (hden : Modular.Lazy.evalZMod base operands.denominator ρ ≠ 0)
     (hdoubleBit : control.doubleCase.eval ρ.int = 0 ∨
       control.doubleCase.eval ρ.int = 1) :
-    ⦃⌜True⌝⦄ Complete.interp ρ
+    ⦃True⦄ Complete.interp ρ
       (AffineSlope.finishAddCandidate P Q operands)
-    ⦃⇓ candidate => ⌜candidate.1.Valid ρ ∧
+    ⦃fun candidate => candidate.1.Valid ρ ∧
       candidate.1.bound = 2 ∧
-      candidate.1.intVal.eval ρ.int < base.modulus ∧
+      candidate.1.intVal.eval ρ.int < (base.modulus : Int) ∧
       candidate.2.Valid ρ ∧ candidate.2.bound = 2 ∧
-      candidate.2.intVal.eval ρ.int < base.modulus ∧
-      AddCandidateSpec ρ P Q control candidate⌝⦄ := by
+      candidate.2.intVal.eval ρ.int < (base.modulus : Int) ∧
+      AddCandidateSpec ρ P Q control candidate⦄ := by
   rcases hP with ⟨hPXbound, hPX, _, hPYbound, hPY, _, _⟩
   rcases hQ with ⟨hQXbound, hQX, _, hQYbound, hQY, _, _⟩
   rcases hoperands with ⟨hnum, hnumBound, hdenValid, hdenBound⟩
-  mvcgen [AffineSlope.finishAddCandidate]
-  all_goals first
-    | exact hdenValid
-    | exact hnum
-    | exact hden
-    | exact hPX
-    | exact hPY
-    | exact Modular.Lazy.add_valid base hPX hQX
-    | exact Modular.Lazy.sub_valid base hPX
-        (Modular.Lazy.ofElem_valid base (by assumption))
-    | simp [AffineSlope.add, AffineSlope.sub, AffineSlope.ofElem,
-        Modular.Lazy.add, Modular.Lazy.sub, Modular.Lazy.ofElem,
-        Modular.Lazy.quotientExtraBits, hPXbound, hPYbound,
-        hQXbound, hQYbound, hnumBound, hdenBound]
-    | skip
-  case vc5.hx slope hslope =>
-    exact hslope.1
-  case vc6.hy slope hslope =>
-    exact hslope.1
-  case vc8.hbound slope hslope =>
-    rw [hslope.2.2]
-    norm_num [AffineSlope.add, Modular.Lazy.add, hPXbound, hQXbound,
-      Modular.Lazy.quotientExtraBits]
-  case vc9.hx slope hslope candidateX hcandidateX =>
-    exact hslope.1
-  case vc10.hy slope hslope candidateX hcandidateX =>
-    rcases hPX with ⟨hx0, hxlt⟩
-    have hy0 : 0 ≤ candidateX.val.intVal.eval ρ.int :=
-      Modular.Elem.nonneg (p := base) hcandidateX.1
-    have hylt : candidateX.val.intVal.eval ρ.int < base.modulus :=
-      hcandidateX.1.2
-    constructor
-    · simp only [AffineSlope.sub, AffineSlope.ofElem, Modular.Lazy.sub,
-        Modular.Lazy.ofElem, Modular.Lazy.Rep.Valid,
-        LC.eval_sub, LC.eval_add, LC.eval_ofConst]
-      push_cast
-      omega
-    · simp only [AffineSlope.sub, AffineSlope.ofElem, Modular.Lazy.sub,
-        Modular.Lazy.ofElem, Modular.Lazy.Rep.Valid,
-        LC.eval_sub, LC.eval_add, LC.eval_ofConst]
-      push_cast
-      ring_nf
-      nlinarith
-  case vc12.hbound slope hslope candidateX hcandidateX =>
-    rw [hslope.2.2]
-    norm_num [AffineSlope.sub, AffineSlope.ofElem, Modular.Lazy.sub,
-      Modular.Lazy.ofElem, hPXbound, hPYbound,
-      Modular.Lazy.quotientExtraBits]
-  case vc13.success slope hslope candidateX hcandidateX candidateY hcandidateY =>
-    refine ⟨Modular.Lazy.ofElem_valid base hcandidateX.1,
-      hcandidateX.1.2, Modular.Lazy.ofElem_valid base hcandidateY.1,
-      hcandidateY.1.2, ?_⟩
+  unfold AffineSlope.finishAddCandidate
+  dsimp only
+  vcgen
+  vcgen_trivial
+  case vc1 =>
+    rename_i slope hslope candidateX hcandidateX hcandidateY
+    exact Modular.Lazy.ofElem_valid base hcandidateX.1
+  case vc2 => rfl
+  case vc3 =>
+    rename_i slope hslope candidateX hcandidateX hcandidateY
+    exact hcandidateX.1.2
+  case vc4 =>
+    rename_i slope hslope candidateX hcandidateX hcandidateY
+    exact Modular.Lazy.ofElem_valid base hcandidateY.1
+  case vc5 => rfl
+  case vc6 =>
+    rename_i slope hslope candidateX hcandidateX hcandidateY
+    exact hcandidateY.1.2
+  case vc7 =>
+    rename_i slope hslope candidateX hcandidateX hcandidateY
     unfold AddCandidateSpec
     unfold Modular.Lazy.DivideZModSpec at hslope
     unfold Modular.Lazy.MulSubToElemZModSpec at hcandidateX hcandidateY
@@ -1229,6 +1182,42 @@ def AddCandidateSpec (ρ : WF.Valuation) (P Q : AffineSlope.Point)
       · simpa [hd1] using hslopeEq
       · exact hcandidateXEq
       · exact hcandidateYEq
+  case vc9 =>
+    rename_i slope hslope hcandidateX
+    rcases hPX with ⟨hx0, hxlt⟩
+    have hy0 : 0 ≤ value.val.intVal.eval ρ.int :=
+      Modular.Elem.nonneg (p := base) hcandidateX.1
+    have hylt : value.val.intVal.eval ρ.int < base.modulus :=
+      hcandidateX.1.2
+    constructor
+    · simp only [AffineSlope.sub, AffineSlope.ofElem, Modular.Lazy.sub,
+        Modular.Lazy.ofElem, Modular.Lazy.Rep.Valid,
+        LC.eval_sub, LC.eval_add, LC.eval_ofConst]
+      push_cast
+      omega
+    · simp only [AffineSlope.sub, AffineSlope.ofElem, Modular.Lazy.sub,
+        Modular.Lazy.ofElem, Modular.Lazy.Rep.Valid,
+        LC.eval_sub, LC.eval_add, LC.eval_ofConst]
+      push_cast
+      ring_nf
+      nlinarith
+  case vc11 =>
+    rename_i slope hslope hcandidateX
+    rw [hslope.2.2]
+    norm_num [AffineSlope.sub, AffineSlope.ofElem, Modular.Lazy.sub,
+      Modular.Lazy.ofElem, hPXbound, hPYbound,
+      Modular.Lazy.quotientExtraBits]
+  case vc14 => exact Modular.Lazy.add_valid base hPX hQX
+  case vc15 =>
+    rename_i hslope
+    rw [hslope.2.2]
+    norm_num [AffineSlope.add, Modular.Lazy.add, hPXbound, hQXbound,
+      Modular.Lazy.quotientExtraBits]
+  case vc19 =>
+    simp [AffineSlope.add, AffineSlope.sub, AffineSlope.ofElem,
+      Modular.Lazy.add, Modular.Lazy.sub, Modular.Lazy.ofElem,
+      Modular.Lazy.quotientExtraBits, hPXbound, hPYbound,
+      hQXbound, hQYbound, hnumBound, hdenBound]
 
 @[spec] theorem addCandidate_complete {P Q : AffineSlope.Point}
     {control : AffineSlope.AddControl} {p : Reference.Point}
@@ -1236,34 +1225,34 @@ def AddCandidateSpec (ρ : WF.Valuation) (P Q : AffineSlope.Point)
     (hcontrol : AddControlSpec ρ P Q control)
     (hP : Reference.Represents ρ P p)
     (hnoTwoTorsion : p = 0 ∨ p + p ≠ 0) :
-    ⦃⌜True⌝⦄ Complete.interp ρ
+    ⦃True⦄ Complete.interp ρ
       (AffineSlope.addCandidate P Q control)
-    ⦃⇓ candidate => ⌜candidate.1.Valid ρ ∧
+    ⦃fun candidate => candidate.1.Valid ρ ∧
       candidate.1.bound = 2 ∧
-      candidate.1.intVal.eval ρ.int < base.modulus ∧
+      candidate.1.intVal.eval ρ.int < (base.modulus : Int) ∧
       candidate.2.Valid ρ ∧ candidate.2.bound = 2 ∧
-      candidate.2.intVal.eval ρ.int < base.modulus ∧
-      AddCandidateSpec ρ P Q control candidate⌝⦄ := by
+      candidate.2.intVal.eval ρ.int < (base.modulus : Int) ∧
+      AddCandidateSpec ρ P Q control candidate⦄ := by
   have hdoubleBit : control.doubleCase.eval ρ.int = 0 ∨
       control.doubleCase.eval ρ.int = 1 := by
     rcases hcontrol with ⟨_, _, _, _, _, _, hdoubleCase, _, _⟩
     exact hdoubleCase.2
-  mvcgen [AffineSlope.addCandidate]
-  all_goals intros
-  all_goals first | assumption | skip
+  unfold AffineSlope.addCandidate
+  vcgen
+  vcgen_trivial
 
 @[spec] theorem addCandidate_sound {P Q : AffineSlope.Point}
     {control : AffineSlope.AddControl}
     (hcontrol : AddControlSpec ρ P Q control) :
-    ⦃⌜True⌝⦄ Sound.interp ρ (AffineSlope.addCandidate P Q control)
-    ⦃⇓ candidate => ⌜AddCandidateSpec ρ P Q control candidate⌝⦄ := by
+    ⦃True⦄ Sound.interp ρ (AffineSlope.addCandidate P Q control)
+    ⦃fun candidate => AddCandidateSpec ρ P Q control candidate⦄ := by
   have hdoubleBit : control.doubleCase.eval ρ.int = 0 ∨
       control.doubleCase.eval ρ.int = 1 := by
     rcases hcontrol with ⟨_, _, _, _, _, _, hdoubleCase, _, _⟩
     exact hdoubleCase.2
-  mvcgen [AffineSlope.addCandidate]
-  all_goals intros <;> assumption
-
+  unfold AffineSlope.addCandidate
+  vcgen
+  vcgen_trivial
 
 def SelectAddOutputSpec (ρ : WF.Valuation) (P Q : AffineSlope.Point)
     (control : AffineSlope.AddControl)
@@ -1311,19 +1300,21 @@ theorem SelectAddOutputSpec.infinity_bit
 @[spec] theorem selectAddOutput_sound {P Q : AffineSlope.Point}
     {control : AffineSlope.AddControl}
     {candidate : AffineSlope.Rep × AffineSlope.Rep} :
-    ⦃⌜True⌝⦄ Sound.interp ρ
+    ⦃True⦄ Sound.interp ρ
       (AffineSlope.selectAddOutput P Q control candidate)
-    ⦃⇓ out => ⌜SelectAddOutputSpec ρ P Q control candidate out⌝⦄ := by
-  mvcgen [AffineSlope.selectAddOutput, SelectAddOutputSpec]
+    ⦃fun out => SelectAddOutputSpec ρ P Q control candidate out⦄ := by
+  unfold AffineSlope.selectAddOutput SelectAddOutputSpec
+  vcgen
   rename_i inactiveX0 hinactiveX0 inactiveY0 hinactiveY0
     inactiveX hinactiveX inactiveY hinactiveY X hX Y hY
-    bothInfinity hbothInfinity finiteOpposite hfiniteOpposite
+    bothInfinity hbothInfinity hfiniteOpposite
   rcases hfiniteOpposite with
     ⟨oppositePair, hoppositePair, hfiniteOpposite⟩
   exact ⟨inactiveX0, inactiveY0, inactiveX, inactiveY,
     hinactiveX0, hinactiveY0, hinactiveX, hinactiveY, hX, hY,
-    bothInfinity, oppositePair, finiteOpposite,
+    bothInfinity, oppositePair, a,
     hbothInfinity, hoppositePair, hfiniteOpposite, by simp⟩
+
 
 @[spec] theorem selectAddOutput_complete {P Q : AffineSlope.Point}
     {control : AffineSlope.AddControl}
@@ -1336,10 +1327,10 @@ theorem SelectAddOutputSpec.infinity_bit
     (hcandidateY : candidate.2.Valid ρ)
     (hcandidateYCanonical :
       candidate.2.intVal.eval ρ.int < base.modulus) :
-    ⦃⌜True⌝⦄ Complete.interp ρ
+    ⦃True⦄ Complete.interp ρ
       (AffineSlope.selectAddOutput P Q control candidate)
-    ⦃⇓ out => ⌜out.Valid ρ ∧
-      SelectAddOutputSpec ρ P Q control candidate out⌝⦄ := by
+    ⦃fun out => out.Valid ρ ∧
+      SelectAddOutputSpec ρ P Q control candidate out⦄ := by
   rcases hP with ⟨hPXbound, hPX, hPXCanonical,
     hPYbound, hPY, hPYCanonical, hPinf⟩
   rcases hQ with ⟨hQXbound, hQX, hQXCanonical,
@@ -1356,60 +1347,35 @@ theorem SelectAddOutputSpec.infinity_bit
   rcases hcontrol with
     ⟨hsame, hopposite, hfinite, doubleKind, genericCase,
       hdoubleKind, hdoubleCase, hgenericCase, hactiveEq⟩
-  mvcgen [AffineSlope.selectAddOutput, SelectAddOutputSpec]
-  all_goals first
-    | assumption
-    | exact hPinf
-    | exact hQinf
-    | exact hactive
-    | exact hsame.1
-    | exact hopposite.1
-    | exact hfinite.2
-    | exact hPX
-    | exact hPY
-    | exact hQX
-    | exact hQY
-    | exact hPXCanonical
-    | exact hPYCanonical
-    | exact hQXCanonical
-    | exact hQYCanonical
-    | exact hcandidateX
-    | exact hcandidateY
-    | exact hcandidateXCanonical
-    | exact hcandidateYCanonical
-    | exact hzero
-    | exact hzeroCanonical
-    | skip
-  case vc14.hzero => aesop
-  case vc15.hzeroCanonical => aesop
-  case vc19.hzero => aesop
-  case vc20.hzeroCanonical => aesop
-  case vc24.hzero => aesop
-  case vc25.hzeroCanonical => aesop
-  case vc29.hzero => aesop
-  case vc30.hzeroCanonical => aesop
-  case vc36.success.success.success.success.success.success.success.success =>
+  unfold AffineSlope.selectAddOutput SelectAddOutputSpec
+  vcgen
+  vcgen_trivial
+  case vc3 => exact hsame.1
+  case vc4 => exact hopposite.1
+  case vc5 => exact hfinite.2
+  all_goals
     rename_i inactiveX0 hinactiveX0 inactiveY0 hinactiveY0
       inactiveX hinactiveX inactiveY hinactiveY X hX Y hY
-      bothInfinity hbothInfinity finiteOpposite hfiniteOpposite
+      bothInfinity hbothInfinity hfiniteOpposite
     rcases hfiniteOpposite with
       ⟨oppositePair, hoppositePair, hfiniteOpposite⟩
     have houtSpec : SelectAddOutputSpec ρ P Q control candidate
-        ⟨X, Y, bothInfinity + finiteOpposite⟩ := by
+        ⟨X, Y, bothInfinity + value⟩ := by
       exact ⟨inactiveX0, inactiveY0, inactiveX, inactiveY,
         hinactiveX0.1, hinactiveY0.1, hinactiveX.1, hinactiveY.1,
-        hX.1, hY.1, bothInfinity, oppositePair, finiteOpposite,
+        hX.1, hY.1, bothInfinity, oppositePair, value,
         hbothInfinity, hoppositePair, hfiniteOpposite, by simp⟩
-    constructor
-    · exact ⟨hX.2.2.2, hX.2.1, hX.2.2.1,
-        hY.2.2.2, hY.2.1, hY.2.2.1,
-        SelectAddOutputSpec.infinity_bit
-          ⟨hPXbound, hPX, hPXCanonical, hPYbound, hPY,
-            hPYCanonical, hPinf⟩
-          ⟨hQXbound, hQX, hQXCanonical, hQYbound, hQY,
-            hQYCanonical, hQinf⟩
-          hcontrol' houtSpec⟩
-    · exact houtSpec
+  case vc1 =>
+    exact ⟨hX.2.2.2, hX.2.1, hX.2.2.1,
+      hY.2.2.2, hY.2.1, hY.2.2.1,
+      SelectAddOutputSpec.infinity_bit
+        ⟨hPXbound, hPX, hPXCanonical, hPYbound, hPY,
+          hPYCanonical, hPinf⟩
+        ⟨hQXbound, hQX, hQXCanonical, hQYbound, hQY,
+          hQYCanonical, hQinf⟩
+        hcontrol' houtSpec⟩
+  case vc2 => exact houtSpec
+
 
 
 /-- The pure semantic join point for complete affine addition.  The circuit

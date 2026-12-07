@@ -24,8 +24,7 @@ The soundness, completeness, and well-formedness results are provided by
 
 namespace Freiwire.F2Z.Examples.Modular
 
-open Std.Do
-open scoped Std.Do
+open Std.WP Lean.Order Std.Internal.Order
 
 /-- Parameters needed by the generic `n`-bit reduction gadget.  The
 lower-half condition makes the quotient of two canonical inputs fit in `n`

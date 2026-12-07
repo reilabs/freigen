@@ -19,8 +19,7 @@ namespace Freiwire.F2Z.Examples.EcdsaP256
 
 set_option maxRecDepth 10000
 
-open Std.Do
-open scoped Std.Do
+open Std.WP Lean.Order Std.Internal.Order
 open BigOperators
 open Modular
 open P256

@@ -12,8 +12,7 @@ contains their main boundary correctness statements.
 
 namespace Freiwire.F2Z.Examples.EcdsaP256
 
-open Std.Do
-open scoped Std.Do
+open Std.WP Lean.Order Std.Internal.Order
 
 /-! ## Correctness boundary -/
 

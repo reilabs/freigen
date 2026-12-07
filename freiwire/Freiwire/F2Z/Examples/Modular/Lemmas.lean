@@ -11,8 +11,7 @@ completeness, and well-formedness proofs.
 
 namespace Freiwire.F2Z.Examples.Modular
 
-open Std.Do
-open scoped Std.Do
+open Std.WP Lean.Order Std.Internal.Order
 
 @[simp] theorem intCastRingHom_apply {R : Type} [Ring R] (x : Int) :
     Int.castRingHom R x = (x : R) := rfl
