@@ -79,7 +79,6 @@ def U.sum5Doubled1 (a b c d e : U 32) (x2 : LC ℤ) : Circuit (U 32) :=
 def U.sum5Doubled2 (a b c d e : U 32) (x2 y2 : LC ℤ) : Circuit (U 32) :=
   U.sumDoubled32 #[a, b, c, d, e] #[x2, y2]
 
-set_option backward.do.legacy true in
 def permCircuit (m : Vector (Word 32) 16)
     (s : Vector (Word 32) 8) :
     Circuit (Vector (U 32) 8) := do
