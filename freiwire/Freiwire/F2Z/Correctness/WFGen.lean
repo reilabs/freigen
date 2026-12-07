@@ -481,8 +481,12 @@ private def transparentWrapper? (target : Expr) : Option Name :=
         none
   | none => none
 
+/-- Close the goal by a hypothesis or by `rfl`. The hypothesis search runs at instance transparency:
+it tries every local fact against every goal, and a failed match at default transparency can unfold
+large constants (the P256 field elements) before giving up. `rfl` keeps default transparency, since
+relations such as `WF.LCEq` only become equalities after unfolding. -/
 private def tryRflOrAssumption (goal : MVarId) : MetaM Bool := do
-  if ← goal.assumptionCore then return true
+  if ← withTransparency .instances goal.assumptionCore then return true
   if let some _ ← observing? goal.refl then return true
   return false
 
@@ -528,6 +532,7 @@ private def tryLocalLogic (cache : LocalRuleCache)
   -- newest-first usually finds the needed component immediately and avoids
   -- repeatedly traversing all weaker prefixes of a long bind chain.
   let lctx ← getLCtx
+  let mut candidates : Array Expr := #[]
   for fvarId in lctx.getFVarIds.reverse do
     let localDecl := lctx.get! fvarId
     unless ← isProp localDecl.type do continue
@@ -543,9 +548,16 @@ private def tryLocalLogic (cache : LocalRuleCache)
           pure rules
     let matching ← rules.filterM fun rule =>
       return conclusionHead? (← inferType rule) == targetHead
-    let ordered := matching ++ rules.filter fun rule => !matching.contains rule
-    for rule in ordered do
-      if let some goals ← observing? do
+    candidates := candidates ++ matching ++ rules.filter fun rule => !matching.contains rule
+  -- Most candidates do not fit the goal, and a failed `apply` at default transparency unfolds the
+  -- relations on both sides before giving up. Look for a fit at instance transparency first, and
+  -- fall back to default transparency only when no candidate fits there. A conjunction gets no
+  -- fallback: `solve` splits it next, and its components get their own search.
+  let transparencies := if targetHead == some ``And then [TransparencyMode.instances]
+    else [.instances, .default]
+  for transparency in transparencies do
+    for rule in candidates do
+      if let some goals ← observing? <| withTransparency transparency do
         goal.apply rule { newGoals := .all, synthAssignedInstances := true }
       then
         return some goals

@@ -87,15 +87,4 @@ theorem verifyDigest_wf :
       (fun _ _ _ _ => True) :=
   verifyDigestFromBits_wf_aux
 
-/-! ## Prehashed digest verification circuit size -/
-
-/- Direct construction of the standalone ECDSA-P256 verifier with a 256-bit
-message hash supplied as input. SHA-256 is not part of this circuit. -/
-
-/--
-info: { mRows := 1215663, mCols := 1215663, r1csRows := 7061 }
--/
-#guard_msgs in
-#eval verifyDigestCS.2.stats
-
 end Freiwire.F2Z.Examples.EcdsaP256

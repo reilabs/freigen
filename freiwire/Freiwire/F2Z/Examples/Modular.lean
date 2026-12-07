@@ -168,9 +168,12 @@ theorem mul_wf {n : Nat} (p : Params n) :
       (fun input => mul p input.1 input.2) (Elem.WFRel (p := p)) := by
   wfgen' using [U.fromWord_wf_rel] unfold [mul, Elem.WFRel]
   case vc1 =>
-    simp_all [WF.LCEq, U.WFRel, WF.RealizesBools, WF.evalArgs,
-      LC.eval_add, LC.eval_nsmul]
-    grind
+    rename_i _ _ _ _ _ hfirst hsecond hB
+    have h2 := hsecond leftVal rightVal hB
+    have h1 := (hfirst leftVal rightVal h2.1).2.1
+    have h2' := h2.2.1
+    unfold WF.LCEq at h1 h2' ⊢
+    simp only [LC.eval_add, LC.eval_nsmul, h1, h2']
   case vc2 outBitsL outBitsR B =>
     rename_i qL qR
     have hp := outBitsR leftVal rightVal B
@@ -363,9 +366,12 @@ theorem mul_wf {n : Nat} (p : Params n) :
       (fun input => mul p input.1 input.2) Rep.WFRel := by
   wfgen' using [U.fromWord_wf_rel] unfold [mul, Rep.WFRel]
   case vc1 =>
-    simp_all [WF.LCEq, U.WFRel, WF.RealizesBools, WF.evalArgs,
-      LC.eval_add, LC.eval_nsmul]
-    grind
+    rename_i _ _ _ _ _ hfirst hsecond hB
+    have h2 := hsecond leftVal rightVal hB
+    have h1 := (hfirst leftVal rightVal h2.1).2.1
+    have h2' := h2.2.1
+    unfold WF.LCEq at h1 h2' ⊢
+    simp only [LC.eval_add, LC.eval_nsmul, h1, h2']
   case vc2 outBitsL outBitsR B =>
     rename_i qL qR
     have hp := outBitsR leftVal rightVal B
@@ -412,8 +418,10 @@ theorem mulSubToElem_wf {n : Nat} (p : Params n) :
   wfgen' using [U.fromWord_wf_rel]
     unfold [mulSubToElem, Rep.WFRel, Elem.WFRel]
   case vc1 =>
-    simp_all [WF.LCEq, U.WFRel, WF.RealizesBools, WF.evalArgs]
-    grind
+    rename_i _ _ _ _ _ hfirst hsecond hB
+    have hb : left.2.2.bound = right.2.2.bound :=
+      (hfirst leftVal rightVal (hsecond leftVal rightVal hB).1).1.1.2.2.1
+    simp only [LC.eval_ofConst, hb]
   case vc2 outBitsL outBitsR B =>
     rename_i qL qR
     have hp := outBitsR leftVal rightVal B
@@ -450,7 +458,11 @@ theorem divide_wf {n : Nat} (p : Params n) :
     simpa only [zero_add] using
       Aux.WF.wordSlice_lceq_of_common_realizes
         (Aux.WF.common_realizes_of_hint h) 0 n (by omega) i
-  all_goals simp_all [WF.LCEq, WF.ArgsEq, WF.evalArgs]
+  all_goals
+    rename_i h
+    obtain ⟨⟨_, h1⟩, hb2, h2⟩ := h
+    unfold WF.LCEq at h1 h2
+    simp only [WF.ArgsEq, WF.evalArgs, h1, h2, hb2]
 
 theorem assertMulEq_wf {n : Nat} (p : Params n) :
     WF.GadgetSpec
@@ -466,8 +478,15 @@ theorem assertMulEq_wf {n : Nat} (p : Params n) :
     apply WF.Rel.assertR1C_pure
     all_goals intro lv rv hB
     all_goals have h := hrel lv rv hB
-    all_goals simp_all [WF.LCEq, U.WFRel, WF.evalArgs,
-      LC.eval_add, LC.eval_sub, LC.eval_nsmul, LC.eval_ofConst]
+    case ha => exact h.1.1.1.2
+    case hb => exact h.1.1.2.1.2
+    case hc =>
+      have e : WF.LCEq lv.int rv.int left.2.2.intVal right.2.2.intVal := h.1.1.2.2.2
+      have hb : left.2.2.bound = right.2.2.bound := h.1.1.2.2.1
+      have eq : WF.LCEq lv.int rv.int outL.intVal outR.intVal := h.2.1
+      unfold WF.LCEq at e eq ⊢
+      simp only [LC.eval_add, LC.eval_sub, LC.eval_nsmul, LC.eval_ofConst, e, eq, hb]
+    case hpost => trivial
   case vc2 =>
     rename_i h
     simpa only [zero_add] using

@@ -301,17 +301,18 @@ theorem ofElems_valid {P : P256.Projective} (hP : P.Valid ρ) :
   case vc52 => exact 2
   case vc56 => exact 1
   all_goals first
-    | exact hP'
+    | with_reducible exact hP'
+    | with_reducible assumption
     | simpa using hP'
-    | assumption
     | skip
   rename Fin 16 => i
   fin_cases i <;>
     dsimp only [Fin.isValue, Fin.getElem_fin, Vector.getElem_mk,
       List.getElem_toArray, List.getElem_cons_succ, List.getElem_cons_zero] <;>
     first
+    | with_reducible assumption
     | simpa using hP'
-    | simp_all [P256.AffineSlope.infinity,
+    | simp [P256.AffineSlope.infinity,
         P256.Reference.NormalizedRep, P256.Reference.Represents,
         P256.Reference.circuitCoordinates,
         P256.Reference.coordinates]
@@ -350,14 +351,13 @@ theorem ofElems_valid {P : P256.Projective} (hP : P.Valid ρ) :
     fin_cases i <;>
       dsimp only [Fin.isValue, Fin.getElem_fin, Vector.getElem_mk,
         List.getElem_toArray, List.getElem_cons_succ,
-        List.getElem_cons_zero] <;>
-      first
-      | exact hInfinityValid
-      | exact hPvalid'
-      | simpa using hP'
-      | simp_all [P256.AffineSlope.infinity,
-          P256.Reference.NormalizedRep, P256.Reference.Represents,
-          P256.Reference.circuitCoordinates, P256.Reference.coordinates]
+        List.getElem_cons_zero]
+  vcgen_trivial
+  all_goals first
+    | simpa using hP'
+    | simp [P256.AffineSlope.infinity,
+        P256.Reference.NormalizedRep, P256.Reference.Represents,
+        P256.Reference.circuitCoordinates, P256.Reference.coordinates]
 
 def IndicatorsSpec {n : Nat} (ρ : WF.Valuation) (digit : LC ℤ)
     (out : U n) : Prop :=
@@ -1405,10 +1405,10 @@ private theorem natCast_eq_cast {R : Type} [NatCast R] (n : ℕ) :
       omega
     simpa only [hjhi', hjlo', hjg'] using And.intro hqhi (And.intro hqlo hg)
   all_goals first
-    | exact WindowByteSpec.nonneg ‹_›
-    | exact WindowByteSpec.lt ‹_›
-    | exact WindowDigitSpec.nonneg ‹_›
-    | exact WindowDigitSpec.lt ‹_›
+    | exact WindowByteSpec.nonneg (by with_reducible assumption)
+    | exact WindowByteSpec.lt (by with_reducible assumption)
+    | exact WindowDigitSpec.nonneg (by with_reducible assumption)
+    | exact WindowDigitSpec.lt (by with_reducible assumption)
     | exact htableValid _
     | exact htable _
 
