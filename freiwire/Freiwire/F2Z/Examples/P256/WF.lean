@@ -305,8 +305,8 @@ theorem activateSlopeOperands_wf_aux :
       SlopeOperands.WFRel, ofElem, Modular.Lazy.ofElem,
       Modular.Lazy.Rep.WFRel]
   all_goals simp_all [Modular.Lazy.Rep.WFRel, WF.LCEq]
-  all_goals try exact zero_intVal_eval_eq leftVal rightVal
-  all_goals try exact one_intVal_eval_eq leftVal rightVal
+  all_goals try with_reducible exact zero_intVal_eval_eq leftVal rightVal
+  all_goals try with_reducible exact one_intVal_eval_eq leftVal rightVal
 
 theorem selectSlopeOperands_wf_aux :
     WF.GadgetSpec
@@ -384,7 +384,7 @@ theorem selectAddOutput_wf_aux :
     unfold [selectAddOutput, Point.WFRel, AddControl.WFRel,
       ofElem, Modular.Lazy.ofElem, Modular.Lazy.Rep.WFRel]
   all_goals simp_all [Modular.Lazy.Rep.WFRel, WF.LCEq, LC.eval_add]
-  all_goals try exact zero_intVal_eval_eq leftVal rightVal
+  all_goals try with_reducible exact zero_intVal_eval_eq leftVal rightVal
   all_goals grind
 
 theorem addComplete_wf_aux :
