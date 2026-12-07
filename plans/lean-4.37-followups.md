@@ -18,37 +18,23 @@ Each of these has an item below that removes it.
 
 | Where | What | Removed by |
 |---|---|---|
-| `freiwire/.../Sha256/{Impl,Proofs,Model}.lean`: `permCircuit`, `structured`, `perm` | `set_option backward.do.legacy true in` | 1 |
-| `freiwire/.../EcdsaP256/Lemmas.lean`: `materializeMultiples_sound` | `set_option backward.isDefEq.respectTransparency.types false in` | 1 |
 | `freiwire/lakefile.lean` | `allowNonModules := true` | 4 |
 | `Freigen/Ast/Defs.lean` (`Expr.denoteCo`), `Freigen/Eff.lean` (`Step.Tag`) | rc2 match-equation workarounds | 10 |
 | about 20 type-level defs | `@[implicit_reducible]` | 5 (maybe) |
 
 ---
 
-## 1. Remove the port stopgaps
+## 1. Remove the port stopgaps — DONE
 
-**SHA256 `do` legacy flag.** The proofs `structured_eq` and `hroundRaw` relied
-on `rfl` between two `do` blocks. That holds only under the old elaborator, so
-`permCircuit`, `structured` and `perm` are pinned to it. The benchmarked
-`permCircuit` therefore still uses the old `MProd`/`forIn` encoding.
-- Restate the proofs so they do not need the two `do` blocks to elaborate to
-  the same term. Prove a `forIn'` or step lemma, or go through `vcgen` (item 2).
-- An attempt that changed `for hi : i in [16:64]` to `for i in` broke the
-  `mvcgen` invariants. The range form matters; see item 7.
-- Done when: the three `set_option` lines are gone and `lake build` passes.
-
-**ECDSA transparency flag.** After `fin_cases i`, the `Decidable` instance of
-each `ite` still holds the unreduced `#v[…][⟨k, _⟩]` while `simp` rewrites the
-condition. Since 4.33 the two no longer agree at `implicit` transparency, so
-`simp_all` fails with "max steps" or leaves goals open.
-- Options: rewrite the table lookup (for example with `Vector.getElem_mk` or
-  `List.getElem_cons_succ`) before `fin_cases`, state the per-index facts via
-  `Fin.forall_fin_succ`, or use `decide := true` / `split_ifs` before
-  `simp_all`.
-- Open question: this proof passed before the merge with main (#24), and #24
-  only renamed things in this file. Find out what upstream change exposed it.
-- Done when: the `set_option` is gone.
+- **SHA256 `do` legacy flag.** `RoundState` was a nest of `MProd` that copied
+  the old elaborator's loop-state encoding. Making it nested `Prod`, the new
+  encoding, makes `structured_eq` hold by `rfl` again. All three
+  `backward.do.legacy` flags are gone.
+- **ECDSA transparency flag.** In `materializeMultiples_sound`, a
+  `dsimp only [Fin.getElem_fin, Vector.getElem_mk, List.getElem_toArray,
+  List.getElem_cons_succ, …]` after `fin_cases` reduces the vector lookup,
+  including inside the `Decidable` instances. `simp_all` then closes the goals
+  without the `respectTransparency.types` flag.
 
 ## 2. Port `mvcgen` to `vcgen`
 
@@ -127,9 +113,8 @@ Done when: each marking is replaced or kept with a one-line justification.
 
 There are 48 `Std.Legacy.Range` uses and 20 `[a:b]` loops, against 37 new
 `a...<b` ranges. The two forms differ in `forIn` vs `forIn'` and in their
-membership proofs. That difference is part of why the SHA proofs (item 1)
-were fragile. Use `a...<b` throughout, with the `Rco` lemmas already in
-`Freigen/Ast/Loop.lean`. Do this together with item 1.
+membership proofs. Use `a...<b` throughout, with the `Rco` lemmas already in
+`Freigen/Ast/Loop.lean`.
 
 ## 8. Lake and CI
 

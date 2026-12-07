@@ -267,10 +267,6 @@ theorem ofElems_valid {P : P256.Projective} (hP : P.Valid ρ) :
     rfl, Modular.Lazy.ofElem_valid P256.base hP.2.1, hP.2.1.2,
     by simp [P256.AffineSlope.ofElems]⟩
 
--- After `fin_cases`, each `ite`'s `Decidable` instance still mentions the unreduced
--- `#v[…][⟨k, _⟩]` while `simp` rewrites the proposition; since Lean 4.33 the two no longer
--- agree at `implicit` transparency and `simp_all` cannot close the goals.
-set_option backward.isDefEq.respectTransparency.types false in
 @[spec] theorem materializeMultiples_sound {P : P256.Projective}
     {q : P256.Reference.Point}
     (hP : P256.Reference.Represents ρ
@@ -292,10 +288,13 @@ set_option backward.isDefEq.respectTransparency.types false in
     | assumption
     | skip
   all_goals intro i
-  all_goals fin_cases i <;> simp_all [P256.AffineSlope.infinity,
-    P256.Reference.NormalizedRep, P256.Reference.Represents,
-    P256.Reference.circuitCoordinates,
-    P256.Reference.coordinates]
+  all_goals fin_cases i <;>
+    dsimp only [Fin.isValue, Fin.getElem_fin, Vector.getElem_mk,
+      List.getElem_toArray, List.getElem_cons_succ, List.getElem_cons_zero] <;>
+    simp_all [P256.AffineSlope.infinity,
+      P256.Reference.NormalizedRep, P256.Reference.Represents,
+      P256.Reference.circuitCoordinates,
+      P256.Reference.coordinates]
 
 @[spec] theorem materializeMultiples_complete {P : P256.Projective}
     {q : P256.Reference.Point}
