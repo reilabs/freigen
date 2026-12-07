@@ -13,25 +13,25 @@ results.
 
 namespace Freiwire.F2Z.Examples.Modular
 
-open Std.Do
-open scoped Std.Do
+open Std.WP Lean.Order Std.Internal.Order
+set_option experimental.vcgen true
 
 variable {n : Nat} (p : Params n)
 
 @[spec] theorem assertLt_sound {bound : Nat} {x : U n}
     (hvalid : x.Valid ρ) :
-    ⦃⌜True⌝⦄ Sound.interp ρ (assertLt (n := n) bound x)
-    ⦃⇓ _ => ⌜x.intVal.eval ρ.int < bound⌝⦄ := by
+    ⦃True⦄ Sound.interp ρ (assertLt (n := n) bound x)
+    ⦃fun _ => x.intVal.eval ρ.int < bound⦄ := by
   unfold assertLt
   rw [Sound.interp_bind]
-  apply Triple.bind
-    (Q := fun slack => ⌜slack.Valid ρ ∧
+  apply Triple.bind _ _
+    (fun slack => slack.Valid ρ ∧
       slack.intVal.eval ρ.int =
-        (LC.ofConst ((bound : Int) - 1) - x.intVal).eval ρ.int⌝)
+        (LC.ofConst ((bound : Int) - 1) - x.intVal).eval ρ.int)
   case hx => exact U.fromInt_sound
   case hf =>
     intro slack
-    mvcgen
+    vcgen
     rename_i hslack
     have hnonneg := U.intVal_nonneg slack hslack.1
     simp only [LC.eval_sub, LC.eval_ofConst] at hslack
@@ -40,14 +40,14 @@ variable {n : Nat} (p : Params n)
 @[spec] theorem assertLt_complete {bound : Nat} {x : U n}
     (hvalid : x.Valid ρ) (hbound : bound ≤ 2 ^ n)
     (hlt : x.intVal.eval ρ.int < bound) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (assertLt (n := n) bound x)
-    ⦃⇓ _ => ⌜x.intVal.eval ρ.int < bound⌝⦄ := by
+    ⦃True⦄ Complete.interp ρ (assertLt (n := n) bound x)
+    ⦃fun _ => x.intVal.eval ρ.int < bound⦄ := by
   unfold assertLt
   rw [Complete.interp_bind]
-  apply Triple.bind
-    (Q := fun slack => ⌜slack.Valid ρ ∧
+  apply Triple.bind _ _
+    (fun slack => slack.Valid ρ ∧
       slack.intVal.eval ρ.int =
-        (LC.ofConst ((bound : Int) - 1) - x.intVal).eval ρ.int⌝)
+        (LC.ofConst ((bound : Int) - 1) - x.intVal).eval ρ.int)
   case hx =>
     apply U.fromInt_complete
     · simp only [LC.eval_sub, LC.eval_ofConst]
@@ -60,7 +60,8 @@ variable {n : Nat} (p : Params n)
       omega
   case hf =>
     intro slack
-    mvcgen
+    vcgen
+    vcgen_trivial
 
 theorem assertLt_wf :
     WF.GadgetSpec
@@ -71,25 +72,30 @@ theorem assertLt_wf :
   intro left right
   wfgen' using [U.fromInt_wf_full]
 @[spec] theorem ofU_sound {x : U n} (hx : x.Valid ρ) :
-    ⦃⌜True⌝⦄ Sound.interp ρ (ofU p x)
-    ⦃⇓ out => ⌜out.Valid ρ ∧ out.val = x⌝⦄ := by
-  mvcgen [ofU, Elem.Valid]
+    ⦃True⦄ Sound.interp ρ (ofU p x)
+    ⦃fun out => out.Valid ρ ∧ out.val = x⦄ := by
+  unfold ofU Elem.Valid
+  vcgen
+  vcgen_trivial
 
 @[spec] theorem ofU_complete {x : U n} (hx : x.Valid ρ)
     (hlt : x.intVal.eval ρ.int < p.modulus) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (ofU p x)
-    ⦃⇓ out => ⌜out.Valid ρ ∧ out.val = x⌝⦄ := by
-  mvcgen [ofU, Elem.Valid]
-  case hbound => exact p.fits
+    ⦃True⦄ Complete.interp ρ (ofU p x)
+    ⦃fun out => out.Valid ρ ∧ out.val = x⦄ := by
+  unfold ofU Elem.Valid
+  vcgen
+  vcgen_trivial
+  exact p.fits
 
 theorem ofU_wf :
     WF.GadgetSpec U.WFRel (ofU p) (Elem.WFRel (p := p)) := by
   wfgen' using [assertLt_wf] unfold [ofU, Elem.WFRel]
 @[spec] theorem assertEq_sound {x y : Elem p} :
-    ⦃⌜True⌝⦄ Sound.interp ρ (assertEq p x y)
-    ⦃⇓ _ => ⌜x.evalNat ρ = y.evalNat ρ⌝⦄ := by
-  mvcgen [assertEq]
-  intro h
+    ⦃True⦄ Sound.interp ρ (assertEq p x y)
+    ⦃fun _ => x.evalNat ρ = y.evalNat ρ⦄ := by
+  unfold assertEq
+  vcgen
+  rename_i h
   simp only [LC.eval_zero, zero_mul, LC.eval_sub] at h
   unfold Elem.evalNat
   have he : x.val.intVal.eval ρ.int = y.val.intVal.eval ρ.int := by omega
@@ -98,16 +104,16 @@ theorem ofU_wf :
 @[spec] theorem assertEq_complete {x y : Elem p}
     (heq : x.evalNat ρ = y.evalNat ρ)
     (hx : x.Valid ρ) (hy : y.Valid ρ) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (assertEq p x y)
-    ⦃⇓ _ => ⌜x.evalNat ρ = y.evalNat ρ⌝⦄ := by
+    ⦃True⦄ Complete.interp ρ (assertEq p x y)
+    ⦃fun _ => x.evalNat ρ = y.evalNat ρ⦄ := by
   have hz : x.val.intVal.eval ρ.int - y.val.intVal.eval ρ.int = 0 := by
     rw [← Elem.evalNat_cast (p := p) hx,
       ← Elem.evalNat_cast (p := p) hy, heq]
     simp
-  mvcgen [assertEq]
-  constructor
-  · simpa only [LC.eval_zero, zero_mul, LC.eval_sub] using hz.symm
-  · exact heq
+  unfold assertEq
+  vcgen
+  vcgen_trivial
+  simpa only [LC.eval_zero, zero_mul, LC.eval_sub] using hz.symm
 
 theorem assertEq_wf :
     WF.GadgetSpec
@@ -179,15 +185,15 @@ theorem mul_wf {n : Nat} (p : Params n) :
   all_goals simp_all [U.WFRel, WF.LCEq, WF.ArgsEq, WF.evalArgs]
 
 @[spec] theorem mul_sound_zmod {x y : Elem p} :
-    ⦃⌜True⌝⦄ Sound.interp ρ (mul p x y)
-    ⦃⇓ out => ⌜out.val.Valid ρ ∧
+    ⦃True⦄ Sound.interp ρ (mul p x y)
+    ⦃fun out => out.val.Valid ρ ∧
       Lazy.evalElemZMod p out ρ =
-        Lazy.evalElemZMod p x ρ * Lazy.evalElemZMod p y ρ⌝⦄ := by
-  mvcgen [mul, Lazy.evalElemZMod]
-  intro bits
-  mvcgen
-  rename_i r hr q hq heq
-  refine ⟨hr.1, ?_⟩
+        Lazy.evalElemZMod p x ρ * Lazy.evalElemZMod p y ρ⦄ := by
+  unfold mul Lazy.evalElemZMod
+  dsimp only
+  vcgen
+  all_goals rename_i _ r hr hq heq
+  case vc1 => exact hr.1
   have hcast := congrArg (fun z : Int => (z : ZMod p.modulus)) heq
   simp only [LC.eval_add, LC.eval_nsmul, nsmul_eq_mul, Int.cast_mul,
     Int.cast_add, Int.cast_natCast, ZMod.natCast_self, zero_mul,
@@ -196,11 +202,13 @@ theorem mul_wf {n : Nat} (p : Params n) :
 
 @[spec] theorem mul_complete_zmod {x y : Elem p}
     (hx : x.Valid ρ) (hy : y.Valid ρ) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (mul p x y)
-    ⦃⇓ out => ⌜out.Valid ρ ∧
+    ⦃True⦄ Complete.interp ρ (mul p x y)
+    ⦃fun out => out.Valid ρ ∧
       Lazy.evalElemZMod p out ρ =
-        Lazy.evalElemZMod p x ρ * Lazy.evalElemZMod p y ρ⌝⦄ := by
-  mvcgen [mul]
+        Lazy.evalElemZMod p x ρ * Lazy.evalElemZMod p y ρ⦄ := by
+  unfold mul
+  dsimp only
+  vcgen
   let a := x.val.intVal.eval ρ.int
   let b := y.val.intVal.eval ρ.int
   let value := a.toNat * b.toNat
@@ -209,9 +217,7 @@ theorem mul_wf {n : Nat} (p : Params n) :
   refine ⟨bits, ?_, ?_⟩
   · simp [WF.interpHint, WF.evalArgs, Modular.Elem.nonneg p hx,
       Modular.Elem.nonneg p hy, bits, Aux.quotientBits, value, a, b]
-  · mvcgen
-    rename_i r hr q hq
-    have hrFit : value % p.modulus < 2 ^ n :=
+  · have hrFit : value % p.modulus < 2 ^ n :=
       (Nat.mod_lt _ p.positive).trans_le p.fits
     have haVal : a.toNat = x.evalNat ρ := by rfl
     have hbVal : b.toNat = y.evalNat ρ := by rfl
@@ -233,24 +239,31 @@ theorem mul_wf {n : Nat} (p : Params n) :
       (totalWidth := 2 * n + 2) (n := n) (quotientWidth := n + 2)
       (low := value % p.modulus) (high := value / p.modulus)
       (by omega) hqFit ρ
-    have hrVal : r.intVal.eval ρ.int = (value % p.modulus : Nat) := by
-      rw [U.Rel.intVal hr, hrWord]
-    have hqVal : q.intVal.eval ρ.int = (value / p.modulus : Nat) := by
-      rw [U.Rel.intVal hq, hqWord]
     have haInt : (a.toNat : Int) = a :=
       Int.toNat_of_nonneg (Modular.Elem.nonneg p hx)
     have hbInt : (b.toNat : Int) = b :=
       Int.toNat_of_nonneg (Modular.Elem.nonneg p hy)
-    constructor
-    · simp only [LC.eval_add, LC.eval_nsmul, nsmul_eq_mul,
+    apply wp_of_triple
+    vcgen
+    all_goals
+      rename U (n + 2) => q
+      rename U n => r
+      rename_i hr hq
+      have hrVal : r.intVal.eval ρ.int = (value % p.modulus : Nat) := by
+        rw [U.Rel.intVal hr, hrWord]
+      have hqVal : q.intVal.eval ρ.int = (value / p.modulus : Nat) := by
+        rw [U.Rel.intVal hq, hqWord]
+    case vc1 =>
+      simp only [LC.eval_add, LC.eval_nsmul, nsmul_eq_mul,
         hrVal, hqVal]
       change a * b = _
       rw [← haInt, ← hbInt]
       exact_mod_cast (Nat.mod_add_div value p.modulus).symm
-    · mvcgen
-      refine ⟨⟨hr.1, ?_⟩, ?_⟩
-      · rw [hrVal]
-        exact_mod_cast Nat.mod_lt value p.positive
+    case vc2 =>
+      refine ⟨hr.1, ?_⟩
+      rw [hrVal]
+      exact_mod_cast Nat.mod_lt value p.positive
+    case vc3 =>
       unfold Lazy.evalElemZMod
       have heq : a * b =
           (value % p.modulus : Nat) +
@@ -261,38 +274,37 @@ theorem mul_wf {n : Nat} (p : Params n) :
       simpa [hrVal, value, a, b] using hcast.symm
 
 @[spec] theorem reduceSmall_sound_zmod {x : LC ℤ} :
-    ⦃⌜True⌝⦄ Sound.interp ρ (reduceSmall p x)
-    ⦃⇓ out => ⌜out.val.Valid ρ ∧
+    ⦃True⦄ Sound.interp ρ (reduceSmall p x)
+    ⦃fun out => out.val.Valid ρ ∧
       Lazy.evalElemZMod p out ρ =
-        Int.castRingHom (ZMod p.modulus) (x.eval ρ.int)⌝⦄ := by
-  mvcgen [reduceSmall, Lazy.evalElemZMod]
-  intro bits
-  mvcgen
-  rename_i r hr q hq heq
-  refine ⟨hr.1, ?_⟩
+        Int.castRingHom (ZMod p.modulus) (x.eval ρ.int)⦄ := by
+  unfold reduceSmall Lazy.evalElemZMod
+  dsimp only
+  vcgen
+  all_goals rename_i _ r hr hq heq
+  case vc1 => exact hr.1
   have hcast := congrArg (fun z : Int => (z : ZMod p.modulus)) heq
   simp only [LC.eval_zero, LC.eval_sub, LC.eval_add, LC.eval_nsmul, nsmul_eq_mul,
     Int.cast_sub, Int.cast_add, Int.cast_mul, Int.cast_natCast,
     ZMod.natCast_self, zero_mul, add_zero] at hcast
-  unfold Lazy.evalElemZMod
   exact (sub_eq_zero.mp (by simpa using hcast.symm)).symm
 
 @[spec] theorem reduceSmall_complete_zmod {x : LC ℤ}
     (hx0 : 0 ≤ x.eval ρ.int)
     (hxBound : x.eval ρ.int < 4 * p.modulus) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (reduceSmall p x)
-    ⦃⇓ out => ⌜out.Valid ρ ∧
+    ⦃True⦄ Complete.interp ρ (reduceSmall p x)
+    ⦃fun out => out.Valid ρ ∧
       Lazy.evalElemZMod p out ρ =
-        Int.castRingHom (ZMod p.modulus) (x.eval ρ.int)⌝⦄ := by
-  mvcgen [reduceSmall]
+        Int.castRingHom (ZMod p.modulus) (x.eval ρ.int)⦄ := by
+  unfold reduceSmall
+  dsimp only
+  vcgen
   let a := x.eval ρ.int
   let bits := Aux.quotientBits (n + 2) n
     (a.toNat % p.modulus) (a.toNat / p.modulus)
   refine ⟨bits, ?_, ?_⟩
   · simp [WF.interpHint, WF.evalArgs, hx0, bits, Aux.quotientBits, a]
-  · mvcgen
-    rename_i r hr q hq
-    have hrFit : a.toNat % p.modulus < 2 ^ n :=
+  · have hrFit : a.toNat % p.modulus < 2 ^ n :=
       (Nat.mod_lt _ p.positive).trans_le p.fits
     have haVal : (a.toNat : Int) = a := Int.toNat_of_nonneg hx0
     have haBound : a.toNat < 4 * p.modulus := by
@@ -309,22 +321,29 @@ theorem mul_wf {n : Nat} (p : Params n) :
       (totalWidth := n + 2) (n := n) (quotientWidth := 2)
       (low := a.toNat % p.modulus) (high := a.toNat / p.modulus)
       (by omega) hqFit4 ρ
-    have hrVal : r.intVal.eval ρ.int = (a.toNat % p.modulus : Nat) := by
-      rw [U.Rel.intVal hr, hrWord]
-    have hqVal : q.intVal.eval ρ.int = (a.toNat / p.modulus : Nat) := by
-      rw [U.Rel.intVal hq, hqWord]
-    constructor
-    · simp only [LC.eval_zero, zero_mul, LC.eval_sub, LC.eval_add,
+    apply wp_of_triple
+    vcgen
+    all_goals
+      rename U 2 => q
+      rename U n => r
+      rename_i hr hq
+      have hrVal : r.intVal.eval ρ.int = (a.toNat % p.modulus : Nat) := by
+        rw [U.Rel.intVal hr, hrWord]
+      have hqVal : q.intVal.eval ρ.int = (a.toNat / p.modulus : Nat) := by
+        rw [U.Rel.intVal hq, hqWord]
+    case vc1 =>
+      simp only [LC.eval_zero, zero_mul, LC.eval_sub, LC.eval_add,
         LC.eval_nsmul, nsmul_eq_mul, hrVal, hqVal]
       apply Eq.symm
       apply sub_eq_zero.mpr
       change a = _
       rw [← haVal]
       exact_mod_cast (Nat.mod_add_div a.toNat p.modulus).symm
-    · mvcgen
-      refine ⟨⟨hr.1, ?_⟩, ?_⟩
-      · rw [hrVal]
-        exact_mod_cast Nat.mod_lt a.toNat p.positive
+    case vc2 =>
+      refine ⟨hr.1, ?_⟩
+      rw [hrVal]
+      exact_mod_cast Nat.mod_lt a.toNat p.positive
+    case vc3 =>
       unfold Lazy.evalElemZMod
       have heq : a = (a.toNat % p.modulus : Nat) +
           p.modulus * (a.toNat / p.modulus) := by
@@ -491,12 +510,12 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
   all_goals try grind
 
 @[spec] theorem mul_sound_zmod {x y : Rep p} :
-    ⦃⌜True⌝⦄ Sound.interp ρ (mul p x y)
-    ⦃⇓ out => ⌜MulZModSpec p ρ x y out⌝⦄ := by
-  mvcgen [mul, MulZModSpec, evalZMod]
-  intro bits
-  mvcgen
-  rename_i r q hr hq heq
+    ⦃True⦄ Sound.interp ρ (mul p x y)
+    ⦃fun out => MulZModSpec p ρ x y out⦄ := by
+  unfold mul MulZModSpec evalZMod
+  dsimp only
+  vcgen
+  rename_i _ r hr hq heq
   have hcast := congrArg (fun z : Int => (z : ZMod p.modulus)) heq
   simp only [LC.eval_add, LC.eval_nsmul, nsmul_eq_mul, Int.cast_mul,
     Int.cast_add, Int.cast_natCast, ZMod.natCast_self, zero_mul,
@@ -506,10 +525,12 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
 @[spec] theorem mul_complete_zmod {x y : Rep p}
     (hx : x.Valid ρ) (hy : y.Valid ρ)
     (hbound : x.bound * y.bound < 2 ^ quotientExtraBits) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (mul p x y)
-    ⦃⇓ out => ⌜MulZModSpec p ρ x y out ∧ out.Valid ρ ∧
-      out.bound = 2⌝⦄ := by
-  mvcgen [mul, MulZModSpec, evalZMod]
+    ⦃True⦄ Complete.interp ρ (mul p x y)
+    ⦃fun out => MulZModSpec p ρ x y out ∧ out.Valid ρ ∧
+      out.bound = 2⦄ := by
+  unfold mul MulZModSpec evalZMod
+  dsimp only
+  vcgen
   let a := x.intVal.eval ρ.int
   let b := y.intVal.eval ρ.int
   let value := a.toNat * b.toNat
@@ -518,9 +539,7 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
   refine ⟨bits, ?_, ?_⟩
   · simp [WF.interpHint, WF.evalArgs, hx.1, hy.1, bits,
       Aux.quotientBits, value, a, b]
-  · mvcgen
-    rename_i r hr q hq
-    have hrFit : value % p.modulus < 2 ^ n :=
+  · have hrFit : value % p.modulus < 2 ^ n :=
       (Nat.mod_lt _ p.positive).trans_le p.fits
     have hqFit : value / p.modulus < 2 ^ (n + quotientExtraBits) := by
       simpa [value, a, b] using Lazy.mul_quotient_fits p hx hy hbound
@@ -532,74 +551,77 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
       (totalWidth := 2 * n + quotientExtraBits) (n := n)
       (quotientWidth := n + quotientExtraBits) (low := value % p.modulus)
       (high := value / p.modulus) (by omega) hqFit ρ
-    have hrVal : r.intVal.eval ρ.int = (value % p.modulus : Nat) := by
-      rw [U.Rel.intVal hr, hrWord]
-    have hqVal : q.intVal.eval ρ.int = (value / p.modulus : Nat) := by
-      rw [U.Rel.intVal hq, hqWord]
     have haVal : a.toNat = a := by exact_mod_cast Int.toNat_of_nonneg hx.1
     have hbVal : b.toNat = b := by exact_mod_cast Int.toNat_of_nonneg hy.1
-    constructor
-    · simp only [LC.eval_add, LC.eval_nsmul, nsmul_eq_mul,
+    apply wp_of_triple
+    vcgen
+    all_goals
+      rename U (n + quotientExtraBits) => q
+      rename U n => r
+      rename_i hr hq
+      have hrVal : r.intVal.eval ρ.int = (value % p.modulus : Nat) := by
+        rw [U.Rel.intVal hr, hrWord]
+      have hqVal : q.intVal.eval ρ.int = (value / p.modulus : Nat) := by
+        rw [U.Rel.intVal hq, hqWord]
+    case vc1 =>
+      simp only [LC.eval_add, LC.eval_nsmul, nsmul_eq_mul,
         hrVal, hqVal, value, a, b]
       change a * b = _
       rw [← haVal, ← hbVal]
       exact_mod_cast (Nat.mod_add_div value p.modulus).symm
-    · mvcgen
-      constructor
-      · unfold MulZModSpec evalZMod
-        have heq : a * b =
-            (value % p.modulus : Nat) + p.modulus * (value / p.modulus) := by
-          rw [← haVal, ← hbVal]
-          exact_mod_cast (Nat.mod_add_div value p.modulus).symm
-        have hcast := congrArg (fun z : Int => (z : ZMod p.modulus)) heq
-        simpa [hrVal, value, a, b] using hcast.symm
-      · exact ⟨U.intVal_nonneg r hr.1, by
-          rw [hrVal]
-          have hmod := Nat.mod_lt value p.positive
-          push_cast
-          nlinarith [p.positive]⟩
+    case vc2 =>
+      have heq : a * b =
+          (value % p.modulus : Nat) + p.modulus * (value / p.modulus) := by
+        rw [← haVal, ← hbVal]
+        exact_mod_cast (Nat.mod_add_div value p.modulus).symm
+      have hcast := congrArg (fun z : Int => (z : ZMod p.modulus)) heq
+      simpa [hrVal, value, a, b] using hcast.symm
+    case vc3 =>
+      exact ⟨U.intVal_nonneg r hr.1, by
+        rw [hrVal]
+        have hmod := Nat.mod_lt value p.positive
+        push_cast
+        nlinarith [p.positive]⟩
 
 @[spec] theorem reduce_sound_zmod {x : Rep p} :
-    ⦃⌜True⌝⦄ Sound.interp ρ (reduce p x)
-    ⦃⇓ out => ⌜out.Valid ρ ∧
-      evalElemZMod p out ρ = evalZMod p x ρ⌝⦄ := by
-  mvcgen [reduce]
-  intro bits
-  mvcgen
-  rename_i r hr q hq
-  intro heq
-  intro houtVal
-  refine ⟨heq, ?_⟩
-  unfold evalElemZMod evalZMod
-  rw [houtVal]
-  have hcast := congrArg (fun z : Int => (z : ZMod p.modulus)) q
-  simp only [LC.eval_zero, zero_mul, LC.eval_sub, LC.eval_add,
-    LC.eval_nsmul, nsmul_eq_mul, Int.cast_sub, Int.cast_add,
-    Int.cast_mul, Int.cast_natCast, ZMod.natCast_self, zero_mul,
-    add_zero] at hcast
-  have hcast' := hcast.symm
-  simp only [Int.cast_zero] at hcast'
-  have hEq := (sub_eq_zero.mp hcast').symm
-  simpa [evalElemZMod, evalZMod, houtVal] using hEq
+    ⦃True⦄ Sound.interp ρ (reduce p x)
+    ⦃fun out => out.Valid ρ ∧
+      evalElemZMod p out ρ = evalZMod p x ρ⦄ := by
+  unfold reduce
+  dsimp only
+  vcgen
+  vcgen_trivial
   case vc2 =>
-    intro _
-    first
-    | exact (show U.Rel ρ _ _ from ‹U.Rel ρ _ _›).1
+    rename_i _ r hr hq hassert out hout
+    unfold evalElemZMod evalZMod
+    rw [hout.2]
+    have hcast := congrArg (fun z : Int => (z : ZMod p.modulus)) hassert
+    simp only [LC.eval_zero, zero_mul, LC.eval_sub, LC.eval_add,
+      LC.eval_nsmul, nsmul_eq_mul, Int.cast_sub, Int.cast_add,
+      Int.cast_mul, Int.cast_natCast, ZMod.natCast_self, zero_mul,
+      add_zero] at hcast
+    have hcast' := hcast.symm
+    simp only [Int.cast_zero] at hcast'
+    have hEq := (sub_eq_zero.mp hcast').symm
+    simpa [evalElemZMod, evalZMod, hout.2] using hEq
+  case vc3 =>
+    rename_i _ r hr hq _
+    exact hr.1
 
 @[spec] theorem reduce_complete_zmod {x : Rep p}
     (hx : x.Valid ρ) (hbound : x.bound < 2 ^ quotientExtraBits) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (reduce p x)
-    ⦃⇓ out => ⌜out.Valid ρ ∧
-      evalElemZMod p out ρ = evalZMod p x ρ⌝⦄ := by
-  mvcgen [reduce]
+    ⦃True⦄ Complete.interp ρ (reduce p x)
+    ⦃fun out => out.Valid ρ ∧
+      evalElemZMod p out ρ = evalZMod p x ρ⦄ := by
+  unfold reduce
+  dsimp only
+  vcgen
   let a := x.intVal.eval ρ.int
   let bits := Aux.quotientBits (2 * n + quotientExtraBits) n
     (a.toNat % p.modulus) (a.toNat / p.modulus)
   refine ⟨bits, ?_, ?_⟩
   · simp [WF.interpHint, WF.evalArgs, hx.1, bits, Aux.quotientBits, a]
-  · mvcgen
-    rename_i r hr q hq
-    have hrFit : a.toNat % p.modulus < 2 ^ n :=
+  · have hrFit : a.toNat % p.modulus < 2 ^ n :=
       (Nat.mod_lt _ p.positive).trans_le p.fits
     have haVal : (a.toNat : Int) = a := Int.toNat_of_nonneg hx.1
     have haBound : a.toNat < x.bound * p.modulus := by
@@ -618,12 +640,20 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
       (totalWidth := 2 * n + quotientExtraBits) (n := n)
       (quotientWidth := n + quotientExtraBits) (low := a.toNat % p.modulus)
       (high := a.toNat / p.modulus) (by omega) hqFit ρ
-    have hrVal : r.intVal.eval ρ.int = (a.toNat % p.modulus : Nat) := by
-      rw [U.Rel.intVal hr, hrWord]
-    have hqVal : q.intVal.eval ρ.int = (a.toNat / p.modulus : Nat) := by
-      rw [U.Rel.intVal hq, hqWord]
-    constructor
-    · simp only [LC.eval_zero, zero_mul, LC.eval_sub, LC.eval_add,
+    apply wp_of_triple
+    vcgen
+    vcgen_trivial
+    all_goals
+      rename U (n + quotientExtraBits) => q
+      rename U n => r
+      rename U.Rel ρ r _ => hr
+      rename U.Rel ρ q _ => hq
+      have hrVal : r.intVal.eval ρ.int = (a.toNat % p.modulus : Nat) := by
+        rw [U.Rel.intVal hr, hrWord]
+      have hqVal : q.intVal.eval ρ.int = (a.toNat / p.modulus : Nat) := by
+        rw [U.Rel.intVal hq, hqWord]
+    case vc1 =>
+      simp only [LC.eval_zero, zero_mul, LC.eval_sub, LC.eval_add,
         LC.eval_nsmul, nsmul_eq_mul, hrVal, hqVal]
       apply Eq.symm
       apply sub_eq_zero.mpr
@@ -631,25 +661,22 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
       rw [← haVal]
       simp only [Int.toNat_natCast]
       exact_mod_cast (Nat.mod_add_div a.toNat p.modulus).symm
-    · mvcgen
-      · exact hr.1
-      · rw [hrVal]
-        exact_mod_cast Nat.mod_lt a.toNat p.positive
-      · intro hout houtVal
-        refine ⟨hout, ?_⟩
-        unfold evalElemZMod evalZMod
-        rw [houtVal, hrVal, ← haVal]
-        simp [max_eq_left hx.1, a]
+    case vc3 out hout =>
+      unfold evalElemZMod evalZMod
+      rw [hout.2, hrVal, ← haVal]
+      simp [max_eq_left hx.1, a]
+    case vc4 => exact hr.1
+    case vc5 =>
+      rw [hrVal]
+      exact_mod_cast Nat.mod_lt a.toNat p.positive
 
 @[spec] theorem mulSubToElem_sound_zmod {x y target : Rep p} :
-    ⦃⌜True⌝⦄ Sound.interp ρ (mulSubToElem p x y target)
-    ⦃⇓ out => ⌜MulSubToElemZModSpec p ρ x y target out⌝⦄ := by
-  mvcgen [mulSubToElem, MulSubToElemZModSpec, evalZMod,
-    evalElemZMod]
-  intro bits
-  mvcgen
-  rename_i r q hr hq heq
-  rcases heq with ⟨_, heq⟩
+    ⦃True⦄ Sound.interp ρ (mulSubToElem p x y target)
+    ⦃fun out => MulSubToElemZModSpec p ρ x y target out⦄ := by
+  unfold mulSubToElem MulSubToElemZModSpec evalZMod evalElemZMod
+  dsimp only
+  vcgen
+  rename_i _ r hr hq heq
   have hcast := congrArg (fun z : Int => (z : ZMod p.modulus)) heq
   simp only [LC.eval_sub, LC.eval_add, LC.eval_nsmul, LC.eval_ofConst,
     nsmul_eq_mul, Int.cast_mul, Int.cast_add, Int.cast_sub,
@@ -661,10 +688,12 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
     (hx : x.Valid ρ) (hy : y.Valid ρ) (htarget : target.Valid ρ)
     (hbound : x.bound * y.bound + target.bound <
       2 ^ quotientExtraBits) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (mulSubToElem p x y target)
-    ⦃⇓ out => ⌜out.Valid ρ ∧
-      MulSubToElemZModSpec p ρ x y target out⌝⦄ := by
-  mvcgen [mulSubToElem]
+    ⦃True⦄ Complete.interp ρ (mulSubToElem p x y target)
+    ⦃fun out => out.Valid ρ ∧
+      MulSubToElemZModSpec p ρ x y target out⦄ := by
+  unfold mulSubToElem
+  dsimp only
+  vcgen
   let a := x.intVal.eval ρ.int
   let b := y.intVal.eval ρ.int
   let c := target.intVal.eval ρ.int
@@ -687,9 +716,7 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
   refine ⟨bits, ?_, ?_⟩
   · simp [WF.interpHint, WF.evalArgs, a, b, c, shifted, hcond',
       bits, Aux.quotientBits, value]
-  · mvcgen
-    rename_i r hr q hq
-    have hrFit : value % p.modulus < 2 ^ n :=
+  · have hrFit : value % p.modulus < 2 ^ n :=
       (Nat.mod_lt _ p.positive).trans_le p.fits
     have hvalue : (value : Int) = shifted :=
       Int.toNat_of_nonneg hshifted
@@ -739,47 +766,50 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
       (totalWidth := 2 * n + quotientExtraBits) (n := n)
       (quotientWidth := n + quotientExtraBits) (low := value % p.modulus)
       (high := value / p.modulus) (by omega) hqFit ρ
-    have hrVal : r.intVal.eval ρ.int = (value % p.modulus : Nat) := by
-      rw [U.Rel.intVal hr, hrWord]
-    have hqVal : q.intVal.eval ρ.int = (value / p.modulus : Nat) := by
-      rw [U.Rel.intVal hq, hqWord]
-    constructor
-    · simp only [LC.eval_add, LC.eval_sub, LC.eval_nsmul,
+    apply wp_of_triple
+    vcgen
+    all_goals
+      rename U (n + quotientExtraBits) => q
+      rename U n => r
+      rename U.Rel ρ r _ => hr
+      rename U.Rel ρ q _ => hq
+      have hrVal : r.intVal.eval ρ.int = (value % p.modulus : Nat) := by
+        rw [U.Rel.intVal hr, hrWord]
+      have hqVal : q.intVal.eval ρ.int = (value / p.modulus : Nat) := by
+        rw [U.Rel.intVal hq, hqWord]
+    case vc1 =>
+      simp only [LC.eval_add, LC.eval_sub, LC.eval_nsmul,
         LC.eval_ofConst, nsmul_eq_mul, hrVal, hqVal]
       have hdecomp : (value : Int) =
           ((value % p.modulus : Nat) : Int) +
             (p.modulus : Int) * ((value / p.modulus : Nat) : Int) := by
         exact_mod_cast (Nat.mod_add_div value p.modulus).symm
       dsimp [shifted, a, b, c] at hvalue
-      omega
-    · mvcgen
-      constructor
-      · exact ⟨hr.1, by
-          rw [hrVal]
-          exact_mod_cast Nat.mod_lt value p.positive⟩
-      · unfold MulSubToElemZModSpec evalElemZMod evalZMod
+      push_cast at hvalue hdecomp ⊢
+      linarith
+    case vc2 =>
+      exact ⟨hr.1, by
         rw [hrVal]
-        have hdecomp : (value : Int) =
-            ((value % p.modulus : Nat) : Int) +
-              (p.modulus : Int) * ((value / p.modulus : Nat) : Int) := by
-          exact_mod_cast (Nat.mod_add_div value p.modulus).symm
-        have hInt : (value % p.modulus : ZMod p.modulus) =
-            (a : ZMod p.modulus) * (b : ZMod p.modulus) -
-              (c : ZMod p.modulus) := by
-          have hshift := hvalue
-          dsimp [shifted] at hshift
-          have hcast := congrArg (Int.castRingHom (ZMod p.modulus)) hshift
-          simpa using hcast
-        simpa [a, b, c] using hInt
+        exact_mod_cast Nat.mod_lt value p.positive⟩
+    case vc3 =>
+      unfold MulSubToElemZModSpec evalElemZMod evalZMod
+      rw [hrVal]
+      have hInt : (value % p.modulus : ZMod p.modulus) =
+          (a : ZMod p.modulus) * (b : ZMod p.modulus) -
+            (c : ZMod p.modulus) := by
+        have hshift := hvalue
+        dsimp [shifted] at hshift
+        have hcast := congrArg (Int.castRingHom (ZMod p.modulus)) hshift
+        simpa using hcast
+      simpa [a, b, c] using hInt
 
 @[spec] theorem divide_sound_zmod {denominator numerator : Rep p} :
-    ⦃⌜True⌝⦄ Sound.interp ρ (divide p denominator numerator)
-    ⦃⇓ out => ⌜DivideZModSpec p ρ denominator numerator out⌝⦄ := by
-  mvcgen [divide, DivideZModSpec, evalZMod]
-  intro bits
-  mvcgen
-  rename_i value q hv hq heq
-  rcases heq with ⟨_, heq⟩
+    ⦃True⦄ Sound.interp ρ (divide p denominator numerator)
+    ⦃fun out => DivideZModSpec p ρ denominator numerator out⦄ := by
+  unfold divide DivideZModSpec evalZMod
+  dsimp only
+  vcgen
+  rename_i _ value hv hq heq
   have hcast := congrArg (fun z : Int => (z : ZMod p.modulus)) heq
   simp only [LC.eval_sub, LC.eval_add, LC.eval_nsmul, LC.eval_ofConst,
     nsmul_eq_mul, Int.cast_mul, Int.cast_add, Int.cast_sub,
@@ -794,10 +824,12 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
     (hden : evalZMod p denominator ρ ≠ 0)
     (hbound : denominator.bound + numerator.bound <
       2 ^ quotientExtraBits) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (divide p denominator numerator)
-    ⦃⇓ out => ⌜out.Valid ρ ∧
-      DivideZModSpec p ρ denominator numerator out ∧ out.bound = 2⌝⦄ := by
-  mvcgen [divide]
+    ⦃True⦄ Complete.interp ρ (divide p denominator numerator)
+    ⦃fun out => out.Valid ρ ∧
+      DivideZModSpec p ρ denominator numerator out ∧ out.bound = 2⦄ := by
+  unfold divide
+  dsimp only
+  vcgen
   let a := denominator.intVal.eval ρ.int
   let b := numerator.intVal.eval ρ.int
   have haNat : (a.toNat : Int) = a := Int.toNat_of_nonneg hdenominator.1
@@ -886,12 +918,10 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
     value (shifted.toNat / p.modulus)
   refine ⟨bits, ?_, ?_⟩
   · simp only [WF.evalArgs]
-    rw [ite_eq_left hdenominator.1, ite_eq_left hnumerator.1,
-      ite_eq_right hd, ite_eq_left hgcd, ite_eq_left hshifted]
+    rw [dite_eq_left hdenominator.1, dite_eq_left hnumerator.1,
+      dite_eq_right hd, dite_eq_left hgcd, dite_eq_left hshifted]
     rfl
-  · mvcgen
-    rename_i r hr q hq
-    have hvalueFit : value < 2 ^ n :=
+  · have hvalueFit : value < 2 ^ n :=
       (Nat.mod_lt _ p.positive).trans_le p.fits
     have hshiftEq : (shifted.toNat : Int) = shifted :=
       Int.toNat_of_nonneg hshifted
@@ -947,33 +977,40 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
       (totalWidth := 2 * n + quotientExtraBits) (n := n)
       (quotientWidth := n + quotientExtraBits) (low := value)
       (high := shifted.toNat / p.modulus) (by omega) hqFit ρ
-    have hrVal : r.intVal.eval ρ.int = (value : Nat) := by
-      rw [U.Rel.intVal hr, hrWord]
-    have hqVal : q.intVal.eval ρ.int =
-        (shifted.toNat / p.modulus : Nat) := by
-      rw [U.Rel.intVal hq, hqWord]
-    have hshiftDvdNat : p.modulus ∣ shifted.toNat := by
-      rcases hshiftDvd with ⟨k, hk⟩
-      refine ⟨k.toNat, ?_⟩
-      have hk0 : 0 ≤ k := by
-        have hp : (0 : Int) < p.modulus := by exact_mod_cast p.positive
-        rw [hk] at hshifted
-        nlinarith
-      have hkNat : (k.toNat : Int) = k := Int.toNat_of_nonneg hk0
-      apply Int.ofNat_inj.mp
-      calc
-        (shifted.toNat : Int) = shifted := hshiftEq
-        _ = (p.modulus : Int) * k := hk
-        _ = (p.modulus : Int) * (k.toNat : Int) := by rw [hkNat]
-        _ = ((p.modulus * k.toNat : Nat) : Int) := by norm_num
-    have hshiftDecomp : (shifted.toNat : Int) =
-        (p.modulus : Int) * (shifted.toNat / p.modulus : Nat) := by
-      have hnat := Nat.mod_add_div shifted.toNat p.modulus
-      rw [Nat.mod_eq_zero_of_dvd hshiftDvdNat] at hnat
-      simp only [zero_add] at hnat
-      exact_mod_cast hnat.symm
-    constructor
-    · simp only [LC.eval_add, LC.eval_sub, LC.eval_nsmul,
+    apply wp_of_triple
+    vcgen
+    all_goals
+      rename U (n + quotientExtraBits) => q
+      rename U n => r
+      rename U.Rel ρ r _ => hr
+      rename U.Rel ρ q _ => hq
+      have hrVal : r.intVal.eval ρ.int = (value : Nat) := by
+        rw [U.Rel.intVal hr, hrWord]
+      have hqVal : q.intVal.eval ρ.int =
+          (shifted.toNat / p.modulus : Nat) := by
+        rw [U.Rel.intVal hq, hqWord]
+      have hshiftDvdNat : p.modulus ∣ shifted.toNat := by
+        rcases hshiftDvd with ⟨k, hk⟩
+        refine ⟨k.toNat, ?_⟩
+        have hk0 : 0 ≤ k := by
+          have hp : (0 : Int) < p.modulus := by exact_mod_cast p.positive
+          rw [hk] at hshifted
+          nlinarith
+        have hkNat : (k.toNat : Int) = k := Int.toNat_of_nonneg hk0
+        apply Int.ofNat_inj.mp
+        calc
+          (shifted.toNat : Int) = shifted := hshiftEq
+          _ = (p.modulus : Int) * k := hk
+          _ = (p.modulus : Int) * (k.toNat : Int) := by rw [hkNat]
+          _ = ((p.modulus * k.toNat : Nat) : Int) := by norm_num
+      have hshiftDecomp : (shifted.toNat : Int) =
+          (p.modulus : Int) * (shifted.toNat / p.modulus : Nat) := by
+        have hnat := Nat.mod_add_div shifted.toNat p.modulus
+        rw [Nat.mod_eq_zero_of_dvd hshiftDvdNat] at hnat
+        simp only [zero_add] at hnat
+        exact_mod_cast hnat.symm
+    case vc1 =>
+      simp only [LC.eval_add, LC.eval_sub, LC.eval_nsmul,
         LC.eval_ofConst, nsmul_eq_mul, hrVal, hqVal]
       change (value : Int) * a = b +
         (p.modulus : Int) * (shifted.toNat / p.modulus : Nat) -
@@ -984,7 +1021,8 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
           dsimp [shifted]
           ring
         _ = (shifted.toNat : Int) -
-            (numerator.bound * p.modulus : Nat) + b := by rw [hshiftEq]
+            (numerator.bound * p.modulus : Nat) + b := by
+          rw [Int.toNat_of_nonneg hshifted]
         _ = (p.modulus : Int) *
             (shifted.toNat / p.modulus : Nat) -
               (numerator.bound * p.modulus : Nat) + b := by
@@ -992,27 +1030,27 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
         _ = b + (p.modulus : Int) *
             (shifted.toNat / p.modulus : Nat) -
               (numerator.bound * p.modulus : Nat) := by ring
-    · mvcgen
-      constructor
-      · exact ⟨by
-          rw [hrVal]
-          exact_mod_cast Nat.zero_le value, by
-          rw [hrVal]
-          have hp : (value : Int) < 2 * p.modulus := by
-            have hv : value < p.modulus := Nat.mod_lt _ p.positive
-            exact_mod_cast hv.trans (by omega)
-          exact hp⟩
-      · unfold DivideZModSpec evalZMod
+    case vc2 =>
+      exact ⟨by
         rw [hrVal]
-        simpa [a, b] using hvalueZ
+        exact_mod_cast Nat.zero_le value, by
+        rw [hrVal]
+        have hp : (value : Int) < 2 * p.modulus := by
+          have hv : value < p.modulus := Nat.mod_lt _ p.positive
+          exact_mod_cast hv.trans (by omega)
+        exact hp⟩
+    case vc3 =>
+      unfold DivideZModSpec evalZMod
+      rw [hrVal]
+      simpa [a, b] using hvalueZ
 
 @[spec] theorem assertMulEq_sound_zmod {x y target : Rep p} :
-    ⦃⌜True⌝⦄ Sound.interp ρ (assertMulEq p x y target)
-    ⦃⇓ _ => ⌜AssertMulEqZModSpec p ρ x y target⌝⦄ := by
-  mvcgen [assertMulEq, AssertMulEqZModSpec, evalZMod]
-  intro bits
-  mvcgen
-  intro heq
+    ⦃True⦄ Sound.interp ρ (assertMulEq p x y target)
+    ⦃fun _ => AssertMulEqZModSpec p ρ x y target⦄ := by
+  unfold assertMulEq AssertMulEqZModSpec evalZMod
+  dsimp only
+  vcgen
+  rename_i heq
   have hcast := congrArg (fun z : Int => (z : ZMod p.modulus)) heq
   simp only [LC.eval_sub, LC.eval_add, LC.eval_nsmul, LC.eval_ofConst,
     nsmul_eq_mul, Int.cast_mul, Int.cast_add, Int.cast_sub,
@@ -1025,9 +1063,11 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
     (hspec : AssertMulEqZModSpec p ρ x y target)
     (hbound : x.bound * y.bound + target.bound <
       2 ^ quotientExtraBits) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (assertMulEq p x y target)
-    ⦃⇓ _ => ⌜AssertMulEqZModSpec p ρ x y target⌝⦄ := by
-  mvcgen [assertMulEq]
+    ⦃True⦄ Complete.interp ρ (assertMulEq p x y target)
+    ⦃fun _ => AssertMulEqZModSpec p ρ x y target⦄ := by
+  unfold assertMulEq
+  dsimp only
+  vcgen
   let a := x.intVal.eval ρ.int
   let b := y.intVal.eval ρ.int
   let c := target.intVal.eval ρ.int
@@ -1059,11 +1099,9 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
     quotient.testBit i.val
   refine ⟨bits, ?_, ?_⟩
   · simp only [WF.evalArgs]
-    rw [ite_eq_left hshifted]
+    rw [dite_eq_left hshifted]
     rfl
-  · mvcgen
-    rename_i q hq
-    have hshiftEq : (shifted.toNat : Int) = shifted :=
+  · have hshiftEq : (shifted.toNat : Int) = shifted :=
       Int.toNat_of_nonneg hshifted
     have hablt : a * b <
         ((x.bound * p.modulus : Nat) : Int) *
@@ -1106,6 +1144,11 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
             (Vector.map LC.ofConst bits)[i.val]
         }).toNat = quotient := by
       simpa [bits] using Aux.constWord_eval_toNat quotient hqFit ρ
+    apply wp_of_triple
+    vcgen
+    vcgen_trivial
+    rename U (n + quotientExtraBits) => q
+    rename U.Rel ρ q _ => hq
     have hqVal : q.intVal.eval ρ.int = (quotient : Nat) := by
       rw [U.Rel.intVal hq, hqWord]
     have hshiftDvdNat : p.modulus ∣ shifted.toNat := by
@@ -1129,52 +1172,50 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
       simp only [zero_add] at hnat
       dsimp [quotient]
       exact_mod_cast hnat.symm
-    constructor
-    · simp only [LC.eval_add, LC.eval_sub, LC.eval_nsmul,
-        LC.eval_ofConst, nsmul_eq_mul, hqVal]
-      change a * b = c + (p.modulus : Int) * quotient -
-        (target.bound * p.modulus : Nat)
-      calc
-        a * b = shifted - (target.bound * p.modulus : Nat) + c := by
-          dsimp [shifted]
-          ring
-        _ = (shifted.toNat : Int) -
-            (target.bound * p.modulus : Nat) + c := by rw [hshiftEq]
-        _ = (p.modulus : Int) * quotient -
-            (target.bound * p.modulus : Nat) + c := by rw [hdecomp]
-        _ = c + (p.modulus : Int) * quotient -
-            (target.bound * p.modulus : Nat) := by ring
-    · exact hspec
+    simp only [LC.eval_add, LC.eval_sub, LC.eval_nsmul,
+      LC.eval_ofConst, nsmul_eq_mul, hqVal]
+    change a * b = c + (p.modulus : Int) * quotient -
+      (target.bound * p.modulus : Nat)
+    calc
+      a * b = shifted - (target.bound * p.modulus : Nat) + c := by
+        dsimp [shifted]
+        ring
+      _ = (shifted.toNat : Int) -
+          (target.bound * p.modulus : Nat) + c := by
+        rw [Int.toNat_of_nonneg hshifted]
+      _ = (p.modulus : Int) * quotient -
+          (target.bound * p.modulus : Nat) + c := by rw [hdecomp]
+      _ = c + (p.modulus : Int) * quotient -
+          (target.bound * p.modulus : Nat) := by ring
 
 @[spec] theorem zeroTest_sound_zmod [Fact (Nat.Prime p.modulus)]
     {x : Rep p} :
-    ⦃⌜True⌝⦄ Sound.interp ρ (zeroTest p x)
-    ⦃⇓ z => ⌜ZeroTestZModSpec p ρ x z⌝⦄ := by
-  mvcgen [zeroTest, ZeroTestZModSpec]
-  intro bits
-  mvcgen
-  intro qbits
-  mvcgen
-  rename_i zWord hzWord inverse hInverse u hmul q hq hfinal
-  rcases hfinal with ⟨_, hfinal⟩
-  have hzBit : zWord.intBits[0].eval ρ.int = 0 ∨
-      zWord.intBits[0].eval ρ.int = 1 := by
-    have hz := hzWord.1 (0 : Fin 1)
-    cases hb : zWord.bits.bitsLE[0].eval ρ.bool <;>
-      simp [hb] at hz
-    · exact Or.inl hz
-    · exact Or.inr hz
-  have hmul' : evalZMod p x ρ *
-      ((inverse.intVal.eval ρ.int : Int) : ZMod p.modulus) =
-      1 - ((zWord.intBits[0].eval ρ.int : Int) : ZMod p.modulus) := by
-    simpa [AssertMulEqZModSpec, evalZMod, ofElem, LC.eval_sub,
-      LC.eval_ofConst, Int.cast_sub, Int.cast_one] using hmul
-  have hfinalCast :=
-    congrArg (fun z : Int => (z : ZMod p.modulus)) hfinal
-  simp only [LC.eval_nsmul, nsmul_eq_mul, Int.cast_mul,
-    Int.cast_natCast, ZMod.natCast_self, zero_mul] at hfinalCast
-  refine ⟨hzBit, ?_, ?_⟩
-  · constructor
+    ⦃True⦄ Sound.interp ρ (zeroTest p x)
+    ⦃fun z => ZeroTestZModSpec p ρ x z⦄ := by
+  unfold zeroTest ZeroTestZModSpec
+  dsimp only
+  vcgen
+  all_goals
+    rename_i _ zWord hzWord inverse hInverse u hmul _ hq hfinal
+    have hzBit : zWord.intBits[0].eval ρ.int = 0 ∨
+        zWord.intBits[0].eval ρ.int = 1 := by
+      have hz := hzWord.1 (0 : Fin 1)
+      cases hb : zWord.bits.bitsLE[0].eval ρ.bool <;>
+        simp [hb] at hz
+      · exact Or.inl hz
+      · exact Or.inr hz
+    have hmul' : evalZMod p x ρ *
+        ((inverse.intVal.eval ρ.int : Int) : ZMod p.modulus) =
+        1 - ((zWord.intBits[0].eval ρ.int : Int) : ZMod p.modulus) := by
+      simpa [AssertMulEqZModSpec, evalZMod, ofElem, LC.eval_sub,
+        LC.eval_ofConst, Int.cast_sub, Int.cast_one] using hmul
+    have hfinalCast :=
+      congrArg (fun z : Int => (z : ZMod p.modulus)) hfinal
+    simp only [LC.eval_nsmul, nsmul_eq_mul, Int.cast_mul,
+      Int.cast_natCast, ZMod.natCast_self, zero_mul] at hfinalCast
+  case vc1 => exact hzBit
+  case vc2 =>
+    constructor
     · intro hz
       simpa [evalZMod, hz] using hfinalCast
     · intro hx
@@ -1183,7 +1224,8 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
           simpa [hx, hz] using hmul'
         exact (zero_ne_one hzeroOne).elim
       · exact hz
-  · rcases hzBit with hz | hz
+  case vc3 =>
+    rcases hzBit with hz | hz
     · have hx0 : evalZMod p x ρ ≠ 0 := by
         intro hx
         have hzeroOne : (0 : ZMod p.modulus) = 1 := by
@@ -1197,9 +1239,11 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
 @[spec] theorem zeroTest_complete_zmod [Fact (Nat.Prime p.modulus)]
     {x : Rep p} (hx : x.Valid ρ)
     (hbound : x.bound * 2 + 1 < 2 ^ quotientExtraBits) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (zeroTest p x)
-    ⦃⇓ z => ⌜ZeroTestZModSpec p ρ x z⌝⦄ := by
-  mvcgen [zeroTest]
+    ⦃True⦄ Complete.interp ρ (zeroTest p x)
+    ⦃fun z => ZeroTestZModSpec p ρ x z⦄ := by
+  unfold zeroTest
+  dsimp only
+  vcgen
   let a := x.intVal.eval ρ.int
   have haNat : (a.toNat : Int) = a := Int.toNat_of_nonneg hx.1
   let d := a.toNat % p.modulus
@@ -1318,77 +1362,54 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
     simpa [a, Int.cast_sub, Int.cast_one, max_eq_left hinverse0] using hmain
   refine ⟨bits, ?_, ?_⟩
   · simp [WF.interpHint, WF.evalArgs, hx.1, a, d, isZero, inverse, bits]
-  · mvcgen <;> first
-      | exact invValid _ (by assumption)
-      | exact targetValid _ (by assumption)
-      | exact zeroMulSpec _ (by assumption) _ (by assumption)
-      | skip
-    rename_i z hz inv hinv _ hmul
-    have hzVal := zBitEval z hz
-    let product := (z.intBits[0].eval ρ.int * a).toNat
-    let quotient := product / p.modulus
-    let qBits : Vector Bool quotientExtraBits := Vector.ofFn fun i =>
-      quotient.testBit i.val
-    refine ⟨qBits, ?_, ?_⟩
-    · rfl
-    · mvcgen
-      rename_i q hq
-      have hproduct0 : 0 ≤ z.intBits[0].eval ρ.int * a := by
-        rw [hzVal]
-        split
-        · simpa using hx.1
-        · simp
-      have hproductEq : (product : Int) =
-          z.intBits[0].eval ρ.int * a :=
-        Int.toNat_of_nonneg hproduct0
-      have hqSmall : quotient < x.bound := by
-        dsimp [quotient, product]
-        apply (Nat.div_lt_iff_lt_mul p.positive).2
-        apply (Int.toNat_lt hproduct0).2
-        rw [hzVal]
-        split
-        · simpa using hx.2
-        · simp
-          have hp : (0 : Int) < x.bound * p.modulus :=
-            lt_of_le_of_lt hx.1 hx.2
-          exact hp
-      have hxb : x.bound < 2 ^ quotientExtraBits := by omega
-      have hqFit : quotient < 2 ^ quotientExtraBits := hqSmall.trans hxb
-      have hqWord :
-          (Word.eval ρ.bool {
-            bitsLE := Vector.ofFn (n := quotientExtraBits) fun i =>
-              (Vector.map LC.ofConst qBits)[i.val]
-          }).toNat = quotient := by
-        simpa [qBits] using Aux.constWord_eval_toNat quotient hqFit ρ
-      have hqVal : q.intVal.eval ρ.int = (quotient : Nat) := by
-        rw [U.Rel.intVal hq, hqWord]
-      constructor
-      · simp only [LC.eval_nsmul, nsmul_eq_mul, hqVal]
-        change z.intBits[0].eval ρ.int * a =
-          (p.modulus : Int) * quotient
-        by_cases hzero : isZero
-        · have hd0 : d = 0 := hzero
-          have hmod : a.toNat % p.modulus = 0 := by simpa [d] using hd0
-          have hdecomp := Nat.mod_add_div a.toNat p.modulus
-          rw [hmod] at hdecomp
-          simp only [zero_add] at hdecomp
-          have hproduct : product = a.toNat := by
-            simp [product, hzVal, hzero]
-          have hquotient : quotient = a.toNat / p.modulus := by
-            simp [quotient, hproduct]
-          rw [hzVal, ite_eq_left hzero, hquotient]
-          simp only [one_mul]
-          calc
-            a = (a.toNat : Int) := haNat.symm
-            _ = (p.modulus : Int) * (a.toNat / p.modulus : Nat) := by
-              exact_mod_cast hdecomp.symm
-        · have hproduct : product = 0 := by
-            simp [product, hzVal, hzero]
-          have hquotient : quotient = 0 := by
-            simp [quotient, hproduct]
-          rw [hzVal, ite_eq_right hzero, hquotient]
-          simp
-      · have hxZero : Modular.Lazy.evalZMod p x ρ = 0 ↔ isZero := by
+  · apply wp_of_triple
+    vcgen
+    vcgen_trivial
+    all_goals
+      rename U 1 => z
+      rename U n => inv
+      rename U.Rel ρ z _ => hz
+      rename U.Rel ρ inv _ => hinv
+    case vc3 => exact invValid _ hinv
+    case vc4 => exact targetValid _ hz
+    case vc5 => exact zeroMulSpec _ hz _ hinv
+    case vc6 => simpa [ofElem] using hbound
+    case vc1 =>
+      have hzVal := zBitEval z hz
+      let product := (z.intBits[0].eval ρ.int * a).toNat
+      let quotient := product / p.modulus
+      let qBits : Vector Bool quotientExtraBits := Vector.ofFn fun i =>
+        quotient.testBit i.val
+      refine ⟨qBits, ?_, ?_⟩
+      · rfl
+      · have hproduct0 : 0 ≤ z.intBits[0].eval ρ.int * a := by
+          rw [hzVal]
+          split
+          · simpa using hx.1
+          · simp
+        have hproductEq : (product : Int) =
+            z.intBits[0].eval ρ.int * a :=
+          Int.toNat_of_nonneg hproduct0
+        have hqSmall : quotient < x.bound := by
+          dsimp [quotient, product]
+          apply (Nat.div_lt_iff_lt_mul p.positive).2
+          apply (Int.toNat_lt hproduct0).2
+          rw [hzVal]
+          split
+          · simpa using hx.2
+          · simp
+            have hp : (0 : Int) < x.bound * p.modulus :=
+              lt_of_le_of_lt hx.1 hx.2
+            exact hp
+        have hxb : x.bound < 2 ^ quotientExtraBits := by omega
+        have hqFit : quotient < 2 ^ quotientExtraBits := hqSmall.trans hxb
+        have hqWord :
+            (Word.eval ρ.bool {
+              bitsLE := Vector.ofFn (n := quotientExtraBits) fun i =>
+                (Vector.map LC.ofConst qBits)[i.val]
+            }).toNat = quotient := by
+          simpa [qBits] using Aux.constWord_eval_toNat quotient hqFit ρ
+        have hxZero : Modular.Lazy.evalZMod p x ρ = 0 ↔ isZero := by
           unfold evalZMod
           have haCast : (a : ZMod p.modulus) =
               (a.toNat : ZMod p.modulus) := by
@@ -1397,20 +1418,53 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
           change (a : ZMod p.modulus) = 0 ↔ isZero
           rw [haCast, ZMod.natCast_eq_zero_iff]
           simp [isZero, d, Nat.dvd_iff_mod_eq_zero]
-        mvcgen
-        unfold ZeroTestZModSpec
-        rw [hzVal]
-        constructor
-        · split <;> simp
-        · constructor
-          · rw [hxZero]
-            by_cases hzero : isZero <;> simp [hzero]
-          · by_cases hzero : isZero
-            · have hxz : evalZMod p x ρ = 0 := hxZero.mpr hzero
-              simp [hzero, hxz]
-            · have hxz : evalZMod p x ρ ≠ 0 := fun h =>
-                hzero (hxZero.mp h)
-              simp [hzero, hxz]
+        apply wp_of_triple
+        vcgen
+        all_goals
+          rename U quotientExtraBits => q
+          rename U.Rel ρ q _ => hq
+          have hqVal : q.intVal.eval ρ.int = (quotient : Nat) := by
+            rw [U.Rel.intVal hq, hqWord]
+        case vc1 =>
+          simp only [LC.eval_nsmul, nsmul_eq_mul, hqVal]
+          change z.intBits[0].eval ρ.int * a =
+            (p.modulus : Int) * quotient
+          by_cases hzero : isZero
+          · have hd0 : d = 0 := hzero
+            have hmod : a.toNat % p.modulus = 0 := by simpa [d] using hd0
+            have hdecomp := Nat.mod_add_div a.toNat p.modulus
+            rw [hmod] at hdecomp
+            simp only [zero_add] at hdecomp
+            have hproduct : product = a.toNat := by
+              simp [product, hzVal, hzero]
+            have hquotient : quotient = a.toNat / p.modulus := by
+              simp [quotient, hproduct]
+            rw [hzVal, ite_eq_left hzero, hquotient]
+            simp only [one_mul]
+            calc
+              a = (a.toNat : Int) := haNat.symm
+              _ = (p.modulus : Int) * (a.toNat / p.modulus : Nat) := by
+                exact_mod_cast hdecomp.symm
+          · have hproduct : product = 0 := by
+              simp [product, hzVal, hzero]
+            have hquotient : quotient = 0 := by
+              simp [quotient, hproduct]
+            rw [hzVal, ite_eq_right hzero, hquotient]
+            simp
+        case vc2 =>
+          unfold ZeroTestZModSpec
+          rw [hzVal]
+          constructor
+          · split <;> simp
+          · constructor
+            · rw [hxZero]
+              by_cases hzero : isZero <;> simp [hzero]
+            · by_cases hzero : isZero
+              · have hxz : evalZMod p x ρ = 0 := hxZero.mpr hzero
+                simp [hzero, hxz]
+              · have hxz : evalZMod p x ρ ≠ 0 := fun h =>
+                  hzero (hxZero.mp h)
+                simp [hzero, hxz]
 
 end Lazy
 

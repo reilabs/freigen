@@ -5,8 +5,8 @@ open Freigen
 
 namespace Freiwire.F2Z
 
-open Std.Do
-open scoped Std.Do
+open Std.WP Lean.Order Std.Internal.Order
+set_option experimental.vcgen true
 
 theorem Nat.intCast_ofBits_eq_sum (f : Fin n → Bool) :
     (Nat.ofBits f : Int) = ∑ k : Fin n, 2 ^ k.val * (f k).toInt := by
@@ -58,18 +58,18 @@ theorem U.eval_bitVec (w : BitVec n) : ((w : U n).eval ρ) = w := by
   rw [LC.eval_ofConst]
 
 @[spec 2000] theorem U.fromWord_sound_rel {w : Word n} :
-  ⦃⌜True⌝⦄ Sound.interp ρ (U.fromWord w)
-    ⦃⇓ u => ⌜U.Rel ρ u (Word.eval ρ.bool w)⌝⦄ := by
-  mvcgen
-  intro hbits hvalid
-  exact ⟨hvalid, U.eval_eq_word_eval _ _ hvalid hbits⟩
+  ⦃True⦄ Sound.interp ρ (U.fromWord w)
+    ⦃fun u => U.Rel ρ u (Word.eval ρ.bool w)⦄ := by
+  vcgen
+  rename_i u h
+  exact ⟨h.2, U.eval_eq_word_eval _ _ h.2 h.1⟩
 
 @[spec 2000] theorem U.fromWord_complete_rel {w : Word n} :
-  ⦃⌜True⌝⦄ Complete.interp ρ (U.fromWord w)
-    ⦃⇓ u => ⌜U.Rel ρ u (Word.eval ρ.bool w)⌝⦄ := by
-  mvcgen
-  intro hbits hvalid
-  exact ⟨hvalid, U.eval_eq_word_eval _ _ hvalid hbits⟩
+  ⦃True⦄ Complete.interp ρ (U.fromWord w)
+    ⦃fun u => U.Rel ρ u (Word.eval ρ.bool w)⦄ := by
+  vcgen
+  rename_i u h
+  exact ⟨h.2, U.eval_eq_word_eval _ _ h.2 h.1⟩
 
 theorem Vector.Rel.eval_eq {n m : Nat} {valuation : WF.Valuation}
     {us : Vector (U n) m} {values : Vector (BitVec n) m}
@@ -237,46 +237,42 @@ theorem Vector.mapM_eq_ofFnM [Monad m] [LawfulMonad m]
       rw [hinit, ← ih]
       simp
 
-theorem Triple.vectorOfFnM [Monad m] [WPMonad m ps]
+theorem Triple.vectorOfFnM [Monad m] [Assertion EPosts] [WPMonad m Prop EPosts]
     {f : Fin n → m α} {R : Fin n → α → Prop}
-    (hstep : ∀ i, ⦃⌜True⌝⦄ f i ⦃⇓ x => ⌜R i x⌝⦄) :
-    ⦃⌜True⌝⦄ Vector.ofFnM f ⦃⇓ xs => ⌜∀ i, R i xs[i]⌝⦄ := by
-  apply Triple.iff_conseq.mp (Std.Do.Spec.vector_ofFnM
-    (E := ExceptConds.false) (inv := fun i hi xs =>
-      ⌜∀ j : Fin i, R (j.castLE hi) xs[j]⌝) ?_) (by simp) (by simp)
+    (hstep : ∀ i, ⦃True⦄ f i ⦃fun x => R i x⦄) :
+    ⦃True⦄ Vector.ofFnM f ⦃fun xs => ∀ i, R i xs[i]⦄ := by
+  refine Triple.intro (Triple.entails_wp_of_pre_post (Std.WP.Spec.vector_ofFnM
+    (inv := fun i hi xs => ∀ j : Fin i, R (j.castLE hi) xs[j]) ?_)
+    (by intro _ j; exact j.elim0) (by intro xs h i; simpa using h i))
   intro i hi xs
-  mvcgen [hstep]
-  case vc1 hxs x =>
-    mframe
-    rename_i hx
-    mpure_intro
-    intro j
-    by_cases hj : j.val < i
-    · let ji : Fin i := ⟨j, hj⟩
-      have hcast : ji.castLE (Nat.le_of_lt hi) =
-          j.castLE (Nat.succ_le_of_lt hi) := Fin.ext rfl
-      rw [← hcast]
-      simpa [Vector.getElem_push, hj, ji] using hxs ji
-    · have hj' : j = Fin.last i := Fin.ext (by simp; omega)
-      subst j
-      have hlast : (Fin.last i).castLE (Nat.succ_le_of_lt hi) =
-          ⟨i, hi⟩ := Fin.ext rfl
-      rw [hlast]
-      simpa using hx
+  vcgen [hstep]
+  rename_i hxs x hx j
+  by_cases hj : j.val < i
+  · let ji : Fin i := ⟨j, hj⟩
+    have hcast : ji.castLE (Nat.le_of_lt hi) =
+        j.castLE (Nat.succ_le_of_lt hi) := Fin.ext rfl
+    rw [← hcast]
+    simpa [Vector.getElem_push, hj, ji] using hxs ji
+  · have hj' : j = Fin.last i := Fin.ext (by simp; omega)
+    subst j
+    have hlast : (Fin.last i).castLE (Nat.succ_le_of_lt hi) =
+        ⟨i, hi⟩ := Fin.ext rfl
+    rw [hlast]
+    simpa using hx
 
 theorem Sound.vectorOfFnM {f : Fin n → Circuit α}
     {R : Fin n → α → Prop}
-    (hstep : ∀ i, ⦃⌜True⌝⦄ Sound.interp ρ (f i) ⦃⇓ x => ⌜R i x⌝⦄) :
-    ⦃⌜True⌝⦄ Sound.interp ρ (Vector.ofFnM f)
-      ⦃⇓ xs => ⌜∀ i, R i xs[i]⌝⦄ := by
+    (hstep : ∀ i, ⦃True⦄ Sound.interp ρ (f i) ⦃fun x => R i x⦄) :
+    ⦃True⦄ Sound.interp ρ (Vector.ofFnM f)
+      ⦃fun xs => ∀ i, R i xs[i]⦄ := by
   rw [Sound.interp_ofFnM]
   exact Triple.vectorOfFnM hstep
 
 theorem Complete.vectorOfFnM {f : Fin n → Circuit α}
     {R : Fin n → α → Prop}
-    (hstep : ∀ i, ⦃⌜True⌝⦄ Complete.interp ρ (f i) ⦃⇓ x => ⌜R i x⌝⦄) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (Vector.ofFnM f)
-      ⦃⇓ xs => ⌜∀ i, R i xs[i]⌝⦄ := by
+    (hstep : ∀ i, ⦃True⦄ Complete.interp ρ (f i) ⦃fun x => R i x⦄) :
+    ⦃True⦄ Complete.interp ρ (Vector.ofFnM f)
+      ⦃fun xs => ∀ i, R i xs[i]⦄ := by
   rw [Complete.interp_ofFnM]
   exact Triple.vectorOfFnM hstep
 
@@ -404,25 +400,28 @@ def U.ternaryHints (f : Bool → Bool → Bool → Bool)
 
 @[spec] theorem U.ternaryHints_complete
     (f : Bool → Bool → Bool → Bool) (u v w : U n) :
-    ⦃⌜True⌝⦄ Complete.interp valuation (U.ternaryHints f u v w)
-    ⦃⇓ out => ⌜∀ i : Fin n, out[i].eval valuation.bool =
+    ⦃True⦄ Complete.interp valuation (U.ternaryHints f u v w)
+    ⦃fun out => ∀ i : Fin n, out[i].eval valuation.bool =
       f (u.bits[i].eval valuation.bool) (v.bits[i].eval valuation.bool)
-        (w.bits[i].eval valuation.bool)⌝⦄ := by
+        (w.bits[i].eval valuation.bool)⦄ := by
   unfold U.ternaryHints
-  mvcgen invariants
-  · fun i hi out => ⌜∀ j : Fin i, out[j].eval valuation.bool =
+  vcgen invariants
+  · fun i hi out => ∀ j : Fin i, out[j].eval valuation.bool =
       f (u.bits[j.castLE hi].eval valuation.bool)
         (v.bits[j.castLE hi].eval valuation.bool)
-        (w.bits[j.castLE hi].eval valuation.bool)⌝
-  case vc1 =>
-    rename_i i hi out
-    simp only [WF.evalArgs, WF.interpHint, Free.interp_pure]
-    intro hprefix
+        (w.bits[j.castLE hi].eval valuation.bool)
+  case vc1 => exact Fin.elim0 ‹_›
+  case vc2 hprefix i => simpa using hprefix i
+  case vc3 i hi out hprefix =>
+    simp only [WF.evalArgs, WF.interpHint]
     let ix : Fin n := ⟨i, hi⟩
     refine ⟨#v[f (u.bits[ix].eval valuation.bool)
       (v.bits[ix].eval valuation.bool) (w.bits[ix].eval valuation.bool)],
       rfl, ?_⟩
-    intro j
+    simp only [binderNameHint]
+    apply wp_of_triple
+    vcgen
+    rename_i j
     by_cases hj : j.val < i
     · have hcast : (⟨j.val, hj⟩ : Fin i).castLE (Nat.le_of_lt hi) =
           j.castLE (Nat.succ_le_of_lt hi) := Fin.ext rfl
@@ -431,8 +430,6 @@ def U.ternaryHints (f : Bool → Bool → Bool → Bool)
       have hcast : j.castLE (Nat.succ_le_of_lt hi) = ix := Fin.ext hjEq
       rw [hcast]
       simp [hjEq, ix]
-  case vc2 => simp
-  case vc3 => simp
 
 theorem WF.ArgsEq.three
     {xL xR yL yR zL zR : LC Bool}
@@ -594,9 +591,9 @@ theorem U.sum_toArray_eq_sumFixed (us : Vector (U n) m) :
 
 theorem U.sumFixed_sound {us : Vector (U n) m}
     (hvalid : ∀ i : Fin m, us[i].Valid ρ) :
-    ⦃⌜True⌝⦄ Sound.interp ρ (U.sumFixed us)
-    ⦃⇓ out => ⌜out.Valid ρ ∧
-      out.eval ρ = (us.toArray.map (·.eval ρ)).sum⌝⦄ := by
+    ⦃True⦄ Sound.interp ρ (U.sumFixed us)
+    ⦃fun out => out.Valid ρ ∧
+      out.eval ρ = (us.toArray.map (·.eval ρ)).sum⦄ := by
   rw [← U.sum_toArray_eq_sumFixed]
   exact U.sum_sound fun u hu => by
     obtain ⟨i, hi, rfl⟩ := Array.mem_iff_getElem.mp hu
@@ -604,9 +601,9 @@ theorem U.sumFixed_sound {us : Vector (U n) m}
 
 theorem U.sumFixed_complete {us : Vector (U n) m}
     (hvalid : ∀ i : Fin m, us[i].Valid ρ) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (U.sumFixed us)
-    ⦃⇓ out => ⌜out.Valid ρ ∧
-      out.eval ρ = (us.toArray.map (·.eval ρ)).sum⌝⦄ := by
+    ⦃True⦄ Complete.interp ρ (U.sumFixed us)
+    ⦃fun out => out.Valid ρ ∧
+      out.eval ρ = (us.toArray.map (·.eval ρ)).sum⦄ := by
   rw [← U.sum_toArray_eq_sumFixed]
   exact U.sum_complete fun u hu => by
     obtain ⟨i, hi, rfl⟩ := Array.mem_iff_getElem.mp hu
@@ -623,21 +620,19 @@ private theorem U.sumPair_result {a b out : U n} {av bv : BitVec n}
 
 theorem U.sumPair_sound {a b : U n} {av bv : BitVec n}
     (ha : U.Rel ρ a av) (hb : U.Rel ρ b bv) :
-    ⦃⌜True⌝⦄ Sound.interp ρ (U.sumFixed #v[a, b])
-      ⦃⇓ out => ⌜U.Rel ρ out (av + bv)⌝⦄ := by
-  apply Triple.iff_conseq.mp (U.sumFixed_sound fun i => by
-    fin_cases i <;> first | exact ha.1 | exact hb.1) (by simp)
-  simp only [PostCond.entails, SPred.entails_nil]
-  exact ⟨fun _ h => U.sumPair_result ha hb h, ExceptConds.entails.refl _⟩
+    ⦃True⦄ Sound.interp ρ (U.sumFixed #v[a, b])
+      ⦃fun out => U.Rel ρ out (av + bv)⦄ := by
+  exact Triple.intro (Triple.entails_wp_of_pre_post
+    (U.sumFixed_sound fun i => by fin_cases i <;> first | exact ha.1 | exact hb.1)
+    (fun _ => trivial) (fun _ h => U.sumPair_result ha hb h))
 
 theorem U.sumPair_complete {a b : U n} {av bv : BitVec n}
     (ha : U.Rel ρ a av) (hb : U.Rel ρ b bv) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (U.sumFixed #v[a, b])
-      ⦃⇓ out => ⌜U.Rel ρ out (av + bv)⌝⦄ := by
-  apply Triple.iff_conseq.mp (U.sumFixed_complete fun i => by
-    fin_cases i <;> first | exact ha.1 | exact hb.1) (by simp)
-  simp only [PostCond.entails, SPred.entails_nil]
-  exact ⟨fun _ h => U.sumPair_result ha hb h, ExceptConds.entails.refl _⟩
+    ⦃True⦄ Complete.interp ρ (U.sumFixed #v[a, b])
+      ⦃fun out => U.Rel ρ out (av + bv)⦄ := by
+  exact Triple.intro (Triple.entails_wp_of_pre_post
+    (U.sumFixed_complete fun i => by fin_cases i <;> first | exact ha.1 | exact hb.1)
+    (fun _ => trivial) (fun _ h => U.sumPair_result ha hb h))
 
 theorem U.lceq_intVal_sum {left right : Vector (U n) m}
     (h : WF.VectorRel U.WFRel lv rv left right) :
@@ -694,9 +689,9 @@ theorem List.foldl_congr_of_mem {xs : List α} {f g : β → α → β}
 
 @[spec] theorem U.mapM_fromWord_sound {valuation : WF.Valuation}
     {words : Vector (Word width) n} :
-    ⦃⌜True⌝⦄ Sound.interp valuation (words.mapM U.fromWord)
-    ⦃⇓ out => ⌜Vector.Rel valuation out
-      (words.map (Word.eval valuation.bool))⌝⦄ := by
+    ⦃True⦄ Sound.interp valuation (words.mapM U.fromWord)
+    ⦃fun out => Vector.Rel valuation out
+      (words.map (Word.eval valuation.bool))⦄ := by
   rw [Vector.mapM_eq_ofFnM]
   apply Sound.vectorOfFnM (R := fun i out =>
     U.Rel valuation out (words.map (Word.eval valuation.bool))[i])
@@ -705,9 +700,9 @@ theorem List.foldl_congr_of_mem {xs : List α} {f g : β → α → β}
 
 @[spec] theorem U.mapM_fromWord_complete {valuation : WF.Valuation}
     {words : Vector (Word width) n} :
-    ⦃⌜True⌝⦄ Complete.interp valuation (words.mapM U.fromWord)
-    ⦃⇓ out => ⌜Vector.Rel valuation out
-      (words.map (Word.eval valuation.bool))⌝⦄ := by
+    ⦃True⦄ Complete.interp valuation (words.mapM U.fromWord)
+    ⦃fun out => Vector.Rel valuation out
+      (words.map (Word.eval valuation.bool))⦄ := by
   rw [Vector.mapM_eq_ofFnM]
   apply Complete.vectorOfFnM (R := fun i out =>
     U.Rel valuation out (words.map (Word.eval valuation.bool))[i])

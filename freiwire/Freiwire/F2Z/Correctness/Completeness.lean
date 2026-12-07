@@ -1,14 +1,14 @@
 import Freiwire.F2Z.Semantics
 import Freiwire.F2Z.Nondet
 import Freiwire.F2Z.Correctness.WF
-import Std.Tactic.Do
+import Std.WP
 
 open Freigen
 
 namespace Freiwire.F2Z.Complete
 
-open Std.Do
-open scoped Std.Do
+open Std.WP Lean.Order Std.Internal.Order
+set_option experimental.vcgen true
 
 /-- The proof-facing semantics has no allocator or mutable state. -/
 abbrev InterpM (_ : Eff.Scope) := Option
@@ -52,26 +52,26 @@ theorem interp_bind (valuation : WF.Valuation)
       (interp valuation circ >>= fun value => interp valuation (k value)) := by
   simp [interp, Free.interp_bind]
 
-/-- MVCGen-facing form of `interp_bind`. -/
+/-- VCGen-facing form of `interp_bind`. -/
 @[spec]
 theorem interp_bind_spec {valuation : WF.Valuation}
     {circ : Circuit α} {k : α → Circuit β}
-    {P : SPred []} {Q : PostCond β (.except PUnit .pure)}
+    {P : Prop} {post : β → Prop} {eposts : Unit → Prop}
     (h : Triple
       (do
         let value ← interp valuation circ
         interp valuation (k value))
-      P Q) :
-    Triple (interp valuation (circ >>= k)) P Q := by
+      P post eposts) :
+    Triple (interp valuation (circ >>= k)) P post eposts := by
   rwa [interp_bind]
 
-/-- MVCGen-facing form of `interp_pure`. -/
+/-- VCGen-facing form of `interp_pure`. -/
 @[spec]
 theorem interp_pure_spec {valuation : WF.Valuation} (value : α)
-    (Q : PostCond α (.except PUnit .pure)) :
-    Triple (interp valuation (pure value : Circuit α)) (Q.1 value) Q := by
+    (post : α → Prop) (eposts : Unit → Prop) :
+    Triple (interp valuation (pure value : Circuit α)) (post value) post eposts := by
   rw [interp_pure]
-  exact Std.Do.Spec.pure
+  exact Std.WP.Spec.pure value
 
 /-- Interpretation commutes with `forIn'` over lists. -/
 theorem interp_forIn'_list (valuation : WF.Valuation)
@@ -103,15 +103,15 @@ theorem interp_forIn'_range (valuation : WF.Valuation)
     (fun a h b => f a (Std.Legacy.Range.mem_of_mem_range' h) b)
 
 /-- Expose an interpreted range loop as a native `Option` range loop so that
-MVCGen can apply its standard loop rule and request an invariant. -/
+VCGen can apply its standard loop rule and request an invariant. -/
 @[spec]
 theorem interp_forIn'_range_spec
     {valuation : WF.Valuation} {xs : Std.Legacy.Range} {init : β}
     {f : (a : Nat) → a ∈ xs → β → Circuit (ForInStep β)}
-    {P : SPred []} {Q : PostCond β (.except PUnit .pure)}
+    {P : Prop} {post : β → Prop} {eposts : Unit → Prop}
     (h : Triple
-      (forIn' xs init fun a h b => interp valuation (f a h b)) P Q) :
-    Triple (interp valuation (forIn' xs init f)) P Q := by
+      (forIn' xs init fun a h b => interp valuation (f a h b)) P post eposts) :
+    Triple (interp valuation (forIn' xs init f)) P post eposts := by
   rwa [interp_forIn'_range]
 
 -- @[simp]
@@ -173,24 +173,20 @@ theorem interp_hint (valuation : WF.Valuation)
 
 @[spec]
 theorem option_some_spec (value : α)
-    (Q : PostCond α (.except PUnit .pure)) :
-    Triple (some value) (Q.1 value) Q := by
-  apply Triple.iff.mpr
-  exact SPred.entails.rfl
+    (post : α → Prop) (eposts : Unit → Prop) :
+    Triple (some value) (post value) post eposts :=
+  ⟨fun h => by simpa [Option.wp_apply_eq] using h⟩
 
 /-- Completeness must establish an assertion before execution can continue. -/
 @[spec]
 theorem assertR1C (valuation : WF.Valuation) (a b c : LC ℤ)
-    (Q : PostCond Unit (.except PUnit .pure)) :
+    (post : Unit → Prop) (eposts : Unit → Prop) :
     Triple (interp valuation (F2Z.assertR1C a b c))
-      spred(⌜a.eval valuation.int * b.eval valuation.int =
-        c.eval valuation.int⌝ ∧ Q.1 ()) Q := by
+      (a.eval valuation.int * b.eval valuation.int =
+        c.eval valuation.int ∧ post ()) post eposts := by
   rw [interp_assertR1C, Triple.iff]
-  split
-  · intro hpre
-    exact hpre.2
-  · rename_i h
-    simp [h]
+  intro hpre
+  simp [hpre.1, Option.wp_apply_eq, hpre.2]
 
 /-- A complete hint execution must return actual values, and the postcondition
 must hold for their constant-LC embedding. -/
@@ -199,26 +195,22 @@ theorem hint (valuation : WF.Valuation)
     {argTps : List Eff.WitnessSide}
     (args : HList Eff.WitnessSide.denoteW argTps)
     (body : HList Eff.WitnessSide.denoteF argTps → Hint (Vector Bool n))
-    (Q : PostCond (Vector (LC Bool) n) (.except PUnit .pure)) :
+    (post : Vector (LC Bool) n → Prop) (eposts : Unit → Prop) :
     Triple (interp valuation (F2Z.hint args body))
-      spred(∃ values,
-        ⌜WF.interpHint (body (WF.evalArgs valuation args)) = some values⌝ ∧
-        Q.1 (values.map LC.ofConst)) Q := by
+      (∃ values,
+        WF.interpHint (body (WF.evalArgs valuation args)) = some values ∧
+        post (values.map LC.ofConst)) post eposts := by
   rw [interp_hint, ← interpHint_eq, Triple.iff]
-  generalize WF.interpHint (body (WF.evalArgs valuation args)) = result
-  cases result with
-  | none => simp
-  | some values =>
-      simp
-      exact Triple.iff.mp (option_some_spec (values.map LC.ofConst) Q)
+  rintro ⟨values, hvalues, hpost⟩
+  simpa [hvalues, Option.wp_apply_eq] using hpost
 
 @[spec]
 theorem interp_f2z_spec {a : LC Bool} {valuation : WF.Valuation} :
-    ⦃ ⌜True⌝ ⦄ interp valuation (F2Z.f2z a)
-    ⦃⇓ result =>
-      ⌜result.eval valuation.int = (a.eval valuation.bool).toInt⌝⦄ := by
+    ⦃ True ⦄ interp valuation (F2Z.f2z a)
+    ⦃ fun result =>
+      result.eval valuation.int = (a.eval valuation.bool).toInt ⦄ := by
   rw [interp_f2z]
-  mvcgen
+  vcgen with finish
 
 @[simp, spec]
 theorem interp_map (valuation : WF.Valuation)
@@ -910,14 +902,12 @@ private theorem ConstraintsValid.satisfies
   exact h (rightValuation cs ws) (RightRealizes.canonical cs ws) r hr
 
 private theorem triple_succeeds {x : Option α}
-    (h : ⦃ ⌜True⌝ ⦄ x ⦃ ⇓ _ => ⌜True⌝ ⦄) :
+    (h : ⦃ True ⦄ x ⦃ fun _ => True ⦄) :
     ∃ value, x = some value := by
   cases hx : x with
   | none =>
       rw [hx, Triple.iff] at h
-      simp only [SPred.entails_nil] at h
-      change True → False at h
-      exact False.elim (h trivial)
+      simpa [Option.wp_apply_eq, bot_apply, bot_prop_eq] using h trivial
   | some value => exact ⟨value, rfl⟩
 
 /--
@@ -931,10 +921,10 @@ theorem adequate {circ : Vector (LC Bool) n → Circuit α}
         WF.LCEq leftVal.bool rightVal.bool left right)
       circ Q)
     (hcomplete :
-      ⦃ ⌜True⌝ ⦄
+      ⦃ True ⦄
         interp (witnessValuation inputs.toArray)
           (circ (Vector.ofFn fun i => ({i.val} : LC Bool)))
-      ⦃ ⇓ _ => ⌜True⌝ ⦄) :
+      ⦃ fun _ => True ⦄) :
     ∃ wit,
       Semantics.Witgen.runWithInputs circ inputs = some wit ∧
       (Semantics.CSBuilder.runWithInputs circ).2.satisfies (wit[·]!) := by

@@ -257,8 +257,8 @@ def U.sum (us : Array (U n)) : Circuit (U n) := do
   have : min n (n + Nat.clog 2 us.size) = n := by grind
   pure { bits := this ▸ newBits.bits.take n, intBits := this ▸ newBits.intBits.take n }
 
-open Std.Do
-open scoped Std.Do
+open Std.WP Lean.Order Std.Internal.Order
+set_option experimental.vcgen true
 
 private theorem Vector.set!_eq_setIfInBounds (xs : Vector α n) (i : Nat) (x : α) :
     xs.set! i x = xs.setIfInBounds i x := by
@@ -274,18 +274,27 @@ theorem U.valid_default {n : Nat} : (default : U n).Valid ρ := by
 
 @[spec]
 theorem U.fromWord_sound {ρ} {w : Word n}:
-    ⦃ ⌜True⌝ ⦄
+    ⦃ True ⦄
       (Sound.interp ρ $ U.fromWord w)
-    ⦃ ⇓ u => ⌜u.bits = w⌝ ∧ ⌜u.Valid ρ⌝ ⦄ := by
-  mvcgen [U.fromWord] invariants
-  · ⇓⟨cur, res⟩ => ⌜∀ i : Fin n, i.val < cur.prefix.length →
-      res[i].eval ρ.int = (w.bitsLE[i].eval ρ.bool).toInt⌝
-  case vc1 pref cur _ _ _ h₁ _ h₂ =>
-    rename_i suff out hloop hsplit
-    have : cur = pref.length := by grind
+    ⦃ fun u => u.bits = w ∧ u.Valid ρ ⦄ := by
+  unfold U.fromWord
+  dsimp only
+  vcgen invariants
+  · fun pref _ res => ∀ i : Fin n, i.val < pref.length →
+      res[i].eval ρ.int = (w.bitsLE[i].eval ρ.bool).toInt
+  case vc1 => simp at *
+  case vc2 hinv =>
+    intro i
+    exact hinv i (by simp)
+  case vc3 pref cur suff hsplit out h₁ h₂ i hseen =>
+    have : cur = pref.length := by
+      simp at hsplit
+      grind
     subst cur
-    have hk : pref.length < n := by grind
-    intro i hseen
+    have hk : pref.length < n := by
+      have := congrArg List.length hsplit
+      simp at this
+      omega
     simp only [List.length_append, List.length_singleton] at hseen
     rw [Vector.set!_eq_setIfInBounds]
     simp only [Fin.getElem_fin] at h₁ ⊢
@@ -294,26 +303,30 @@ theorem U.fromWord_sound {ρ} {w : Word n}:
       exact h₁ i hi
     · have hieq : i.val = pref.length := by omega
       simpa [Vector.getElem_setIfInBounds, hieq] using h₂.symm
-  case vc2 => simp
-  case vc3 h =>
-    constructor
-    · trivial
-    · intro i
-      exact h i (by grind)
 
 @[spec]
-theorem U.fromWord_complete {ρ} {w : Word n} :
-    ⦃ ⌜True⌝ ⦄ (Complete.interp ρ $ U.fromWord w)
-    ⦃ ⇓ u => ⌜u.bits = w ∧ u.Valid ρ⌝ ⦄ := by
-  mvcgen [U.fromWord] invariants
-  · ⇓⟨cur, res⟩ => ⌜∀ i : Fin n, i.val < cur.prefix.length →
-      res[i].eval ρ.int = (w.bitsLE[i].eval ρ.bool).toInt⌝
-  case vc1 pref cur _ _ _ h₁ _ h₂ =>
-    rename_i suff out hloop hsplit
-    have : cur = pref.length := by grind
+theorem U.fromWord_complete {ρ} {w : Word n}:
+    ⦃ True ⦄
+      (Complete.interp ρ $ U.fromWord w)
+    ⦃ fun u => u.bits = w ∧ u.Valid ρ ⦄ := by
+  unfold U.fromWord
+  dsimp only
+  vcgen invariants
+  · fun pref _ res => ∀ i : Fin n, i.val < pref.length →
+      res[i].eval ρ.int = (w.bitsLE[i].eval ρ.bool).toInt
+  case vc1 => simp at *
+  case vc2 hinv =>
+    intro i
+    exact hinv i (by simp)
+  case vc3 pref cur suff hsplit out h₁ h₂ i hseen =>
+    have : cur = pref.length := by
+      simp at hsplit
+      grind
     subst cur
-    have hk : pref.length < n := by grind
-    intro i hseen
+    have hk : pref.length < n := by
+      have := congrArg List.length hsplit
+      simp at this
+      omega
     simp only [List.length_append, List.length_singleton] at hseen
     rw [Vector.set!_eq_setIfInBounds]
     simp only [Fin.getElem_fin] at h₁ ⊢
@@ -322,12 +335,6 @@ theorem U.fromWord_complete {ρ} {w : Word n} :
       exact h₁ i hi
     · have hieq : i.val = pref.length := by omega
       simpa [Vector.getElem_setIfInBounds, hieq] using h₂
-  case vc2 => simp
-  case vc3 h =>
-    constructor
-    · trivial
-    · intro i
-      exact h i (by grind)
 
 theorem U.fromWord_wf :
     WF.GadgetSpec
@@ -342,38 +349,40 @@ theorem U.fromWord_wf :
   wfgen [U.fromWord]
 
 theorem U.fromInt_sound {ρ} {n : Nat} {x : LC ℤ} :
-    ⦃ ⌜True⌝ ⦄ (Sound.interp ρ $ U.fromInt n x)
-    ⦃ ⇓ u => ⌜u.Valid ρ⌝ ∧ ⌜u.intVal.eval ρ.int = x.eval ρ.int⌝ ⦄ := by
-  mvcgen [fromInt]
-  intro b
-  mvcgen
-  simp only [Valid, LC.eval_zero, mul_zero, LC.eval_sub] at *
-  grind
+    ⦃ True ⦄ (Sound.interp ρ $ U.fromInt n x)
+    ⦃ fun u => u.Valid ρ ∧ u.intVal.eval ρ.int = x.eval ρ.int ⦄ := by
+  unfold U.fromInt
+  vcgen
+  all_goals simp only [Valid, LC.eval_zero, mul_zero, LC.eval_sub] at *
+  all_goals grind
 
 theorem U.fromInt_complete {ρ} {n : Nat} {x : LC ℤ} (h0 : x.eval ρ.int ≥ 0)
     (h2 : x.eval ρ.int < 2 ^ n) :
-    ⦃ ⌜True⌝ ⦄ (Complete.interp ρ $ U.fromInt n x)
-    ⦃ ⇓ u => ⌜u.Valid ρ⌝ ∧ ⌜u.intVal.eval ρ.int = x.eval ρ.int⌝ ⦄ := by
-  mvcgen [fromInt]
+    ⦃ True ⦄ (Complete.interp ρ $ U.fromInt n x)
+    ⦃ fun u => u.Valid ρ ∧ u.intVal.eval ρ.int = x.eval ρ.int ⦄ := by
+  unfold U.fromInt
+  vcgen
   have : ∃n, LC.eval ρ.int x = Int.ofNat n := by
     exists (x.eval ρ.int).toNat
     simp_all
   rcases this with ⟨x', hx'⟩
   simp only [WF.interpHint, WF.evalArgs, hx', Int.ofNat_eq_natCast, Free.interp_pure,
-    Option.pure_def, Option.some.injEq, exists_eq_left', Vector.map_ofFn]
-  mvcgen
-  rename_i r h
-  rcases h with ⟨h, h'⟩
-  have hxlt : x' < 2 ^ n := by
-    rw [hx'] at h2
-    exact Int.ofNat_lt.mp (by simpa using h2)
-  have hbits : r.bits.evalZ ρ = x' := by
-    simp [Word.evalZ, h, Nat.ofBits_testBit, Nat.mod_eq_of_lt hxlt]
-  have hintVal : r.intVal.eval ρ.int = (x' : Int) :=
-    (U.eval_intVal_eq_evalZ r h').trans (by simpa using hbits)
-  constructor
-  · simp [LC.eval_zero, LC.eval_sub, hx', hintVal]
-  · mvcgen
+    Option.pure_def, Option.some.injEq, exists_eq_left', Vector.map_ofFn, binderNameHint]
+  apply wp_of_triple
+  vcgen
+  all_goals
+    rename_i h
+    rcases h with ⟨h, h'⟩
+    have hxlt : x' < 2 ^ n := by
+      rw [hx'] at h2
+      exact Int.ofNat_lt.mp (by simpa using h2)
+    have hbits : value.bits.evalZ ρ = x' := by
+      simp [Word.evalZ, h, Nat.ofBits_testBit, Nat.mod_eq_of_lt hxlt]
+    have hintVal : value.intVal.eval ρ.int = (x' : Int) :=
+      (U.eval_intVal_eq_evalZ value h').trans (by simpa using hbits)
+    first
+      | exact h'
+      | simp [LC.eval_zero, LC.eval_sub, hx', hintVal]
 
 theorem U.fromInt_wf :
     WF.GadgetSpec
@@ -494,49 +503,53 @@ theorem U.sumValue_eq_sum (us : Array (U n))
 @[spec]
 theorem U.sum_sound {us : Array (U n)}
     (hvalid : ∀ u ∈ us, u.Valid ρ) :
-    ⦃ ⌜True⌝ ⦄ Sound.interp ρ (U.sum us)
-    ⦃ ⇓ out => ⌜out.Valid ρ ∧
-      out.eval ρ = (us.map fun u : U n => u.eval ρ).sum⌝ ⦄ := by
+    ⦃ True ⦄ Sound.interp ρ (U.sum us)
+    ⦃ fun out => out.Valid ρ ∧
+      out.eval ρ = (us.map fun u : U n => u.eval ρ).sum ⦄ := by
   unfold U.sum
   rw [Sound.interp_bind]
-  apply Triple.bind
-    (Q := fun wide => ⌜wide.Valid ρ ∧
+  apply Triple.bind _ _
+    (fun wide => wide.Valid ρ ∧
       wide.intVal.eval ρ.int =
-        (us.map (fun value : U n => value.intVal)).sum.eval ρ.int⌝)
-  case hx => exact U.fromInt_sound
-  case hf =>
-    intro wide
-    mvcgen
-    case vc1 hwide =>
+        (us.map (fun value : U n => value.intVal)).sum.eval ρ.int)
+  · exact U.fromInt_sound
+  · intro wide
+    dsimp only
+    vcgen
+    all_goals
+      rename_i hwide
       let hle : n ≤ n + Nat.clog 2 us.size := Nat.le_add_right n _
       rw [← U.takeLE_eq_truncate wide hle]
-      exact ⟨U.takeLE_valid wide hwide.1 hle, by
-        rw [U.takeLE_eval wide hwide.1 hle, hwide.2]
-        exact U.sumValue_eq_sum us hvalid⟩
+    case vc1 => exact U.takeLE_valid wide hwide.1 hle
+    case vc2 =>
+      rw [U.takeLE_eval wide hwide.1 hle, hwide.2]
+      exact U.sumValue_eq_sum us hvalid
 
 @[spec]
 theorem U.sum_complete {us : Array (U n)}
     (hvalid : ∀ u ∈ us, u.Valid ρ) :
-    ⦃ ⌜True⌝ ⦄ Complete.interp ρ (U.sum us)
-    ⦃ ⇓ out => ⌜out.Valid ρ ∧
-      out.eval ρ = (us.map fun u : U n => u.eval ρ).sum⌝ ⦄ := by
+    ⦃ True ⦄ Complete.interp ρ (U.sum us)
+    ⦃ fun out => out.Valid ρ ∧
+      out.eval ρ = (us.map fun u : U n => u.eval ρ).sum ⦄ := by
   unfold U.sum
   rw [Complete.interp_bind]
-  apply Triple.bind
-    (Q := fun wide => ⌜wide.Valid ρ ∧
+  apply Triple.bind _ _
+    (fun wide => wide.Valid ρ ∧
       wide.intVal.eval ρ.int =
-        (us.map (fun value : U n => value.intVal)).sum.eval ρ.int⌝)
-  case hx =>
+        (us.map (fun value : U n => value.intVal)).sum.eval ρ.int)
+  ·
     exact U.fromInt_complete (U.sum_nonneg us hvalid)
       (U.sum_lt_capacity us hvalid)
-  case hf =>
-    intro wide
-    mvcgen
-    case vc1 hwide =>
+  · intro wide
+    dsimp only
+    vcgen
+    all_goals
+      rename_i hwide
       let hle : n ≤ n + Nat.clog 2 us.size := Nat.le_add_right n _
       rw [← U.takeLE_eq_truncate wide hle]
-      exact ⟨U.takeLE_valid wide hwide.1 hle, by
-        rw [U.takeLE_eval wide hwide.1 hle, hwide.2]
-        exact U.sumValue_eq_sum us hvalid⟩
+    case vc1 => exact U.takeLE_valid wide hwide.1 hle
+    case vc2 =>
+      rw [U.takeLE_eval wide hwide.1 hle, hwide.2]
+      exact U.sumValue_eq_sum us hvalid
 
 end Freiwire.F2Z

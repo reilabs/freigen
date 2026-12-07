@@ -5,8 +5,8 @@ open Freigen
 
 namespace Freiwire.F2Z.Examples
 
-open Std.Do
-open scoped Std.Do
+open Std.WP Lean.Order Std.Internal.Order
+set_option experimental.vcgen true
 
 abbrev chBV (u v w : BitVec n) : BitVec n :=
   (u &&& v) ^^^ ((~~~u) &&& w)
@@ -62,20 +62,20 @@ theorem optimized_ch2_result {u v w uv uw : U n}
 
 @[spec] theorem optimized_ch2_sound {u v w : U n} (hu : u.Valid ρ)
     (hv : v.Valid ρ) (hw : w.Valid ρ) :
-    ⦃⌜True⌝⦄ Sound.interp ρ (U.ch2 u v w)
-    ⦃⇓ r => ⌜r.eval ρ.int =
-      2 * ((chBV (u.eval ρ) (v.eval ρ) (w.eval ρ)).toNat : Int)⌝⦄ := by
+    ⦃True⦄ Sound.interp ρ (U.ch2 u v w)
+    ⦃fun r => r.eval ρ.int =
+      2 * ((chBV (u.eval ρ) (v.eval ρ) (w.eval ρ)).toNat : Int)⦄ := by
   unfold U.ch2
-  mvcgen
+  vcgen
   exact optimized_ch2_result hu hv hw (by assumption) (by assumption)
 
 @[spec] theorem optimized_ch2_complete {u v w : U n} (hu : u.Valid ρ)
     (hv : v.Valid ρ) (hw : w.Valid ρ) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (U.ch2 u v w)
-    ⦃⇓ r => ⌜r.eval ρ.int =
-      2 * ((chBV (u.eval ρ) (v.eval ρ) (w.eval ρ)).toNat : Int)⌝⦄ := by
+    ⦃True⦄ Complete.interp ρ (U.ch2 u v w)
+    ⦃fun r => r.eval ρ.int =
+      2 * ((chBV (u.eval ρ) (v.eval ρ) (w.eval ρ)).toNat : Int)⦄ := by
   unfold U.ch2
-  mvcgen
+  vcgen
   exact optimized_ch2_result hu hv hw (by assumption) (by assumption)
 
 theorem optimized_maj2_result {u v w uvw : U n}
@@ -92,20 +92,20 @@ theorem optimized_maj2_result {u v w uvw : U n}
 
 @[spec] theorem optimized_maj2_sound {u v w : U n} (hu : u.Valid ρ)
     (hv : v.Valid ρ) (hw : w.Valid ρ) :
-    ⦃⌜True⌝⦄ Sound.interp ρ (U.maj2 u v w)
-    ⦃⇓ r => ⌜r.eval ρ.int =
-      2 * ((majBV (u.eval ρ) (v.eval ρ) (w.eval ρ)).toNat : Int)⌝⦄ := by
+    ⦃True⦄ Sound.interp ρ (U.maj2 u v w)
+    ⦃fun r => r.eval ρ.int =
+      2 * ((majBV (u.eval ρ) (v.eval ρ) (w.eval ρ)).toNat : Int)⦄ := by
   unfold U.maj2
-  mvcgen
+  vcgen
   exact optimized_maj2_result hu hv hw (by assumption)
 
 @[spec] theorem optimized_maj2_complete {u v w : U n} (hu : u.Valid ρ)
     (hv : v.Valid ρ) (hw : w.Valid ρ) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (U.maj2 u v w)
-    ⦃⇓ r => ⌜r.eval ρ.int =
-      2 * ((majBV (u.eval ρ) (v.eval ρ) (w.eval ρ)).toNat : Int)⌝⦄ := by
+    ⦃True⦄ Complete.interp ρ (U.maj2 u v w)
+    ⦃fun r => r.eval ρ.int =
+      2 * ((majBV (u.eval ρ) (v.eval ρ) (w.eval ρ)).toNat : Int)⦄ := by
   unfold U.maj2
-  mvcgen
+  vcgen
   exact optimized_maj2_result hu hv hw (by assumption)
 
 theorem optimized_ch2_wf :
@@ -141,57 +141,50 @@ theorem optimized_maj2_wf :
       (U.WFRel.bits (by grind))) (U.WFRel.bits (by grind))) i
 
 @[spec] theorem optimized_fromDoubledInt35_sound {x : LC ℤ} :
-    ⦃⌜True⌝⦄ Sound.interp ρ (U.fromDoubledInt35 x)
-    ⦃⇓ out => ⌜out.Valid ρ ∧
-      2 * out.intVal.eval ρ.int = x.eval ρ.int⌝⦄ := by
-  mvcgen [U.fromDoubledInt35]
-  intro b
-  mvcgen
-  rename_i r h hass
-  refine ⟨h.1, ?_⟩
-  simp only [LC.eval_zero, zero_mul, LC.eval_sub, two_nsmul,
-    LC.eval_add] at hass
-  omega
+    ⦃True⦄ Sound.interp ρ (U.fromDoubledInt35 x)
+    ⦃fun out => out.Valid ρ ∧
+      2 * out.intVal.eval ρ.int = x.eval ρ.int⦄ := by
+  unfold U.fromDoubledInt35
+  vcgen
+  case vc1 _ h _ => exact h.1
+  case vc2 _ _ hass =>
+    simp only [LC.eval_zero, zero_mul, LC.eval_sub, two_nsmul,
+      LC.eval_add] at hass
+    omega
 
 @[spec] theorem optimized_fromDoubledInt35_complete {x : LC ℤ} (q : Nat)
     (hx : x.eval ρ.int = 2 * q) (hq : q < 2 ^ 35) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (U.fromDoubledInt35 x)
-    ⦃⇓ out => ⌜out.Valid ρ ∧
-      2 * out.intVal.eval ρ.int = x.eval ρ.int⌝⦄ := by
-  mvcgen [U.fromDoubledInt35]
+    ⦃True⦄ Complete.interp ρ (U.fromDoubledInt35 x)
+    ⦃fun out => out.Valid ρ ∧
+      2 * out.intVal.eval ρ.int = x.eval ρ.int⦄ := by
+  unfold U.fromDoubledInt35
+  vcgen
   simp only [WF.interpHint, WF.evalArgs, hx]
   rw [show (2 * (q : Int)) = Int.ofNat (2 * q) by norm_num [Nat.cast_mul]]
   simp only [Free.interp_pure, Option.pure_def, Option.some.injEq,
-    exists_eq_left', Vector.map_ofFn]
-  norm_num
-  simp only [Function.comp_def]
-  have ht :
-      ⦃⌜True⌝⦄ (do
-        let r ← Complete.interp ρ (U.fromWord
-          { bitsLE := Vector.ofFn (n := 35) fun i => LC.ofConst (q.testBit i) })
-        Complete.interp ρ (assertR1C 0 0 (x - 2 • r.intVal))
-        pure r)
-      ⦃⇓ out => ⌜out.Valid ρ ∧ out.intVal.eval ρ.int = q⌝⦄ := by
-    apply Triple.bind (Q := fun r => ⌜r.bits =
-      { bitsLE := Vector.ofFn (n := 35) fun i => LC.ofConst (q.testBit i) } ∧
-        r.Valid ρ⌝)
-    case hx => exact U.fromWord_complete
-    case hf =>
-      intro r
-      mvcgen -trivial
+    exists_eq_left', Vector.map_ofFn, binderNameHint]
+  have h2q : 2 * q / 2 = q := by omega
+  simp only [h2q]
+  apply wp_of_triple
+  rw [Complete.interp_bind]
+  apply Triple.bind _ _ (fun r => r.bits =
+    { bitsLE := Vector.ofFn (LC.ofConst ∘ fun i : Fin 35 => q.testBit i) } ∧
+      r.Valid ρ)
+  · exact U.fromWord_complete
+  · intro r
+    vcgen
+    all_goals
       rename_i h
       have hbits : r.bits.evalZ ρ = q := by
-        simp only [Word.evalZ, h.1, Vector.getElem_ofFn, Fin.getElem_fin]
+        simp only [Word.evalZ, h.1, Vector.getElem_ofFn, Fin.getElem_fin,
+          Function.comp_apply]
         have hmod := Nat.mod_eq_of_lt hq
         simpa [Nat.ofBits_testBit] using congrArg Int.ofNat hmod
       have hintVal : r.intVal.eval ρ.int = (q : Int) :=
         (U.eval_intVal_eq_evalZ r h.2).trans (by simpa using hbits)
-      constructor
-      · simp [LC.eval_zero, LC.eval_sub, LC.eval_nsmul, hx, hintVal]
-      · exact ⟨h.2, hintVal⟩
-  rw [Triple.iff] at ht
-  simp only [SPred.entails_nil, SPred.down_pure_nil] at ht
-  exact ht True.intro
+    case vc1 => simp [LC.eval_zero, LC.eval_sub, LC.eval_nsmul, hx, hintVal]
+    case vc2 => exact h.2
+    case vc3 => simp [hintVal]
 
 theorem optimized_fromDoubledInt35_wf_full :
     WF.GadgetSpec
@@ -248,26 +241,26 @@ theorem optimized_sum5Doubled1_result {a b c d e : U 32} {half : U 35} {x2 : LC 
     {x : BitVec 32} (ha : a.Valid ρ) (hb : b.Valid ρ) (hc : c.Valid ρ)
     (hd : d.Valid ρ) (he : e.Valid ρ)
     (hx : x2.eval ρ.int = 2 * (x.toNat : Int)) :
-    ⦃⌜True⌝⦄ Sound.interp ρ (U.sum5Doubled1 a b c d e x2)
-    ⦃⇓ out => ⌜U.Rel ρ out
-      (a.eval ρ + b.eval ρ + c.eval ρ + d.eval ρ + e.eval ρ + x)⌝⦄ := by
+    ⦃True⦄ Sound.interp ρ (U.sum5Doubled1 a b c d e x2)
+    ⦃fun out => U.Rel ρ out
+      (a.eval ρ + b.eval ρ + c.eval ρ + d.eval ρ + e.eval ρ + x)⦄ := by
   unfold U.sum5Doubled1 U.sumDoubled32
   rw [Sound.interp_bind]
-  apply Triple.bind (Q := fun half => ⌜half.Valid ρ ∧ 2 * half.intVal.eval ρ.int =
-    (2 • (#[a, b, c, d, e].map (·.intVal) |>.sum) + #[x2].sum).eval ρ.int⌝)
+  apply Triple.bind _ _ (fun half => half.Valid ρ ∧ 2 * half.intVal.eval ρ.int =
+    (2 • (#[a, b, c, d, e].map (·.intVal) |>.sum) + #[x2].sum).eval ρ.int)
   case hx => exact optimized_fromDoubledInt35_sound
   case hf =>
     intro half
-    mvcgen -trivial
+    vcgen
     exact optimized_sum5Doubled1_result ha hb hc hd he hx (by assumption)
 
 @[spec] theorem optimized_sum5Doubled1_complete {a b c d e : U 32} {x2 : LC ℤ}
     {x : BitVec 32} (ha : a.Valid ρ) (hb : b.Valid ρ) (hc : c.Valid ρ)
     (hd : d.Valid ρ) (he : e.Valid ρ)
     (hx : x2.eval ρ.int = 2 * (x.toNat : Int)) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (U.sum5Doubled1 a b c d e x2)
-    ⦃⇓ out => ⌜U.Rel ρ out
-      (a.eval ρ + b.eval ρ + c.eval ρ + d.eval ρ + e.eval ρ + x)⌝⦄ := by
+    ⦃True⦄ Complete.interp ρ (U.sum5Doubled1 a b c d e x2)
+    ⦃fun out => U.Rel ρ out
+      (a.eval ρ + b.eval ρ + c.eval ρ + d.eval ρ + e.eval ρ + x)⦄ := by
   let total := 2 • (#[a, b, c, d, e].map (·.intVal) |>.sum) + #[x2].sum
   have htotal : total.eval ρ.int = 2 * ((a.eval ρ).toNat +
       (b.eval ρ).toNat + (c.eval ρ).toNat + (d.eval ρ).toNat +
@@ -291,12 +284,12 @@ theorem optimized_sum5Doubled1_result {a b c d e : U 32} {half : U 35} {x2 : LC 
     omega
   unfold U.sum5Doubled1 U.sumDoubled32
   rw [Complete.interp_bind]
-  apply Triple.bind (Q := fun half => ⌜half.Valid ρ ∧
-    2 * half.intVal.eval ρ.int = total.eval ρ.int⌝)
+  apply Triple.bind _ _ (fun half => half.Valid ρ ∧
+    2 * half.intVal.eval ρ.int = total.eval ρ.int)
   case hx => exact optimized_fromDoubledInt35_complete _ htotal h35
   case hf =>
     intro half
-    mvcgen -trivial
+    vcgen
     exact optimized_sum5Doubled1_result ha hb hc hd he hx (by assumption)
 
 theorem optimized_sum5Doubled2_result {a b c d e : U 32} {half : U 35}
@@ -337,17 +330,17 @@ theorem optimized_sum5Doubled2_result {a b c d e : U 32} {half : U 35}
     (hd : d.Valid ρ) (he : e.Valid ρ)
     (hx : x2.eval ρ.int = 2 * (x.toNat : Int))
     (hy : y2.eval ρ.int = 2 * (y.toNat : Int)) :
-    ⦃⌜True⌝⦄ Sound.interp ρ (U.sum5Doubled2 a b c d e x2 y2)
-    ⦃⇓ out => ⌜U.Rel ρ out
-      (a.eval ρ + b.eval ρ + c.eval ρ + d.eval ρ + e.eval ρ + x + y)⌝⦄ := by
+    ⦃True⦄ Sound.interp ρ (U.sum5Doubled2 a b c d e x2 y2)
+    ⦃fun out => U.Rel ρ out
+      (a.eval ρ + b.eval ρ + c.eval ρ + d.eval ρ + e.eval ρ + x + y)⦄ := by
   unfold U.sum5Doubled2 U.sumDoubled32
   rw [Sound.interp_bind]
-  apply Triple.bind (Q := fun half => ⌜half.Valid ρ ∧ 2 * half.intVal.eval ρ.int =
-    (2 • (#[a, b, c, d, e].map (·.intVal) |>.sum) + #[x2, y2].sum).eval ρ.int⌝)
+  apply Triple.bind _ _ (fun half => half.Valid ρ ∧ 2 * half.intVal.eval ρ.int =
+    (2 • (#[a, b, c, d, e].map (·.intVal) |>.sum) + #[x2, y2].sum).eval ρ.int)
   case hx => exact optimized_fromDoubledInt35_sound
   case hf =>
     intro half
-    mvcgen -trivial
+    vcgen
     exact optimized_sum5Doubled2_result ha hb hc hd he hx hy (by assumption)
 
 theorem optimized_sum5Doubled1_wf :
@@ -416,9 +409,9 @@ theorem optimized_sum5Doubled2_wf :
     (hd : d.Valid ρ) (he : e.Valid ρ)
     (hx : x2.eval ρ.int = 2 * (x.toNat : Int))
     (hy : y2.eval ρ.int = 2 * (y.toNat : Int)) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (U.sum5Doubled2 a b c d e x2 y2)
-    ⦃⇓ out => ⌜U.Rel ρ out
-      (a.eval ρ + b.eval ρ + c.eval ρ + d.eval ρ + e.eval ρ + x + y)⌝⦄ := by
+    ⦃True⦄ Complete.interp ρ (U.sum5Doubled2 a b c d e x2 y2)
+    ⦃fun out => U.Rel ρ out
+      (a.eval ρ + b.eval ρ + c.eval ρ + d.eval ρ + e.eval ρ + x + y)⦄ := by
   let total := 2 • (#[a, b, c, d, e].map (·.intVal) |>.sum) + #[x2, y2].sum
   have htotal : total.eval ρ.int = 2 * ((a.eval ρ).toNat +
       (b.eval ρ).toNat + (c.eval ρ).toNat + (d.eval ρ).toNat +
@@ -444,12 +437,12 @@ theorem optimized_sum5Doubled2_wf :
     omega
   unfold U.sum5Doubled2 U.sumDoubled32
   rw [Complete.interp_bind]
-  apply Triple.bind (Q := fun half => ⌜half.Valid ρ ∧
-    2 * half.intVal.eval ρ.int = total.eval ρ.int⌝)
+  apply Triple.bind _ _ (fun half => half.Valid ρ ∧
+    2 * half.intVal.eval ρ.int = total.eval ρ.int)
   case hx => exact optimized_fromDoubledInt35_complete _ htotal h35
   case hf =>
     intro half
-    mvcgen -trivial
+    vcgen
     exact optimized_sum5Doubled2_result ha hb hc hd he hx hy (by assumption)
 
 
@@ -615,39 +608,35 @@ private theorem scheduleResult {w : Vector (U 32) 64}
 
 @[spec] theorem scheduleStep_sound {w : Vector (U 32) 64}
     (hw : ∀ i : Fin 64, w[i].Valid ρ) (i : Nat) (hi : i ∈ [16:64]) :
-    ⦃⌜True⌝⦄ Sound.interp ρ (scheduleStep i w)
-    ⦃⇓ out => ⌜U.Rel ρ out (scheduleStepBV i (w.map (·.eval ρ)))⌝⦄ := by
+    ⦃True⦄ Sound.interp ρ (scheduleStep i w)
+    ⦃fun out => U.Rel ρ out (scheduleStepBV i (w.map (·.eval ρ)))⦄ := by
   unfold scheduleStep
-  mvcgen
-  case vc1.success.success =>
-    intro hvalid heval
-    exact scheduleResult (Vector.Rel.refl hw) i hi
-      (by assumption) (by assumption) ⟨hvalid, heval⟩
-  case vc2 =>
-    intro hs1 u hu
+  dsimp only
+  vcgen
+  case vc1 _ hs0 hs1 _ hout =>
+    exact scheduleResult (Vector.Rel.refl hw) i hi hs0 hs1 hout
+  case vc2 hs0 hs1 u hu =>
     simp only [Array.mem_def, List.mem_cons, List.mem_nil_iff, or_false] at hu
     rcases hu with rfl | rfl | rfl | rfl
     · exact U.valid_getElem! hw (by grind)
-    · exact (by assumption : U.Rel ρ u _).1
+    · exact hs0.1
     · exact U.valid_getElem! hw (by grind)
     · exact hs1.1
 
 @[spec] theorem scheduleStep_complete {w : Vector (U 32) 64}
     (hw : ∀ i : Fin 64, w[i].Valid ρ) (i : Nat) (hi : i ∈ [16:64]) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (scheduleStep i w)
-    ⦃⇓ out => ⌜U.Rel ρ out (scheduleStepBV i (w.map (·.eval ρ)))⌝⦄ := by
+    ⦃True⦄ Complete.interp ρ (scheduleStep i w)
+    ⦃fun out => U.Rel ρ out (scheduleStepBV i (w.map (·.eval ρ)))⦄ := by
   unfold scheduleStep
-  mvcgen
-  case vc1.success.success =>
-    intro hvalid heval
-    exact scheduleResult (Vector.Rel.refl hw) i hi
-      (by assumption) (by assumption) ⟨hvalid, heval⟩
-  case vc2 =>
-    intro hs1 u hu
+  dsimp only
+  vcgen
+  case vc1 _ hs0 hs1 _ hout =>
+    exact scheduleResult (Vector.Rel.refl hw) i hi hs0 hs1 hout
+  case vc2 hs0 hs1 u hu =>
     simp only [Array.mem_def, List.mem_cons, List.mem_nil_iff, or_false] at hu
     rcases hu with rfl | rfl | rfl | rfl
     · exact U.valid_getElem! hw (by grind)
-    · exact (by assumption : U.Rel ρ u _).1
+    · exact hs0.1
     · exact U.valid_getElem! hw (by grind)
     · exact hs1.1
 
@@ -699,77 +688,65 @@ theorem roundStep_sound_rel {w : Vector (U 32) 64}
     {wv : Vector (BitVec 32) 64} (hw : Vector.Rel ρ w wv)
     {r : RoundState (U 32)} {rv : RoundState (BitVec 32)}
     (hr : RoundState.Rel ρ r rv) (i : Nat) (hi : i ∈ [0:64]) :
-    ⦃⌜True⌝⦄ Sound.interp ρ (roundStep i hi (w, r))
-    ⦃⇓ out => ⌜RoundState.Rel ρ out (roundStepBV i wv rv)⌝⦄ := by
+    ⦃True⦄ Sound.interp ρ (roundStep i hi (w, r))
+    ⦃fun out => RoundState.Rel ρ out (roundStepBV i wv rv)⦄ := by
   have hwi : w[i].Valid ρ := (hw ⟨i, by grind⟩).1
   unfold roundStep
-  mvcgen -trivial
-  case vc1.hu | vc2.hv | vc3.hw | vc4.hu | vc5.hv | vc6.hw =>
-    first | exact hr.a.1 | exact hr.b.1 | exact hr.c.1 |
-      exact hr.e.1 | exact hr.f.1 | exact hr.g.1
-  case vc7.x =>
+  dsimp only
+  vcgen
+  case vc9 | vc17 =>
     exact chBV (r.2.2.2.2.1.eval ρ) (r.2.2.2.2.2.1.eval ρ)
       (r.2.2.2.2.2.2.1.eval ρ)
-  case vc8.ha => exact hr.d.1
-  case vc9.hb => exact hr.h.1
-  case vc10.hc => grind [U.Rel]
-  case vc11.hd => exact U.valid_bitVec _
-  case vc12.he => exact hwi
-  case vc13.hx => assumption
-  case vc14.x =>
-    exact chBV (r.2.2.2.2.1.eval ρ) (r.2.2.2.2.2.1.eval ρ)
-      (r.2.2.2.2.2.2.1.eval ρ)
-  case vc15.y => exact majBV (r.1.eval ρ) (r.2.1.eval ρ) (r.2.2.1.eval ρ)
-  case vc16.ha => exact hr.h.1
-  case vc17.hb => grind [U.Rel]
-  case vc18.hc => exact U.valid_bitVec _
-  case vc19.hd => exact hwi
-  case vc20.he => grind [U.Rel]
-  case vc21.hx | vc22.hy => assumption
-  case vc23.success =>
-    rename_i S1 hS1 ch2 hch S0 hS0 maj2 hmaj E hE A hA
+  case vc10 => exact majBV (r.1.eval ρ) (r.2.1.eval ρ) (r.2.2.1.eval ρ)
+  case vc7 | vc8 | vc16 => with_reducible assumption
+  case vc2 | vc12 => exact hr.h.1
+  case vc11 => exact hr.d.1
+  case vc18 => exact hr.a.1
+  case vc19 => exact hr.b.1
+  case vc20 => exact hr.c.1
+  case vc21 => exact hr.e.1
+  case vc22 => exact hr.f.1
+  case vc23 => exact hr.g.1
+  case vc4 | vc14 => exact U.valid_bitVec _
+  case vc5 | vc15 => exact hwi
+  case vc3 | vc6 | vc13 => grind [U.Rel]
+  case vc1 S1 hS1 ch2 hch S0 hS0 maj2 hmaj E hE hA =>
     exact roundResult hw hr i hi hS1 hch hS0 hmaj hE hA
 
 @[spec] theorem roundStep_sound {w : Vector (U 32) 64}
     (hw : ∀ i : Fin 64, w[i].Valid ρ) {r : RoundState (U 32)}
     (hr : r.Valid ρ) (i : Nat) (hi : i ∈ [0:64]) :
-    ⦃⌜True⌝⦄ Sound.interp ρ (roundStep i hi (w, r))
-    ⦃⇓ out => ⌜RoundState.Rel ρ out
-      (roundStepBV i (w.map (·.eval ρ)) (r.eval ρ))⌝⦄ :=
+    ⦃True⦄ Sound.interp ρ (roundStep i hi (w, r))
+    ⦃fun out => RoundState.Rel ρ out
+      (roundStepBV i (w.map (·.eval ρ)) (r.eval ρ))⦄ :=
   roundStep_sound_rel (Vector.Rel.refl hw) (RoundState.Rel.refl hr) i hi
 
 @[spec] theorem roundStep_complete {w : Vector (U 32) 64}
     (hw : ∀ i : Fin 64, w[i].Valid ρ) {r : RoundState (U 32)}
     (hr : r.Valid ρ) (i : Nat) (hi : i ∈ [0:64]) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (roundStep i hi (w, r))
-    ⦃⇓ out => ⌜out.Valid ρ⌝⦄ := by
+    ⦃True⦄ Complete.interp ρ (roundStep i hi (w, r))
+    ⦃fun out => out.Valid ρ⦄ := by
   have hwi : w[i].Valid ρ := hw ⟨i, by grind⟩
   unfold roundStep
-  mvcgen -trivial
-  case vc1.hu | vc2.hv | vc3.hw | vc4.hu | vc5.hv | vc6.hw =>
-    first | exact hr.1 | exact hr.2.1 | exact hr.2.2.1 |
-      exact hr.2.2.2.2.1 | exact hr.2.2.2.2.2.1 |
-      exact hr.2.2.2.2.2.2.1
-  case vc7.x =>
+  dsimp only
+  vcgen
+  case vc9 | vc17 =>
     exact chBV (r.2.2.2.2.1.eval ρ) (r.2.2.2.2.2.1.eval ρ)
       (r.2.2.2.2.2.2.1.eval ρ)
-  case vc8.ha => exact hr.2.2.2.1
-  case vc9.hb => exact hr.2.2.2.2.2.2.2
-  case vc10.hc => grind [U.Rel]
-  case vc11.hd => exact U.valid_bitVec _
-  case vc12.he => exact hwi
-  case vc13.hx => assumption
-  case vc14.x =>
-    exact chBV (r.2.2.2.2.1.eval ρ) (r.2.2.2.2.2.1.eval ρ)
-      (r.2.2.2.2.2.2.1.eval ρ)
-  case vc15.y => exact majBV (r.1.eval ρ) (r.2.1.eval ρ) (r.2.2.1.eval ρ)
-  case vc16.ha => exact hr.2.2.2.2.2.2.2
-  case vc17.hb => grind [U.Rel]
-  case vc18.hc => exact U.valid_bitVec _
-  case vc19.hd => exact hwi
-  case vc20.he => grind [U.Rel]
-  case vc21.hx | vc22.hy => assumption
-  case vc23.success => grind [RoundState.Valid, U.Rel]
+  case vc10 => exact majBV (r.1.eval ρ) (r.2.1.eval ρ) (r.2.2.1.eval ρ)
+  case vc7 | vc8 | vc16 => with_reducible assumption
+  case vc2 | vc12 => exact hr.2.2.2.2.2.2.2
+  case vc11 => exact hr.2.2.2.1
+  case vc18 => exact hr.1
+  case vc19 => exact hr.2.1
+  case vc20 => exact hr.2.2.1
+  case vc21 => exact hr.2.2.2.2.1
+  case vc22 => exact hr.2.2.2.2.2.1
+  case vc23 => exact hr.2.2.2.2.2.2.1
+  case vc4 | vc14 => exact U.valid_bitVec _
+  case vc5 | vc15 => exact hwi
+  case vc3 | vc6 | vc13 => grind [U.Rel]
+  case vc1 => grind [RoundState.Valid, U.Rel]
 
 def finishBV (s : Vector (BitVec 32) 8) (r : RoundState (BitVec 32)) :
     Vector (BitVec 32) 8 :=
@@ -793,8 +770,8 @@ theorem finish_eq (s : Vector (U 32) 8) (r : RoundState (U 32)) :
     {sv : Vector (BitVec 32) 8} (hs : Vector.Rel ρ s sv)
     {r : RoundState (U 32)} {rv : RoundState (BitVec 32)}
     (hr : RoundState.Rel ρ r rv) :
-    ⦃⌜True⌝⦄ Sound.interp ρ (finish (s, r))
-    ⦃⇓ out => ⌜Vector.Rel ρ out (finishBV sv rv)⌝⦄ := by
+    ⦃True⦄ Sound.interp ρ (finish (s, r))
+    ⦃fun out => Vector.Rel ρ out (finishBV sv rv)⦄ := by
   rw [finish_eq]
   apply Sound.vectorOfFnM
     (R := fun i out => U.Rel ρ out (finishBV sv rv)[i])
@@ -805,18 +782,16 @@ theorem finish_eq (s : Vector (U 32) 8) (r : RoundState (U 32)) :
 @[spec] theorem finish_complete {s : Vector (U 32) 8}
     (hs : ∀ i : Fin 8, s[i].Valid ρ)
     {r : RoundState (U 32)} (hr : r.Valid ρ) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (finish (s, r))
-    ⦃⇓ out => ⌜∀ i : Fin 8, out[i].Valid ρ⌝⦄ := by
+    ⦃True⦄ Complete.interp ρ (finish (s, r))
+    ⦃fun out => ∀ i : Fin 8, out[i].Valid ρ⦄ := by
   rw [finish_eq]
   apply Complete.vectorOfFnM
     (f := fun i : Fin 8 => U.sumFixed #v[s[i], (roundVector r)[i]])
     (R := fun (_ : Fin 8) out => out.Valid ρ)
   intro i
-  exact Triple.iff_conseq.mp
+  exact Triple.intro (Triple.entails_wp_of_pre_post
     (U.sumPair_complete (U.Rel.refl (hs i))
-      ((RoundState.Rel.refl hr).vector i)) (by simp) (by
-        simp only [PostCond.entails, SPred.entails_nil]
-        exact ⟨fun _ h => h.1, ExceptConds.entails.refl _⟩)
+      ((RoundState.Rel.refl hr).vector i)) (fun _ => trivial) (fun _ h => h.1))
 
 def initialSchedule (m : Vector (BitVec 32) 16) : Vector (BitVec 32) 64 :=
   ([0:16].toList).foldl (fun w i => w.set! i m[i]!) default
@@ -862,113 +837,103 @@ def model (m : Vector (BitVec 32) 16) (s : Vector (BitVec 32) 8) :
     Vector (BitVec 32) 8 :=
   finishBV s (roundsBV (scheduleBV m) s)
 
+private theorem forIn_toList_legacyRange (r : Std.Legacy.Range) :
+    ForIn.toList r = r.toList := by
+  simp [Std.Legacy.Range.toList]
+
 @[spec] theorem structured_sound {m : Vector (Word 32) 16}
     {s : Vector (Word 32) 8} :
-    ⦃⌜True⌝⦄ Sound.interp ρ (structured m s)
-    ⦃⇓ out => ⌜Vector.Rel ρ out
-      (model (m.map (Word.eval ρ.bool)) (s.map (Word.eval ρ.bool)))⌝⦄ := by
+    ⦃True⦄ Sound.interp ρ (structured m s)
+    ⦃fun out => Vector.Rel ρ out
+      (model (m.map (Word.eval ρ.bool)) (s.map (Word.eval ρ.bool)))⦄ := by
   unfold structured
   rw [Sound.interp_bind]
-  apply Triple.bind (Q := fun su =>
-    ⌜Vector.Rel ρ su (s.map (Word.eval ρ.bool))⌝)
+  apply Triple.bind _ _ (fun su =>
+    Vector.Rel ρ su (s.map (Word.eval ρ.bool)))
   case hx => exact U.mapM_fromWord_sound
   case hf =>
     intro su
-    mvcgen -trivial invariants
-    · ⇓⟨cur, w⟩ => ⌜Vector.Rel ρ w
-        (cur.prefix.foldl
-          (fun w i => w.set! i ((m[i]!).eval ρ.bool)) default)⌝
-    · ⇓⟨cur, w⟩ => ⌜Vector.Rel ρ w
-        (cur.prefix.foldl (fun w i => w.set! i (scheduleStepBV i w))
-          (initialSchedule (m.map (Word.eval ρ.bool))))⌝
-    · ⇓⟨cur, r⟩ => ⌜RoundState.Rel ρ r
-        (cur.prefix.foldl
+    dsimp only
+    vcgen invariants
+    · fun pref _ w => Vector.Rel ρ w
+        (pref.foldl
+          (fun w i => w.set! i ((m[i]!).eval ρ.bool)) default)
+    · fun pref _ w => Vector.Rel ρ w
+        (pref.foldl (fun w i => w.set! i (scheduleStepBV i w))
+          (initialSchedule (m.map (Word.eval ρ.bool))))
+    · fun pref _ r => RoundState.Rel ρ r
+        (pref.foldl
           (fun r i => roundStepBV i (scheduleBV (m.map (Word.eval ρ.bool))) r)
-          (initialRound (s.map (Word.eval ρ.bool))))⌝
+          (initialRound (s.map (Word.eval ρ.bool))))
     case vc1 =>
-      rename_i pref cur suff hsplit w hw out hout
-      simpa [List.foldl_append, getElem!_pos m cur (by grind)]
-        using hw.set! hout cur
-    case vc2.h.pre => simpa using (Vector.Rel.default (valuation := ρ) (n := 32) (m := 64))
-    case vc3.hw => exact fun i => (by assumption : Vector.Rel ρ _ _) i |>.1
-    case vc4.hi =>
-      apply Std.Legacy.Range.mem_of_mem_range'
-      apply List.mem_of_range'_eq_append_cons
-      assumption
-    case vc5 =>
-      rename_i _ cur _ _ w hw out hout
-      rw [Vector.Rel.eval_eq hw] at hout
-      simpa [List.foldl_append] using hw.set! hout cur
-    case vc6.h.pre =>
-      rename_i w hw
-      rw [initialSchedule_words] at hw
+      simpa using (Vector.Rel.default (valuation := ρ) (n := 32) (m := 64))
+    case vc2 hw =>
+      rw [forIn_toList_legacyRange, initialSchedule_words] at hw
       simpa only [List.foldl_nil] using hw
-    case vc7.hw =>
-      exact Vector.Rel.valid (by assumption)
-    case vc8.hr =>
-      exact (by assumption : RoundState.Rel ρ _ _).1
-    case vc9 =>
-      rename_i hsu w0 hw0 w hw pref cur suff hsplit b hr out hout
-      have hw' : Vector.Rel ρ w
-          (scheduleBV (m.map (Word.eval ρ.bool))) := by
-        rw [← scheduleBV_eq]
-        exact hw
-      rw [Vector.Rel.eval_eq hw', RoundState.Rel.eval_eq hr] at hout
-      simpa only [List.foldl_append, List.foldl_cons, List.foldl_nil] using hout
-    case vc10.h.pre =>
+    case vc3 hsu _ _ _ =>
       simp only [List.foldl_nil]
-      have hsu : Vector.Rel ρ su (s.map (Word.eval ρ.bool)) := by assumption
       refine ⟨⟨(hsu 0).1, (hsu 1).1, (hsu 2).1, (hsu 3).1,
         (hsu 4).1, (hsu 5).1, (hsu 6).1, (hsu 7).1⟩, ?_⟩
       rw [initialRound_eval, Vector.Rel.eval_eq hsu]
-    case vc11 =>
-      exact fun _ => (by assumption : Vector.Rel ρ su _)
-    case vc12 =>
-      intro h
-      rw [roundsBV_eq] at h
-      exact h
+    case vc5 => exact ‹Vector.Rel ρ su _›
+    case vc6 hr => exact hr
+    case vc4 hout =>
+      rw [forIn_toList_legacyRange, roundsBV_eq] at hout
+      exact hout
+    case vc9 =>
+      rename_i hw pref cur suff hsplit _ _ _ _ _ _ _ _ hr _ _ _ _ _ _ _ _ hout
+      have hw' : Vector.Rel ρ a
+          (scheduleBV (m.map (Word.eval ρ.bool))) := by
+        rw [← scheduleBV_eq, ← forIn_toList_legacyRange]
+        exact hw
+      rw [Vector.Rel.eval_eq hw', RoundState.Rel.eval_eq hr] at hout
+      simpa only [List.foldl_append, List.foldl_cons, List.foldl_nil] using hout
+    case vc10 i => exact (‹Vector.Rel ρ a _› i).1
+    case vc11 => exact ‹RoundState.Rel ρ _ _›.1
+    case vc12 cur _ _ w hw hout =>
+      rw [Vector.Rel.eval_eq hw] at hout
+      simpa [List.foldl_append] using hw.set! hout cur
+    case vc13 hw i => exact (hw i).1
+    case vc14 hsplit _ _ =>
+      rw [forIn_toList_legacyRange] at hsplit
+      exact Std.Legacy.Range.mem_of_mem_range'
+        (List.mem_of_range'_eq_append_cons hsplit)
+    case vc15 pref cur suff hsplit w hw hout =>
+      simpa [List.foldl_append, getElem!_pos m cur (by grind)]
+        using hw.set! hout cur
 
 @[spec] theorem structured_complete {m : Vector (Word 32) 16}
     {s : Vector (Word 32) 8} :
-    ⦃⌜True⌝⦄ Complete.interp ρ (structured m s)
-    ⦃⇓ out => ⌜∀ i : Fin 8, out[i].Valid ρ⌝⦄ := by
+    ⦃True⦄ Complete.interp ρ (structured m s)
+    ⦃fun out => ∀ i : Fin 8, out[i].Valid ρ⦄ := by
   unfold structured
   rw [Complete.interp_bind]
-  apply Triple.bind (Q := fun su =>
-    ⌜Vector.Rel ρ su (s.map (Word.eval ρ.bool))⌝)
+  apply Triple.bind _ _ (fun su =>
+    Vector.Rel ρ su (s.map (Word.eval ρ.bool)))
   case hx => exact U.mapM_fromWord_complete
   case hf =>
     intro su
-    mvcgen -trivial invariants
-    · ⇓⟨_, w⟩ => ⌜∀ j : Fin 64, w[j].Valid ρ⌝
-    · ⇓⟨_, w⟩ => ⌜∀ j : Fin 64, w[j].Valid ρ⌝
-    · ⇓⟨_, r⟩ => ⌜r.Valid ρ⌝
-    case vc1 =>
-      exact U.allValid_set! (by assumption) (by grind [U.Rel]) _
-    case vc2.h.pre =>
-      intro j
+    dsimp only
+    vcgen invariants
+    · fun _ _ w => ∀ j : Fin 64, w[j].Valid ρ
+    · fun _ _ w => ∀ j : Fin 64, w[j].Valid ρ
+    · fun _ _ r => RoundState.Valid ρ r
+    case vc1 j =>
       rw [U.vector_default_get]
       exact U.valid_default
-    case vc3.hw => assumption
-    case vc4.hi =>
-      apply Std.Legacy.Range.mem_of_mem_range'
-      apply List.mem_of_range'_eq_append_cons
-      assumption
-    case vc5 =>
-      exact U.allValid_set! (by assumption) (by grind [U.Rel]) _
-    case vc6.h.pre => assumption
-    case vc7.hw => assumption
-    case vc8.hr => assumption
-    case vc9 => assumption
-    case vc10.h.pre =>
-      have hsu : ∀ i : Fin 8, su[i].Valid ρ :=
-        Vector.Rel.valid (by assumption)
-      exact ⟨hsu 0, hsu 1, hsu 2, hsu 3,
-        hsu 4, hsu 5, hsu 6, hsu 7⟩
-    case vc11 =>
-      intro _
-      exact Vector.Rel.valid (by assumption)
-    case vc12 => exact fun h => h
+    case vc2 hw j => exact hw j
+    case vc3 =>
+      have hsu := Vector.Rel.valid ‹Vector.Rel ρ su _›
+      exact ⟨hsu 0, hsu 1, hsu 2, hsu 3, hsu 4, hsu 5, hsu 6, hsu 7⟩
+    case vc4 i => exact Vector.Rel.valid ‹Vector.Rel ρ su _› i
+    case vc5 i => exact ‹∀ j : Fin 64, value[j].Valid ρ› i
+    case vc6 hw hout j => exact U.allValid_set! hw hout.1 _ j
+    case vc7 hw i => exact hw i
+    case vc8 hsplit _ _ =>
+      rw [forIn_toList_legacyRange] at hsplit
+      exact Std.Legacy.Range.mem_of_mem_range'
+        (List.mem_of_range'_eq_append_cons hsplit)
+    case vc9 hw hout j => exact U.allValid_set! hw hout.1 _ j
 
 def RoundState.WFRel : WF.Post (RoundState (U n)) :=
   fun lv rv l r => U.WFRel lv rv l.1 r.1 ∧
@@ -1358,12 +1323,12 @@ theorem permCirc'_wf :
       ⟨i.val % 32, by omega⟩
 
 theorem permCirc'_complete_triple (inputWires : Vector (LC Bool) 768) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (permCirc' inputWires)
-    ⦃⇓ _ => ⌜True⌝⦄ := by
+    ⦃True⦄ Complete.interp ρ (permCirc' inputWires)
+    ⦃fun _ => True⦄ := by
   rw [permCirc'_eq, Complete.interp_bind]
-  apply Triple.bind (Q := fun out => ⌜∀ i : Fin 8, out[i].Valid ρ⌝)
+  apply Triple.bind _ _ (fun out => ∀ i : Fin 8, out[i].Valid ρ)
   case hx => exact structured_complete
-  case hf => intro out; mvcgen
+  case hf => intro out; vcgen
 
 theorem inputWords_eval (values : Vector Bool 768) (valuation : Nat → Bool)
     (hvalues : ∀ i : Fin 768, valuation i.val = values[i])
@@ -1413,21 +1378,20 @@ theorem permCirc'_sound_triple (inputs : Vector Bool 768)
     (wit : Nat → Bool)
     (hinputs : ∀ i : Fin 768, wit i.val = inputs[i])
     (cs : Semantics.CS) :
-    ⦃⌜True⌝⦄ Sound.interp (Sound.csValuation cs wit)
+    ⦃True⦄ Sound.interp (Sound.csValuation cs wit)
     (permCirc' (Vector.ofFn fun i => ({i.val} : LC Bool)))
-    ⦃⇓ out => ⌜out.map (fun x => x.eval wit) = perm' inputs⌝⦄ := by
+    ⦃fun out => out.map (fun x => x.eval wit) = perm' inputs⦄ := by
   rw [permCirc'_eq, Sound.interp_bind]
-  apply Triple.bind
-    (Q := fun out => ⌜permSoundPost
+  apply Triple.bind _ _
+    (fun out => permSoundPost
       (Vector.ofFn fun i => ({i.val} : LC Bool))
-      (Sound.csValuation cs wit) out⌝)
+      (Sound.csValuation cs wit) out)
   case hx =>
     unfold permSoundPost
     exact structured_sound
   case hf =>
     intro out
     apply Triple.pure
-    simp only [SPred.entails_nil]
     intro hout
     unfold permSoundPost at hout
     unfold messageInput stateInput at hout
@@ -1442,6 +1406,5 @@ theorem permCirc'_sound_triple (inputs : Vector Bool 768)
         (fun si bi => ⟨512 + si.val * 32 + bi.val, by omega⟩))
     rw [hperm]
     simp only [perm', perm_eq_model]
-    exact True.intro
 
 end Freiwire.F2Z.Examples

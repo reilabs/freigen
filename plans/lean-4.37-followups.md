@@ -36,20 +36,59 @@ Each of these has an item below that removes it.
   including inside the `Decidable` instances. `simp_all` then closes the goals
   without the `respectTransparency.types` flag.
 
-## 2. Port `mvcgen` to `vcgen`
+## 2. Port `mvcgen` to `vcgen` — DONE
 
-`mvcgen` is deprecated since 4.35, and `vcgen` replaces it. Upstream measured
-0.32s against 66s on one benchmark. There are about 160 uses: Modular 47,
-EcdsaP256/Lemmas 43, P256/Lemmas 30, Sha256/Proofs 19, Gadgets 9, P256 7,
-Correctness/U 4. These are also the slowest files in the build.
+`vcgen` works only on `Std.WP` triples, so this was a port of the program
+logic, not of the tactic. `Nondet` is now a `PredTrans Prop EStack⟨⟩` with a
+`Std.WP.WPMonad` instance. The `Sound`/`Complete` interp specs and
+`Spec.vector_ofFnM` are restated in `Std.WP`, and every triple uses plain
+`Prop` pre/postconditions (`⦃True⦄ x ⦃fun r => p⦄`). Writing `⌜p⌝` at `Prop`
+means `if p then ⊤ else ⊥`, which is not `p`. No `Std.Do` or `mvcgen` use
+remains.
 
-- The invariant syntax changed. This is not a search-and-replace.
-- 4.37 adds `vcgen +jp` for join points. Check whether it helps the Freigen
-  AST lifter's join-point programs.
-- Start with the smallest file, `Correctness/U.lean`, to learn the
-  differences, then Gadgets, then the large files.
-- Record build time per file before and after.
-- Done when: no `mvcgen` deprecation warnings remain.
+Per-file `lake env lean` time with dependencies prebuilt (wall / CPU in seconds):
+
+| File | Before | After |
+|---|---|---|
+| `Correctness/U` | 7.2 / 3.7 | 3.7 / 3.8 |
+| `Correctness/Completeness` | 3.2 / 2.2 | 3.1 / 2.6 |
+| `Gadgets` | 4.0 / 3.3 | 3.6 / 3.2 |
+| `Examples/P256` | 5.2 / 1.8 | 3.8 / 1.3 |
+| `Examples/Modular` | 13.4 / 39.5 | 13.0 / 39.1 |
+| `Examples/Sha256/Proofs` | 5.8 / 12.1 | 4.5 / 10.7 |
+| `Examples/P256/Lemmas` | 81.7 / 82.6 | 5.0 / 6.5 |
+| `Examples/EcdsaP256/Lemmas` | 71.3 / 87.2 | 44.4 / 58.2 |
+
+The old cost was not VC generation. `mvcgen` spent about 0.6s in P256/Lemmas,
+but its automatic discharge (`mvcgen_trivial`, which tries `assumption` and
+`trivial` on every VC) took about 52s on failing matches that unfold the large
+P256 constants. `vcgen` has no such search. The replacement, `vcgen_trivial`
+(`Freiwire/F2Z/Nondet.lean`), only tries reducible matches against hypotheses
+and up to four conjunction projections. The ~30s still spent on tactics in
+EcdsaP256/Lemmas comes from hand-written `first | exact … | assumption` chains
+and `simpa`; `vcgen` itself takes 0.56s there.
+
+Porting notes for future proofs:
+- `vcgen [f]` does not unfold `f` under `Sound.interp`. Write `unfold f` first.
+  A `have`/`let` in the program blocks spec lookup: use `dsimp only`, or
+  `lift_lets; extract_lets` when zeta-reduction would duplicate a large term
+  (`materializeMultiples`).
+- VCs arrive with their hypotheses already introduced, and a conjunctive
+  postcondition becomes one VC per conjunct. Bound variables come from the specs'
+  binder names (`a`, `value`), and only the last one is accessible. Prefer
+  `rename <type> => x` over positional `rename_i`. Renaming the accessible one
+  makes the previous shadowed hypothesis accessible again.
+- Spec arguments fixed only by the postcondition (`k`, `q` in
+  `addComplete_multiple_*`) become separate goals. Other goals mention them as
+  metavariables until one of those goals assigns them.
+- A hint call leaves `∃ values, … ∧ wp …`. Finish it with
+  `apply wp_of_triple; vcgen`.
+- Postconditions are elaborated before the program, so a binder's type may still
+  be unknown when `<` elaborates. Write `(base.modulus : Int)`.
+- `vcgen`'s internal simp turns `Nat.cast` into the raw `NatCast.natCast`, which
+  `omega` does not recognize; fold it back first (`natCast_eq_cast` in
+  EcdsaP256/Lemmas).
+- `vcgen` is still experimental: each file sets `experimental.vcgen true`.
 
 ## 3. Update `Freigen/Ast/ROADMAP.md` for the 4.37 semantics
 

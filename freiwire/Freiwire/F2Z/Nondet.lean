@@ -1,67 +1,73 @@
-import Std.Tactic.Do
+import Std.WP
 
 namespace Freiwire.F2Z
 
-open Std.Do
-open scoped Std.Do
+open Std.WP Lean.Order Std.Internal.Order
+
+/-- Turn a leftover weakest-precondition goal back into a triple that `vcgen` can work on. -/
+theorem wp_of_triple {Prog Value EPosts : Type _} [Assertion EPosts] [WP Prog Value Prop EPosts]
+    {x : Prog} {post : Value → Prop} {eposts : EPosts}
+    (h : Triple x True post eposts) : wp x post eposts :=
+  h.le_wp trivial
+
+/-- Close the verification conditions that `mvcgen` used to discharge on its own: goals that are a
+hypothesis or one of the first four components of a conjunction hypothesis, or hold by `rfl`.
+Matching is at reducible transparency, so a failed attempt stays cheap instead of unfolding large
+constants. Conjunctions are projected rather than split with `cases`, which on goals with many
+large hypotheses exhausts memory. -/
+macro "vcgen_trivial" : tactic => `(tactic| all_goals try first
+  | with_reducible assumption
+  | with_reducible rfl
+  | exact True.intro
+  | with_reducible exact And.left ‹_›
+  | with_reducible exact And.right ‹_›
+  | with_reducible exact And.left (And.right ‹_›)
+  | with_reducible exact And.right (And.right ‹_›)
+  | with_reducible exact And.left (And.right (And.right ‹_›))
+  | with_reducible exact And.right (And.right (And.right ‹_›)))
 
 /-- Universal nondeterminism as a weakest-precondition transformer. -/
-def Nondet := PredTrans .pure
+@[implicit_reducible]
+def Nondet := PredTrans Prop EStack⟨⟩
 
 namespace Nondet
 
-instance : Monad Nondet := inferInstanceAs (Monad (PredTrans .pure))
-instance : LawfulMonad Nondet := inferInstanceAs (LawfulMonad (PredTrans .pure))
+instance : Monad Nondet := inferInstanceAs (Monad (PredTrans Prop EStack⟨⟩))
+instance : LawfulMonad Nondet := inferInstanceAs (LawfulMonad (PredTrans Prop EStack⟨⟩))
 
-instance : WP Nondet .pure where
-  wp x := x
+instance : WPMonad Nondet Prop EStack⟨⟩ where
+  toWP _ := { trans x := x }
+  pure_le_wp_pure _ _ _ := PartialOrder.rel_refl
+  bind_le_wp_bind _ _ _ _ := PartialOrder.rel_refl
 
-instance : WPMonad Nondet .pure where
-  wp_pure _ := rfl
-  wp_bind _ _ := rfl
+theorem wp_eq (x : Nondet α) (post : α → Prop) (eposts : EStack⟨⟩) :
+    wp x post eposts = PredTrans.apply x post eposts := rfl
 
 /-- Universally choose a value satisfying `P`. -/
-def chooseWhere (P : α → Prop) : Nondet α where
-  trans Q := spred(∀ a, ⌜P a⌝ → Q.1 a)
-  conjunctiveRaw := by
-    intro Q₁ Q₂
-    simp only [SPred.bientails_nil, SPred.and_nil, SPred.forall_nil,
-      SPred.imp_nil, SPred.down_pure_nil]
-    constructor
-    · intro h
-      exact ⟨fun a ha => (h a ha).1, fun a ha => (h a ha).2⟩
-    · rintro ⟨h₁, h₂⟩ a ha
-      exact ⟨h₁ a ha, h₂ a ha⟩
+def chooseWhere (P : α → Prop) : Nondet α :=
+  PredTrans.mk (fun post _ => ∀ a, P a → post a)
+    fun hpost _ h a ha => hpost a (h a ha)
 
 def choose (α : Type u) : Nondet α :=
   chooseWhere fun _ => True
 
 /-- Require `P` on the current verification path. -/
-def assert (P : Prop) : Nondet Unit where
-  trans Q := spred(⌜P⌝ ∧ Q.1 ())
-  conjunctiveRaw := by
-    intro Q₁ Q₂
-    simp only [SPred.bientails_nil, SPred.and_nil, SPred.down_pure_nil]
-    constructor
-    · rintro ⟨hp, h₁, h₂⟩
-      exact ⟨⟨hp, h₁⟩, hp, h₂⟩
-    · rintro ⟨⟨hp, h₁⟩, _, h₂⟩
-      exact ⟨hp, h₁, h₂⟩
+def assert (P : Prop) : Nondet Unit :=
+  PredTrans.mk (fun post _ => P ∧ post ())
+    fun hpost _ h => ⟨h.1, hpost () h.2⟩
 
 def abort : Nondet α :=
-  PredTrans.const ⌜True⌝
+  PredTrans.mk (fun _ _ => True) fun _ _ _ => True.intro
 
 @[spec]
-theorem chooseWhere_spec (P : α → Prop) (Q : PostCond α .pure) :
-    Triple (chooseWhere P) spred(∀ a, ⌜P a⌝ → Q.1 a) Q := by
-  apply Triple.iff.mpr
-  exact SPred.entails.rfl
+theorem chooseWhere_spec (P : α → Prop) (post : α → Prop) (eposts : EStack⟨⟩) :
+    Triple (chooseWhere P) (∀ a, P a → post a) post eposts :=
+  ⟨fun h => by simpa [wp_eq, chooseWhere, PredTrans.apply_mk] using h⟩
 
 @[spec]
-theorem assert_spec (P : Prop) (Q : PostCond Unit .pure) :
-    Triple (assert P) spred(⌜P⌝ ∧ Q.1 ()) Q := by
-  apply Triple.iff.mpr
-  exact SPred.entails.rfl
+theorem assert_spec (P : Prop) (post : Unit → Prop) (eposts : EStack⟨⟩) :
+    Triple (assert P) (P ∧ post ()) post eposts :=
+  ⟨fun h => by simpa [wp_eq, assert, PredTrans.apply_mk] using h⟩
 
 end Nondet
 

@@ -79,10 +79,8 @@ theorem permCirc'_sound (input : Vector Bool 768) (wit : Nat → Bool)
     (P := fun _ output => output.map (·.eval wit) = perm' input)
   · have ht :=
       permCirc'_sound_triple input wit (fun i => (hWit i).symm) sha256CS.2
-    rw [Std.Do.Triple.iff] at ht ⊢
-    simp only [Std.Do.SPred.entails_nil] at ht ⊢
-    intro _
-    exact ht True.intro
+    open Std.WP in
+    exact Triple.intro (Triple.entails_wp_of_pre ht fun _ => True.intro)
   · exact fun i => (hWit i).symm
   · exact hsatisfies
 

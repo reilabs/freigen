@@ -16,38 +16,36 @@ namespace Freiwire.F2Z.Examples.P256
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
 
-open Std.Do
-open scoped Std.Do
+open Std.WP Lean.Order Std.Internal.Order
+set_option experimental.vcgen true
 open Modular
 
 namespace Projective.Lazy
 
 @[spec] theorem mul_sound_zmod {x y : Rep} :
-    ⦃⌜True⌝⦄ Sound.interp ρ (mul x y)
-    ⦃⇓ out => ⌜Modular.Lazy.MulZModSpec base ρ x y out⌝⦄ :=
+    ⦃True⦄ Sound.interp ρ (mul x y)
+    ⦃fun out => Modular.Lazy.MulZModSpec base ρ x y out⦄ :=
   Modular.Lazy.mul_sound_zmod base
 
 @[spec] theorem mul_complete_zmod {x y : Rep}
     (hx : x.Valid ρ) (hy : y.Valid ρ)
     (hbound : x.bound * y.bound < 2 ^ Modular.Lazy.quotientExtraBits) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (mul x y)
-    ⦃⇓ out => ⌜Modular.Lazy.MulZModSpec base ρ x y out ∧
-      out.Valid ρ ∧ out.bound = 2⌝⦄ :=
+    ⦃True⦄ Complete.interp ρ (mul x y)
+    ⦃fun out => Modular.Lazy.MulZModSpec base ρ x y out ∧
+      out.Valid ρ ∧ out.bound = 2⦄ :=
   Modular.Lazy.mul_complete_zmod base hx hy hbound
 
 @[spec] theorem assertOnCurve_sound {x y : Fp} :
-    ⦃⌜True⌝⦄ Sound.interp ρ (assertOnCurve x y)
-    ⦃⇓ _ => ⌜OnCurveZModSpec ρ x y⌝⦄ := by
-  mvcgen -trivial [assertOnCurve, OnCurveZModSpec,
-    Modular.Lazy.MulZModSpec, Modular.Lazy.AssertMulEqZModSpec,
-    Modular.Lazy.evalZMod, Modular.Lazy.evalElemZMod,
-    Modular.Lazy.ofElem, Modular.Lazy.add, Modular.Lazy.sub,
-    Modular.Lazy.scale, base]
-  rename_i x2 hx2 x3 hx3 _
+    ⦃True⦄ Sound.interp ρ (assertOnCurve x y)
+    ⦃fun _ => OnCurveZModSpec ρ x y⦄ := by
+  unfold assertOnCurve
+  dsimp only
+  vcgen
+  rename_i x2 hx2 hx3 _ hcurve
   simp_all [Modular.Lazy.MulZModSpec,
     Modular.Lazy.AssertMulEqZModSpec, Modular.Lazy.evalZMod,
-    Aux.curveB_intVal_eval]
-  intro hcurve
+    Modular.Lazy.evalElemZMod, Modular.Lazy.ofElem, Modular.Lazy.add,
+    Modular.Lazy.sub, Modular.Lazy.scale, base, Aux.curveB_intVal_eval]
   unfold OnCurveZModSpec
   dsimp
   linear_combination hcurve
@@ -55,41 +53,29 @@ namespace Projective.Lazy
 @[spec] theorem assertOnCurve_complete {x y : Fp}
     (hx : x.Valid ρ) (hy : y.Valid ρ)
     (hcurve : OnCurveZModSpec ρ x y) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (assertOnCurve x y)
-    ⦃⇓ _ => ⌜OnCurveZModSpec ρ x y⌝⦄ := by
-  mvcgen -trivial [assertOnCurve]
-  case vc1.hx => exact Modular.Lazy.ofElem_valid base hx
-  case vc2.hy => exact Modular.Lazy.ofElem_valid base hx
-  case vc3.hbound =>
-    norm_num [Modular.Lazy.ofElem, Modular.Lazy.quotientExtraBits]
-  case vc4.hx => exact (by aesop)
-  case vc5.hy => exact Modular.Lazy.ofElem_valid base hx
-  case vc6.hbound =>
-    simp_all [Modular.Lazy.ofElem, Modular.Lazy.quotientExtraBits]
-  case vc7.success.success => exact fun _ => hcurve
-  case vc8 =>
-    intros
-    exact Modular.Lazy.ofElem_valid base hy
-  case vc9 =>
-    intros
-    exact Modular.Lazy.ofElem_valid base hy
-  case vc10 =>
-    intro _ hx3 _
+    ⦃True⦄ Complete.interp ρ (assertOnCurve x y)
+    ⦃fun _ => OnCurveZModSpec ρ x y⦄ := by
+  unfold assertOnCurve
+  dsimp only
+  vcgen
+  vcgen_trivial
+  case vc2 | vc3 => exact Modular.Lazy.ofElem_valid base hy
+  case vc4 =>
+    rename_i hx3
     apply Modular.Lazy.sub_valid base
-    · exact Modular.Lazy.add_valid base hx3
+    · exact Modular.Lazy.add_valid base hx3.2.1
         (Modular.Lazy.ofElem_valid base
           (Modular.ofNat_valid base _ (by native_decide) (by native_decide)))
     · exact Modular.Lazy.scale_valid base
         (Modular.Lazy.ofElem_valid base hx) (by omega)
-  case vc11 =>
-    rename_i x2 hx2 x3
-    intro hx3 _ _
+  case vc5 =>
+    rename_i x2 hx2 hx3
     unfold Modular.Lazy.AssertMulEqZModSpec
     simp only [Modular.Lazy.evalZMod_sub, Modular.Lazy.evalZMod_add,
       Modular.Lazy.evalZMod_scale, Modular.Lazy.evalZMod_ofElem]
     unfold OnCurveZModSpec at hcurve
     dsimp at hcurve
-    rw [hx3, hx2.1]
+    rw [hx3.1, hx2.1]
     have hb := Aux.curveB_intVal_eval (ρ := ρ)
     unfold Modular.Lazy.evalElemZMod at hb ⊢
     rw [hb]
@@ -98,11 +84,15 @@ namespace Projective.Lazy
     unfold Modular.Lazy.evalElemZMod
     norm_num
     linear_combination hcurve
-  case vc12 =>
-    intros
+  case vc6 =>
     simp_all [Modular.Lazy.ofElem, Modular.Lazy.add,
       Modular.Lazy.sub, Modular.Lazy.scale,
       Modular.Lazy.quotientExtraBits]
+  case vc8 | vc10 | vc11 => exact Modular.Lazy.ofElem_valid base hx
+  case vc9 =>
+    simp_all [Modular.Lazy.ofElem, Modular.Lazy.quotientExtraBits]
+  case vc12 =>
+    norm_num [Modular.Lazy.ofElem, Modular.Lazy.quotientExtraBits]
 
 
 end Projective.Lazy
@@ -120,14 +110,13 @@ namespace Reference
 /-- A successful fused circuit check is exactly Mathlib's affine P-256
 equation, not a separate hand-written curve predicate. -/
 @[spec] theorem assertOnCurve_sound {x y : Fp} :
-    ⦃⌜True⌝⦄ Sound.interp ρ (Projective.Lazy.assertOnCurve x y)
-    ⦃⇓ _ => ⌜curve.toAffine.Equation
+    ⦃True⦄ Sound.interp ρ (Projective.Lazy.assertOnCurve x y)
+    ⦃fun _ => curve.toAffine.Equation
       (Int.castRingHom Field (x.val.intVal.eval ρ.int))
-      (Int.castRingHom Field (y.val.intVal.eval ρ.int))⌝⦄ := by
-  apply Triple.iff_conseq.mp Projective.Lazy.assertOnCurve_sound (by simp)
-  simp only [PostCond.entails, SPred.entails_nil]
-  exact ⟨fun _ h => (equation_iff_short _ _).2 h,
-    ExceptConds.entails.refl _⟩
+      (Int.castRingHom Field (y.val.intVal.eval ρ.int))⦄ := by
+  exact Triple.intro (Triple.entails_wp_of_pre_post
+    Projective.Lazy.assertOnCurve_sound (fun _ => trivial)
+    (fun _ h => (equation_iff_short _ _).2 h))
 
 
 /-- The complete affine slope algorithm used by the optimized P-256 circuit
@@ -168,12 +157,13 @@ the `(0,0)` carrier used for infinity by the scalar-multiplication loop. -/
 @[spec] theorem doubleComplete_sound_mathlib {P : Point}
     {p : Reference.Point}
     (hP : Reference.NormalizedRep ρ P p) :
-    ⦃⌜True⌝⦄ Sound.interp ρ (doubleComplete P)
-    ⦃⇓ out => ⌜Reference.NormalizedRep ρ out (p + p)⌝⦄ := by
-  mvcgen [doubleComplete]
-  rename_i slope hslope out
-  intro hout
+    ⦃True⦄ Sound.interp ρ (doubleComplete P)
+    ⦃fun out => Reference.NormalizedRep ρ out (p + p)⦄ := by
+  unfold doubleComplete
+  vcgen
+  rename_i hslope out hout
   exact Aux.double_specs_mathlib hP hslope hout
+
 
 /-- Witness generation for the real doubling circuit is total on a valid,
 normalized Mathlib point representation.  This is circuit completeness: the
@@ -184,22 +174,15 @@ reference predicate. -/
     (hvalid : P.Valid ρ)
     (hP : Reference.NormalizedRep ρ P p)
     (hdouble : p = 0 ∨ p + p ≠ 0) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (doubleComplete P)
-    ⦃⇓ out => ⌜out.Valid ρ ∧
-      Reference.NormalizedRep ρ out (p + p)⌝⦄ := by
-  mvcgen [doubleComplete]
-  case vc6 =>
-    intros
-    exact hvalid
-  case vc7 =>
-    intro hslope _ _
-    exact hslope
-  case vc8 =>
-    intro _ hslopeBound _
-    exact hslopeBound
-  case vc5.success.success slope out =>
-    intro houtValid houtSpec
-    exact ⟨houtValid, Aux.double_specs_mathlib hP slope.2.2 houtSpec⟩
+    ⦃True⦄ Complete.interp ρ (doubleComplete P)
+    ⦃fun out => out.Valid ρ ∧
+      Reference.NormalizedRep ρ out (p + p)⦄ := by
+  unfold doubleComplete
+  vcgen
+  vcgen_trivial
+  rename_i hslope out hout
+  exact Aux.double_specs_mathlib hP hslope.2.2 hout.2
+
 
 /-- Quotient well-formedness of the real doubling circuit under every pair
 of total valuations. -/
@@ -214,14 +197,15 @@ theorem addComplete_sound_mathlib {P Q : Point}
     {p q : Reference.Point}
     (hP : Reference.Represents ρ P p)
     (hQ : Reference.Represents ρ Q q) :
-    ⦃⌜True⌝⦄ Sound.interp ρ (addComplete P Q)
-    ⦃⇓ out => ⌜Reference.Represents ρ out (p + q)⌝⦄ := by
-  mvcgen [addComplete]
-  rename_i control hcontrol candidate hcandidate out
-  intro hout
+    ⦃True⦄ Sound.interp ρ (addComplete P Q)
+    ⦃fun out => Reference.Represents ρ out (p + q)⦄ := by
+  unfold addComplete
+  vcgen
+  rename_i hcontrol _ _ hcandidate out hout
   have hraw := Aux.add_specs_raw hP hQ hcontrol hcandidate hout
   unfold Reference.Represents
   exact ⟨hraw.1, hraw.2.trans (Reference.slopeAddCoordinates_eq_mathlib p q)⟩
+
 
 /-- Complete addition also preserves the canonical `(0,0)` carrier for the
 identity, which is the invariant consumed by selector-free doubling. -/
@@ -229,13 +213,14 @@ identity, which is the invariant consumed by selector-free doubling. -/
     {p q : Reference.Point}
     (hP : Reference.NormalizedRep ρ P p)
     (hQ : Reference.NormalizedRep ρ Q q) :
-    ⦃⌜True⌝⦄ Sound.interp ρ (addComplete P Q)
-    ⦃⇓ out => ⌜Reference.NormalizedRep ρ out (p + q)⌝⦄ := by
-  mvcgen [addComplete]
-  rename_i control hcontrol candidate hcandidate out
-  intro hout
+    ⦃True⦄ Sound.interp ρ (addComplete P Q)
+    ⦃fun out => Reference.NormalizedRep ρ out (p + q)⦄ := by
+  unfold addComplete
+  vcgen
+  rename_i hcontrol _ _ hcandidate out hout
   exact Aux.add_specs_normalized hP hQ hcontrol hcandidate hout
     (Reference.slopeAddCoordinates_eq_mathlib p q)
+
 
 /-- Witness generation for the real complete-addition circuit is total on
 valid normalized representatives.  The no-two-torsion premise is exactly the
@@ -246,30 +231,24 @@ condition needed by the tangent-slope branch. -/
     (hP : Reference.NormalizedRep ρ P p)
     (hQ : Reference.NormalizedRep ρ Q q)
     (hnoTwoTorsion : p = 0 ∨ p + p ≠ 0) :
-    ⦃⌜True⌝⦄ Complete.interp ρ (addComplete P Q)
-    ⦃⇓ out => ⌜out.Valid ρ ∧
-      Reference.NormalizedRep ρ out (p + q)⌝⦄ := by
-  mvcgen [addComplete]
-  all_goals first
-    | exact hPvalid
-    | exact hQvalid
-    | exact hP.1
-    | exact hnoTwoTorsion
-    | assumption
-    | skip
-  case vc10 => aesop
-  case vc11 => aesop
-  case vc12 => aesop
-  case vc13 => aesop
-  case vc14 => aesop
-  case vc15 => aesop
-  case vc16 => aesop
-  case vc9.success.success.success =>
-    rename_i control hcontrol candidate hcandidate out
-    intros houtValid houtSpec
-    exact ⟨houtValid,
-      Aux.add_specs_normalized hP hQ hcontrol hcandidate.2.2.2.2.2.2
-        houtSpec (Reference.slopeAddCoordinates_eq_mathlib p q)⟩
+    ⦃True⦄ Complete.interp ρ (addComplete P Q)
+    ⦃fun out => out.Valid ρ ∧
+      Reference.NormalizedRep ρ out (p + q)⦄ := by
+  unfold addComplete
+  vcgen
+  vcgen_trivial
+  case vc2 =>
+    rename_i hcontrol _ _ hcandidate out hout
+    exact Aux.add_specs_normalized hP hQ hcontrol hcandidate.2.2.2.2.2.2
+      hout.2 (Reference.slopeAddCoordinates_eq_mathlib p q)
+  case vc8 =>
+    rename_i _ _ _ hcandidate
+    exact hcandidate.2.2.2.1
+  case vc9 =>
+    rename_i _ _ _ hcandidate
+    exact hcandidate.2.2.2.2.2.1
+  case vc12 => exact hP.1
+
 
 /-- Quotient well-formedness of the real complete-addition circuit under
 every pair of total valuations. -/
