@@ -1,0 +1,10 @@
+(program
+  (main main (v0 (int 32)) (int 32)
+    (let v1 (array (int 32)) (arrEmpty))
+    (let v2 (array (int 32)) (arrPush v1 v0))
+    (let v3 (int 32) (lit 1))
+    (let v4 (int 32) (bvAdd v0 v3))
+    (let v5 (array (int 32)) (arrPush v2 v4))
+    (let v6 (int 32) (lit 1))
+    (let v7 (int 32) (arrGet v5 v6))
+    (ret v7)))
