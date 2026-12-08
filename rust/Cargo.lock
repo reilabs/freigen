@@ -17,6 +17,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "freiwire"
+version = "0.1.0"
+dependencies = [
+ "freigen-ast",
+]
+
+[[package]]
 name = "num-bigint"
 version = "0.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"

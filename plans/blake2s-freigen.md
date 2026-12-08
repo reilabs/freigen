@@ -120,7 +120,7 @@ Moved to M1: the print header `; freigen-sexp v1 <commit>`.
   parsing and error code. It used an older format.
 
 **`freiwire`:**
-- `Base { Field, Wire, WInt(u32) }` (pure integers are the core's `Int(n)`).
+- `BaseTp { Field, Wire, WInt(u32) }` (pure integers are the core's `Int(n)`).
 - `Ctx { Constraint, Hint }`.
 - `Op { FAdd, FSub, FMul, FDiv, FNeg, FInv, FEq, FLit, WAdd, WSub, WNeg, WScale,
   AssertR1C, RangeCheck, AssertSpread, Hint{ins,outs}, IntOp(op, n),
@@ -131,10 +131,11 @@ Moved to M1: the print header `; freigen-sexp v1 <commit>`.
   definitions, for example "`UAdd n`: rejected if `a + b ≥ 2^n`".
 
 **Fixtures:**
-- `lake exe freigen-fixtures` writes every printed example to `rust/fixtures/*.sexp`.
-- CI checks that the committed copies match regenerated output.
-- `cargo test`: every fixture parses, type-checks and prints back to identical
-  bytes.
+- `rust/fixtures/example`: the printed programs of `Freigen/Ast/Examples`;
+  `rust/fixtures/freiwire`: small circuits for backends, printed by
+  `Freiwire/Circuit/Examples/Gadgets.lean` (`x³ + 5x`, a select, a byte sum,
+  `x⁸` in a loop, BLAKE2s `G`). Both are copied from `#guard_msgs` outputs.
+- `cargo test`: every fixture parses and prints back to identical bytes.
 
 Done when: the v0 examples (Div, Loop) round-trip, and the crates are published
 on a branch that mavros can pin.
