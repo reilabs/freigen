@@ -28,7 +28,6 @@ let      = "(" "let" var tp rhs ")" ;
 ret      = "(" "ret" var ")" ;
 body     = ret | "(" "do" let { let } ret ")" ;
 rhs      = "(" "lit" val ")"
-         | "(" "vecGet" digit { digit } var ")"
          | "(" builtin { var } ")"
          | "(" "fun" param stmts ")"
          | "(" "app" var var ")"
@@ -44,7 +43,7 @@ builtin  = "bvAdd" | "bvSub" | "bvMul" | "bvUDiv" | "bvUMod" | "bvSDiv" | "bvSRe
          | "uRem" | "sRem" | "uShl" | "uShr" | "sShr"
          | "not" | "and" | "or" | "bEq" | "pair" | "fst" | "snd"
          | "bvCast" | "bvSExt" | "arrEmpty" | "arrPush" | "arrGet" | "arrSet" | "arrLen"
-         | "vecLit" ;
+         | "vecLit" | "vecGet" | "vecSet" ;
 prim     = sexp ;  (* a primitive of the language, with any syntactic data *)
 tp       = base | "(" "int" digit { digit } ")" | "bool" | "unit" | "(" "array" tp ")"
          | "(" "vec" digit { digit } tp ")"
@@ -158,15 +157,13 @@ def Builtin.name : Builtin L inp out → String
 | .pair => "pair" | .fst => "fst" | .snd => "snd"
 | .arrEmpty => "arrEmpty" | .arrPush => "arrPush" | .arrGet => "arrGet"
 | .arrSet => "arrSet" | .arrLen => "arrLen"
-| .vecLit _ => "vecLit" | .vecGet _ _ _ => "vecGet"
+| .vecLit _ => "vecLit" | .vecGet _ => "vecGet" | .vecSet _ => "vecSet"
 | .prim _ => "prim"
 
-/-- A builtin applied to its arguments. Types are on the binder, so only
-`vecGet` carries data: its index. Primitives print like operations,
-`(op prim args…)`. -/
+/-- A builtin applied to its arguments. Types are on the binder, so builtins
+carry no data. Primitives print like operations, `(op prim args…)`. -/
 def Builtin.sexp (b : Builtin L inp out) (args : List Sexp) : Sexp :=
   match b with
-  | .vecGet _ i _ => .list (.atom b.name :: .atom (toString i) :: args)
   | .prim p => .list (.atom "op" :: Language.Print.primSexp p :: args)
   | _ => .list (.atom b.name :: args)
 

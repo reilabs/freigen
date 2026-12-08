@@ -606,18 +606,44 @@ def dataEntries (l : Lang) : Term.TermElabM (Array Entry) := do
       (← `(fun (L : Language) (a : L.Tp) => @Builtin.arrPush L a)),
     ← biEntry l (← `(fun {α : Type} (xs : Array α) => BitVec.ofNat 32 xs.size))
       (← `(fun (L : Language) (a : L.Tp) => @Builtin.arrLen L a)),
+    -- Before arrays: a vector access unfolds to an array access.
+    ← biEntry l (← `(fun {α : Type} {n : Nat} (v : Vector α n) (i : BitVec 32) (h : i.toNat < n) =>
+        v[i.toNat]'h))
+      (← `(fun (L : Language) (a : L.Tp) (n : Nat) => @Builtin.vecGet L a n)),
+    ← biEntry l (← `(fun {α : Type} {n : Nat} (v : Vector α n) (i : BitVec 32) (x : α)
+        (h : i.toNat < n) => v.set i.toNat x h))
+      (← `(fun (L : Language) (a : L.Tp) (n : Nat) => @Builtin.vecSet L a n)),
     ← biEntry l (← `(fun {α : Type} (xs : Array α) (i : BitVec 32) (h : i.toNat < xs.size) => xs[i.toNat]'h))
       (← `(fun (L : Language) (a : L.Tp) => @Builtin.arrGet L a)),
     ← biEntry l (← `(fun {α : Type} (xs : Array α) (i : BitVec 32) (x : α) (h : i.toNat < xs.size) =>
         xs.set i.toNat x h))
-      (← `(fun (L : Language) (a : L.Tp) => @Builtin.arrSet L a)),
-    ← biEntry l (← `(fun {α : Type} {n : Nat} (v : Vector α n) (i : Nat) (h : i < n) => v[i]'h))
-      (← `(fun (L : Language) (a : L.Tp) (n i : Nat) (h : i < n) => @Builtin.vecGet L a n i h))]
+      (← `(fun (L : Language) (a : L.Tp) => @Builtin.arrSet L a))]
+
+/-- Vector accesses and updates at a natural number (`v[0]`, `v.set 0 x`): the
+index as an `int 32` literal, then `vecGet` or `vecSet` (`ExprCert.vecGetNat`,
+`ExprCert.vecSetNat`). -/
+def vecNatEntries (l : Lang) : Term.TermElabM (Array Entry) := do
+  let get ← elabEntryTerm (← `(fun {α : Type} {n : Nat} (v : Vector α n) (i : Nat) (h : i < n) =>
+    v[i]'h))
+  let set ← elabEntryTerm (← `(fun {α : Type} {n : Nat} (v : Vector α n) (i : Nat) (x : α)
+    (h : i < n) => v.set i x h))
+  let getE ← lambdaTelescope get fun xs _ => do
+    let arg (j : Nat) := argFn l xs fun ys _ => return ys[j]!
+    return { pattern := get, isValue := true, rule := ``ExprCert.vecGetNat
+             args := [(`a, ← arg 0), (`n, ← arg 1), (`v, ← arg 2), (`i, ← arg 3),
+               (`hi, ← arg 4)] : Entry }
+  let setE ← lambdaTelescope set fun xs _ => do
+    let arg (j : Nat) := argFn l xs fun ys _ => return ys[j]!
+    return { pattern := set, isValue := true, rule := ``ExprCert.vecSetNat
+             args := [(`a, ← arg 0), (`n, ← arg 1), (`v, ← arg 2), (`i, ← arg 3),
+               (`x, ← arg 4), (`hi, ← arg 5)] : Entry }
+  return #[getE, setE]
 
 /-- The built-in entries for literals and builtins. Builtins and literal types
 are written as functions of the language. -/
 def staticEntries (l : Lang) : Term.TermElabM (Array Entry) :=
-  return (← litsEntries l) ++ (← bvsEntries l) ++ (← checkedEntries l) ++ (← dataEntries l)
+  return (← litsEntries l) ++ (← bvsEntries l) ++ (← checkedEntries l) ++ (← dataEntries l) ++
+    (← vecNatEntries l)
 
 /-- The elements of a vector literal `#v[x₁, …, xₖ]`, if `v` is one. -/
 def vecLitElems? (v : Lean.Expr) : Option (Array Lean.Expr) := do
@@ -946,7 +972,8 @@ a checked operation answers). -/
 def builtinSucceeds (ty : Lean.Expr) : MetaM Lean.Expr := do
   if ← withConfig (fun c => { c with zetaDelta := true }) (isDefEq ty.appFn!.appArg! ty.appArg!) then
     return ← mkEqRefl ty.appArg!
-  for n in [``Builtin.denote_arrGet, ``Builtin.denote_arrSet, ``Builtin.denote_arith] do
+  for n in [``Builtin.denote_arrGet, ``Builtin.denote_vecGet, ``Builtin.denote_arrSet,
+      ``Builtin.denote_vecSet, ``Builtin.denote_arith] do
     let saved ← saveState
     let c ← mkConstWithFreshMVarLevels n
     let (args, _, concl) ← forallMetaTelescopeReducing (← inferType c)

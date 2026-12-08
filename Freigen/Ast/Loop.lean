@@ -1,9 +1,10 @@
 import Freigen.Ast.Cert
+import Freigen.Ast.Bind
 
 /-!
 Counted loops: source loops `for h : i in lo...<hi` with a `BitVec n` counter,
-over a state, and their AST `Expr.forRange`, a closure for the body called
-from an `Expr.loop` that advances the counter. Their certificate rules
+over a state, and their AST `Expr.forRange`, an `Expr.loop` that runs the
+body and advances the counter. Their certificate rules
 (`ExprCert.forIn'`) step the AST and the source in lockstep, so they need no
 invariant: the body is certified on every counter in the range and every
 related state. The source is unfolded one iteration at a time by
@@ -76,15 +77,16 @@ theorem Rco.forIn'_bv_empty {m : Type → Type w} [Monad m] [LawfulMonad m] {σ 
 
 /-! ## The AST of a counted loop -/
 
-/-- One iteration of a counted loop over `(counter, state)`: call the body
-`f`, then advance the counter and keep going while the body asks to and the
+/-- One iteration of a counted loop over `(counter, state)`: run the body,
+then advance the counter and keep going while the body asks to and the
 counter is below `hi`. The counter never wraps: it is below `hi` whenever it
 is incremented. -/
 def Expr.forStep {L : Language} {Var : L.Tp → Type} {γ : L.Ctx} {c : L.Tp}
-    (hi : Var (.int n)) (f : Var (.fn (.prod (.int n) c) (.prod c .bool))) :
+    (hi : Var (.int n)) (body : Var (.int n) → Var c → Expr L Var γ (.prod c .bool)) :
     Var (.prod (.int n) c) → Expr L Var γ (.prod (.prod (.int n) c) .bool) := fun st =>
   .builtin .fst h![st] fun i =>
-  .app f st fun r =>
+  .builtin .snd h![st] fun x =>
+  (body i x).bind fun r =>
   .builtin .fst h![r] fun x =>
   .builtin .snd h![r] fun go =>
   .lit (.int n) (1 : BitVec n) fun one =>
@@ -94,18 +96,16 @@ def Expr.forStep {L : Language} {Var : L.Tp → Type} {γ : L.Ctx} {c : L.Tp}
   .builtin .pair h![i', x] fun st' =>
   .builtin .pair h![st', go'] .ret
 
-/-- `for i in lo...<hi` over a state starting at `init`: the body, a closure
-over `(i, state)`, returns the next state and whether to continue. An empty
-range runs no iteration. -/
+/-- `for i in lo...<hi` over a state starting at `init`: the body, on the
+counter and the state, returns the next state and whether to continue. An
+empty range runs no iteration. -/
 def Expr.forRange {L : Language} {Var : L.Tp → Type} {γ : L.Ctx} {c o : L.Tp}
     (lo hi : Var (.int n)) (body : Var (.int n) → Var c → Expr L Var γ (.prod c .bool))
     (init : Var c) (k : Var c → Expr L Var γ o) : Expr L Var γ o :=
-  .lam (inp := .prod (.int n) c)
-    (fun p => .builtin .fst h![p] fun i => .builtin .snd h![p] fun x => body i x) fun f =>
   .builtin (.cmp .uLt n) h![lo, hi] fun ne =>
   .ite ne
     (.builtin .pair h![lo, init] fun st =>
-      .loop (Expr.forStep hi f) st fun st => .builtin .snd h![st] .ret)
+      .loop (Expr.forStep hi body) st fun st => .builtin .snd h![st] .ret)
     (.ret init) k
 
 /-- How a loop body's result, the next state and whether to continue,
@@ -139,6 +139,19 @@ theorem ite_const {out : L.Tp} {α' : Type} {Ri : M.V out → α' → Prop} (c :
   refine .tick (hs h' hle _ _ _ fun h'' hle' v a hR => ?_)
   exact hk v a hR h'' (Std.le_trans hle hle') S K tK (hK.mono hle')
 
+/-- `e`, followed by `k`: `e` is certified, and `k` on each of its results. -/
+theorem bind {a : L.Tp} {α' : Type} {Ri : M.V a → α' → Prop} {e : Expr L M.V γ a}
+    {s : Free F γ' α'} (he : ExprCert spec h e Ri s) {k : M.V a → Expr L M.V γ o}
+    {tk : α' → Free F γ' α} (hk : ∀ v b, Ri v b → ExprCert spec h (k v) R (tk b)) :
+    ExprCert spec h (e.bind k) R (s >>= tk) := by
+  intro h' hle β β' S K tK hK
+  have hc := he h' hle S (fun p => (k p.2).denote p.1 >>= K) (fun b => tk b >>= tK)
+    fun h'' hle' v b hR => hk v b hR h'' (Std.le_trans hle hle') S K tK (hK.mono hle')
+  rw [bind_assoc]
+  refine Corr.of_eutt hc ?_
+  have := (CompM.Eutt.bind_left (Expr.denote_bind e k h') K).symm
+  simpa only [bind_assoc] using this
+
 /-- A loop, by one unfolding: the body is certified on the current state, and
 on each of its results, the loop's next step (another iteration, or the
 continuation) is. -/
@@ -166,18 +179,15 @@ theorem Rco.mem_mono_bv {lo i hi j : BitVec n} (hlo : lo ≤ i) (hj : j ∈ (i..
     j ∈ (lo...<hi) :=
   Rco.mem_bv.mpr ⟨BitVec.le_trans hlo (Rco.mem_bv.mp hj).1, (Rco.mem_bv.mp hj).2⟩
 
-/-- The loop from counter `i`, given a function certificate for the body's
-closure. -/
+/-- The loop from counter `i`. -/
 private theorem loop_from {c : L.Tp} {σ : Type} {Ri : M.V c → σ → Prop} {lo hi : BitVec n}
+    {body : M.V (.int n) → M.V c → Expr L M.V γ (.prod c .bool)}
     {f : (i : BitVec n) → i ∈ (lo...<hi) → σ → Free F γ' (ForInStep σ)}
-    {r : M.V (.fn (.prod (.int n) c) (.prod c .bool))}
-    (hf : FnCert (γ := γ) spec h r
-      (fun (p : M.V (.prod (.int n) c)) (q : {q : BitVec n × σ // q.1 ∈ (lo...<hi)}) =>
-        p.1 = q.1.1 ∧ Ri p.2 q.1.2)
-      (fun _ => StepRel Ri) (fun q => f q.1.1 q.2 q.1.2)) :
+    (hb : ∀ (i : M.V (.int n)) (hm : i ∈ (lo...<hi)) x a, Ri x a →
+      ExprCert spec h (body i x) (StepRel Ri) (f i hm a)) :
     ∀ m (i : BitVec n), hi.toNat - i.toNat = m → (hlo : lo ≤ i) → i < hi → ∀ x a, Ri x a →
       ExprCert spec h
-        (.loop (γ := γ) (Expr.forStep hi r) (i, x) fun st => .builtin .snd h![st] .ret) Ri
+        (.loop (γ := γ) (Expr.forStep hi body) (i, x) fun st => .builtin .snd h![st] .ret) Ri
         (ForIn'.forIn' (i...<hi) a fun j hj => f j (Rco.mem_mono_bv hlo hj)) := by
   intro m
   induction m with
@@ -190,10 +200,9 @@ private theorem loop_from {c : L.Tp} {σ : Type} {Ri : M.V c → σ → Prop} {l
     rw [Rco.forIn'_bv_step hlt]
     refine loop_unfold (c := .prod (.int n) c) (Rb := IterRel Ri i hi) ?_ ?_
     · simp only [Expr.forStep]
-      refine builtin rfl ?_
+      refine builtin rfl (builtin rfl ?_)
       rw [← bind_pure (f i _ a)]
-      refine app hf (x := (i, x)) (y := ⟨(i, a), Rco.mem_mono_bv hlo
-        (Rco.mem_bv.mpr ⟨BitVec.le_refl _, hlt⟩)⟩) ⟨rfl, hR⟩ fun v st hst => ?_
+      refine bind (hb i _ x a hR) fun v st hst => ?_
       refine builtin rfl (builtin rfl (lit (builtin rfl (builtin rfl
         (builtin rfl (builtin rfl (builtin rfl (ret ?_))))))))
       cases st with
@@ -233,23 +242,14 @@ theorem forIn' {c : L.Tp} {σ : Type} {Ri : M.V c → σ → Prop} {lo hi : BitV
     {k : M.V c → Expr L M.V γ o} {tk : σ → Free F γ' α}
     (hk : ∀ x a, Ri x a → ExprCert spec h (k x) R (tk a)) :
     ExprCert spec h (Expr.forRange lo hi body init k) R (ForIn'.forIn' (lo...<hi) a₀ f >>= tk) := by
-  refine lam (αi := {q : BitVec n × σ // q.1 ∈ (lo...<hi)}) (αo := fun _ => ForInStep σ)
-    (Ri := fun (p : M.V (.prod (.int n) c)) q => p.1 = q.1.1 ∧ Ri p.2 q.1.2)
-    (Ro := fun _ => StepRel Ri) (src := fun q => f q.1.1 q.2 q.1.2) ?_ ?_
-  · rintro ⟨i, x⟩ ⟨⟨i', a⟩, hm⟩ ⟨h1, hR⟩
-    cases h1
-    exact builtin rfl (builtin rfl (hb i hm x a hR))
-  · intro h' r hle hf
-    refine builtin (r := decide (lo < hi)) rfl ?_
-    by_cases hlt : lo < hi
-    · simp only [decide_eq_true hlt]
-      refine ite_const (Ri := Ri) true ?_ fun x a hR => (hk x a hR).mono hle
-      refine builtin rfl ?_
-      have hn := loop_from hf _ lo rfl (BitVec.le_refl _) hlt init a₀ hinit
-      exact hn
-    · simp only [decide_eq_false hlt]
-      rw [Rco.forIn'_bv_empty hlt]
-      exact ite_const (Ri := Ri) false (ret hinit) fun x a hR => (hk x a hR).mono hle
+  refine builtin (r := decide (lo < hi)) rfl ?_
+  by_cases hlt : lo < hi
+  · simp only [decide_eq_true hlt]
+    refine ite_const (Ri := Ri) true ?_ hk
+    exact builtin rfl (loop_from hb _ lo rfl (BitVec.le_refl _) hlt init a₀ hinit)
+  · simp only [decide_eq_false hlt]
+    rw [Rco.forIn'_bv_empty hlt]
+    exact ite_const (Ri := Ri) false (ret hinit) hk
 
 theorem forIn'_tail {c : L.Tp} {σ : Type} {lo hi : BitVec n} {R : M.V c → σ → Prop}
     {body : M.V (.int n) → M.V c → Expr L M.V γ (.prod c .bool)}

@@ -205,13 +205,13 @@ inductive Builtin (L : Language) : List L.Tp → L.Tp → Type
 
 /-- A vector of its `n` arguments. -/
 | vecLit {a} (n : Nat) : Builtin L (List.replicate n a) (.vec n a)
-/-- The element at a static index, which cannot be out of bounds. -/
-| vecGet {a} (n i : Nat) (h : i < n) : Builtin L [.vec n a] a
+| vecGet {a} (n : Nat) : Builtin L [.vec n a, .int 32] a
+| vecSet {a} (n : Nat) : Builtin L [.vec n a, .int 32, a] (.vec n a)
 
 | prim {inp out} : L.Prim inp out → Builtin L (inp.map Subtype.val) out.val
 
 /-- Semantics of builtins in a model. `none` means the evaluator fails
-(out-of-bounds array access, a checked operation that rejects
+(out-of-bounds array or vector access, a checked operation that rejects
 (`IntSemantics.eval`), or a failing primitive). Lean's division and remainder
 by zero give `0` and the dividend respectively; array lengths wrap modulo
 `2^32`. -/
@@ -240,7 +240,8 @@ def Builtin.denote {L : Language} (M : L.Model) {inp : List L.Tp} {out : L.Tp} :
     if h : i.toNat < xs.size then some (xs.set i.toNat x h) else none
 | .arrLen, h![xs] => some (BitVec.ofNat 32 xs.size)
 | .vecLit n, xs => some ⟨(HList.elems n xs).toArray, by simp [HList.length_elems]⟩
-| .vecGet _ i h, h![v] => some v[i]
+| .vecGet _, h![v, i] => v[i.toNat]?
+| .vecSet n, h![v, i, x] => if h : i.toNat < n then some (v.set i.toNat x h) else none
 | .prim p, args => M.prim p args
 
 inductive Expr

@@ -73,6 +73,40 @@ theorem refl {γ : Γ} {α : Type} (x : CompM E γ α) : Eutt x x := by
   · exact .pure a
   · exact .op e (fun _ _ => rfl) fun _ => rfl
 
+private theorem flip {γ : Γ} {α : Type} {x y : CompM E γ α} (h : EuttF Eutt x y) :
+    EuttF (fun a b => Eutt b a) y x := by
+  induction h with
+  | pure a => exact .pure a
+  | op e hb hk => exact .op e hb hk
+  | tauL _ ih => exact .tauR ih
+  | tauR _ ih => exact .tauL ih
+
+theorem symm {γ : Γ} {α : Type} {x y : CompM E γ α} (h : Eutt x y) : Eutt y x :=
+  coind (fun a b => Eutt b a) (fun h => flip h.unfold) h
+
+/-- Equivalent computations followed by the same continuation. -/
+theorem bind_left {γ : Γ} {α β : Type} {x y : CompM E γ α} (h : Eutt x y)
+    (K : α → CompM E γ β) : Eutt (x >>= K) (y >>= K) := by
+  refine coind (fun {γ β} a b => Eutt a b ∨ ∃ (α : Type) (x y : CompM E γ α)
+    (K : α → CompM E γ β), Eutt x y ∧ a = x >>= K ∧ b = y >>= K) ?_ (.inr ⟨_, x, y, K, h, rfl, rfl⟩)
+  rintro γ β a b (h | ⟨α, x, y, K, h, rfl, rfl⟩)
+  · exact h.unfold.mono .inl
+  · have hf := h.unfold
+    clear h
+    induction hf with
+    | pure a =>
+      simp only [pure_bind]
+      exact (refl (K a)).unfold.mono .inl
+    | op e hb hk =>
+      simp only [bind_assoc]
+      exact .op e (fun t i => .inl (hb t i)) fun o => .inr ⟨_, _, _, K, hk o, rfl, rfl⟩
+    | tauL _ ih =>
+      simp only [bind_assoc]
+      exact .tauL ih
+    | tauR _ ih =>
+      simp only [bind_assoc]
+      exact .tauR ih
+
 end Eutt
 
 /-! ## Shapes of computations

@@ -282,10 +282,6 @@ impl<L: Language> Parser<L> {
                 let blocks = rest[k..].iter().map(|b| self.block(b)).collect::<R<_>>()?;
                 Ok(Rhs::Op { op, args, blocks })
             }
-            Some("vecGet") => match args {
-                [i, v] => Ok(Rhs::Builtin(Builtin::VecGet(self.number(i)?), vec![self.var(v)?])),
-                _ => Err(self.err(n.span, "expected `(vecGet i x)`")),
-            },
             Some(h) => match Self::builtin(h) {
                 Some(b) => builtin(b),
                 None => Err(self.err(n.span, format!("unknown expression `{}`", n.to_sexp()))),
@@ -334,6 +330,8 @@ impl<L: Language> Parser<L> {
             "arrSet" => Builtin::ArrSet,
             "arrLen" => Builtin::ArrLen,
             "vecLit" => Builtin::VecLit,
+            "vecGet" => Builtin::VecGet,
+            "vecSet" => Builtin::VecSet,
             _ => return None,
         })
     }

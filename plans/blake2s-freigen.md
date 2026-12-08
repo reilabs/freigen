@@ -102,7 +102,7 @@ Moved to M1: the print header `; freigen-sexp v1 <commit>`.
   - `OpSyntax<L>` (`Op`): `parse` and `print`, given the context.
   - `Infallible` stands for no base types.
   - The core builtins (`bv…`, `ule`, `sle`, `arith`, `cmp`, `cast`, `sext`,
-    `bnot`, … `vecGetAt`) are fixed in the core, as in Lean's `Ast.Builtin`. Ops and base types are injected by the language.
+    `bnot`, … `vecGet`) are fixed in the core, as in Lean's `Ast.Builtin`. Ops and base types are injected by the language.
 - **The syntax tree.** It is flat and has the same shape as the printed form.
   - `Program { vars: VarTable, defines, main, header }`, where the var table maps
     each `VarId` to its name and type.
@@ -120,7 +120,7 @@ Moved to M1: the print header `; freigen-sexp v1 <commit>`.
   parsing and error code. It used an older format.
 
 **`freiwire`:**
-- `Base { Field, Wire, WInt(u32) }` (pure integers are the core's `Int(n)`).
+- `BaseTp { Field, Wire, WInt(u32) }` (pure integers are the core's `Int(n)`).
 - `Ctx { Constraint, Hint }`.
 - `Op { FAdd, FSub, FMul, FDiv, FNeg, FInv, FEq, FLit, WAdd, WSub, WNeg, WScale,
   AssertR1C, RangeCheck, AssertSpread, Hint{ins,outs}, IntOp(op, n),
@@ -131,10 +131,11 @@ Moved to M1: the print header `; freigen-sexp v1 <commit>`.
   definitions, for example "`UAdd n`: rejected if `a + b ≥ 2^n`".
 
 **Fixtures:**
-- `lake exe freigen-fixtures` writes every printed example to `rust/fixtures/*.sexp`.
-- CI checks that the committed copies match regenerated output.
-- `cargo test`: every fixture parses, type-checks and prints back to identical
-  bytes.
+- `rust/fixtures/example`: the printed programs of `Freigen/Ast/Examples`;
+  `rust/fixtures/freiwire`: small circuits for backends, printed by
+  `Freiwire/Circuit/Examples/Gadgets.lean` (`x³ + 5x`, a select, a byte sum,
+  `x⁸` in a loop, BLAKE2s `G`). Both are copied from `#guard_msgs` outputs.
+- `cargo test`: every fixture parses and prints back to identical bytes.
 
 Done when: the v0 examples (Div, Loop) round-trip, and the crates are published
 on a branch that mavros can pin.
@@ -146,8 +147,8 @@ Witness integers, their ops, `int n` and base-type literals landed in M0. Left:
 1. **Integer literals in DSL sources.** `(k : BitVec n)` lifts already; check
    that constants reach witness ops cleanly (`intOpC`, `intConst`), and add
    helpers `wrappingAdd`, `rotr` returning certified results.
-2. **Vectors:** `vecSet` (static index), and `vecGetAt`/`vecSetAt` with an
-   `int 32` index and a bound proof.
+2. **Vectors** (done): `vecGet` and `vecSet` take an `int 32` index; a fixed
+   index lifts to a literal, then the builtin.
 3. **`freiwire` updated** with each new construct, and the fixtures
    (`add_xor`, `rot`, `wide_mul`, a `wint` counted loop) round-tripping in Rust.
 

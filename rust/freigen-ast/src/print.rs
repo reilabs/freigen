@@ -60,7 +60,8 @@ impl Builtin {
             Builtin::ArrSet => "arrSet",
             Builtin::ArrLen => "arrLen",
             Builtin::VecLit => "vecLit",
-            Builtin::VecGet(_) => "vecGet",
+            Builtin::VecGet => "vecGet",
+            Builtin::VecSet => "vecSet",
         }
     }
 }
@@ -145,13 +146,7 @@ impl<L: Language> Program<L> {
         let a = Sexp::atom;
         match &l.rhs {
             Rhs::Lit(v) => Sexp::list([a("lit"), v.to_sexp()]),
-            Rhs::Builtin(b, args) => {
-                let args = args.iter().map(|&v| self.var(v));
-                match b {
-                    Builtin::VecGet(i) => Sexp::list([a(b.name()), Sexp::atom(i.to_string())].into_iter().chain(args)),
-                    _ => Sexp::list(std::iter::once(a(b.name())).chain(args)),
-                }
-            }
+            Rhs::Builtin(b, args) => Sexp::list(std::iter::once(a(b.name())).chain(args.iter().map(|&v| self.var(v)))),
             Rhs::Lam { param, body } => self.fun(*param, body, ctx),
             Rhs::App(f, x) => Sexp::list([a("app"), self.var(*f), self.var(*x)]),
             Rhs::If(c, t, e) => Sexp::list([a("if"), self.var(*c), self.body(t, ctx), self.body(e, ctx)]),

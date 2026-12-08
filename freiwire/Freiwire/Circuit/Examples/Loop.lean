@@ -28,38 +28,33 @@ info: (program
   (main constraint (v0 wire) wire
     (let v1 (int 32) (lit 0))
     (let v2 (int 32) (lit 8))
-    (let f3 (fn (prod (int 32) wire) (prod wire bool))
-      (fun (v4 (prod (int 32) wire))
-        (let v5 (int 32) (fst v4))
-        (let v6 wire (snd v4))
-        (let v7 wire (op wAdd v6 v6))
-        (let v8 unit (op (rangeCheck 8) v7))
-        (let v9 bool (lit true))
-        (let v10 (prod wire bool) (pair v7 v9))
-        (ret v10)))
-    (let v11 bool (bvULt v1 v2))
-    (let v12 wire
-      (if v11
+    (let v3 bool (bvULt v1 v2))
+    (let v4 wire
+      (if v3
         (do
-          (let v13 (prod (int 32) wire) (pair v1 v0))
-          (let v14 (prod (int 32) wire)
-            (loop v13
-              (fun (v15 (prod (int 32) wire))
-                (let v16 (int 32) (fst v15))
-                (let v17 (prod wire bool) (app f3 v15))
-                (let v18 wire (fst v17))
-                (let v19 bool (snd v17))
-                (let v20 (int 32) (lit 1))
-                (let v21 (int 32) (bvAdd v16 v20))
-                (let v22 bool (bvULt v21 v2))
-                (let v23 bool (and v19 v22))
-                (let v24 (prod (int 32) wire) (pair v21 v18))
-                (let v25 (prod (prod (int 32) wire) bool) (pair v24 v23))
-                (ret v25))))
-          (let v26 wire (snd v14))
-          (ret v26))
+          (let v5 (prod (int 32) wire) (pair v1 v0))
+          (let v6 (prod (int 32) wire)
+            (loop v5
+              (fun (v7 (prod (int 32) wire))
+                (let v8 (int 32) (fst v7))
+                (let v9 wire (snd v7))
+                (let v10 wire (op wAdd v9 v9))
+                (let v11 unit (op (rangeCheck 8) v10))
+                (let v12 bool (lit true))
+                (let v13 (prod wire bool) (pair v10 v12))
+                (let v14 wire (fst v13))
+                (let v15 bool (snd v13))
+                (let v16 (int 32) (lit 1))
+                (let v17 (int 32) (bvAdd v8 v16))
+                (let v18 bool (bvULt v17 v2))
+                (let v19 bool (and v15 v18))
+                (let v20 (prod (int 32) wire) (pair v17 v14))
+                (let v21 (prod (prod (int 32) wire) bool) (pair v20 v19))
+                (ret v21))))
+          (let v22 wire (snd v6))
+          (ret v22))
         (ret v0)))
-    (ret v12)))
+    (ret v4)))
 -/
 #guard_msgs in #eval IO.println liftedDoubling.ast.pretty
 

@@ -317,8 +317,8 @@ info: (program
 -/
 #guard_msgs in #eval IO.println liftedGet.ast.pretty
 
-/-- Vectors: a fixed-length input, read at static indices, and literals of any
-length, the empty one included. -/
+/-- Vectors: a fixed-length input, read at natural-number indices (an `int 32`
+literal each), and literals of any length, the empty one included. -/
 def srcVec (v : Vector (BitVec 32) 3) : Src .main (Vector (BitVec 32) 5 × Vector (BitVec 32) 0) :=
   pure (#v[v[2], v[1], v[0], v[0] + v[1], 7], #v[])
 
@@ -327,19 +327,78 @@ lift_program liftedVec := srcVec
 /--
 info: (program
   (main main (v0 (vec 3 (int 32))) (prod (vec 5 (int 32)) (vec 0 (int 32)))
-    (let v1 (int 32) (vecGet 2 v0))
-    (let v2 (int 32) (vecGet 1 v0))
-    (let v3 (int 32) (vecGet 0 v0))
-    (let v4 (int 32) (vecGet 0 v0))
-    (let v5 (int 32) (vecGet 1 v0))
-    (let v6 (int 32) (bvAdd v4 v5))
-    (let v7 (int 32) (lit 7))
-    (let v8 (vec 5 (int 32)) (vecLit v1 v2 v3 v6 v7))
-    (let v9 (vec 0 (int 32)) (vecLit))
-    (let v10 (prod (vec 5 (int 32)) (vec 0 (int 32))) (pair v8 v9))
-    (ret v10)))
+    (let v1 (int 32) (lit 2))
+    (let v2 (int 32) (vecGet v0 v1))
+    (let v3 (int 32) (lit 1))
+    (let v4 (int 32) (vecGet v0 v3))
+    (let v5 (int 32) (lit 0))
+    (let v6 (int 32) (vecGet v0 v5))
+    (let v7 (int 32) (lit 0))
+    (let v8 (int 32) (vecGet v0 v7))
+    (let v9 (int 32) (lit 1))
+    (let v10 (int 32) (vecGet v0 v9))
+    (let v11 (int 32) (bvAdd v8 v10))
+    (let v12 (int 32) (lit 7))
+    (let v13 (vec 5 (int 32)) (vecLit v2 v4 v6 v11 v12))
+    (let v14 (vec 0 (int 32)) (vecLit))
+    (let v15 (prod (vec 5 (int 32)) (vec 0 (int 32))) (pair v13 v14))
+    (ret v15)))
 -/
 #guard_msgs in #eval IO.println liftedVec.ast.pretty
+
+/-- A vector read at a runtime index, behind a bounds check. -/
+def srcVecAt (p : Vector (BitVec 32) 4 × BitVec 32) : Src .main (BitVec 32) :=
+  if h : p.2 < 4 then pure (p.1[p.2.toNat]'(by have := BitVec.lt_def.mp h; simpa using this))
+  else pure 0
+
+lift_program liftedVecAt := srcVecAt
+
+/--
+info: (program
+  (main main (v0 (prod (vec 4 (int 32)) (int 32))) (int 32)
+    (let v1 (int 32) (snd v0))
+    (let v2 (int 32) (lit 4))
+    (let v3 bool (bvULt v1 v2))
+    (let v4 (int 32)
+      (if v3
+        (do
+          (let v5 (vec 4 (int 32)) (fst v0))
+          (let v6 (int 32) (vecGet v5 v1))
+          (ret v6))
+        (do (let v7 (int 32) (lit 0)) (ret v7))))
+    (ret v4)))
+-/
+#guard_msgs in #eval IO.println liftedVecAt.ast.pretty
+
+/-- Vector updates, at a natural number and at a runtime index behind a bounds
+check. -/
+def srcVecSet (p : Vector (BitVec 32) 4 × BitVec 32) : Src .main (Vector (BitVec 32) 4) :=
+  let v := p.1.set 0 p.2
+  if h : p.2 < 4 then pure (v.set p.2.toNat 9 (by have := BitVec.lt_def.mp h; simpa using this))
+  else pure v
+
+lift_program liftedVecSet := srcVecSet
+
+/--
+info: (program
+  (main main (v0 (prod (vec 4 (int 32)) (int 32))) (vec 4 (int 32))
+    (let v1 (vec 4 (int 32)) (fst v0))
+    (let v2 (int 32) (snd v0))
+    (let v3 (int 32) (lit 0))
+    (let v4 (vec 4 (int 32)) (vecSet v1 v3 v2))
+    (let v5 (int 32) (snd v0))
+    (let v6 (int 32) (lit 4))
+    (let v7 bool (bvULt v5 v6))
+    (let v8 (vec 4 (int 32))
+      (if v7
+        (do
+          (let v9 (int 32) (lit 9))
+          (let v10 (vec 4 (int 32)) (vecSet v4 v5 v9))
+          (ret v10))
+        (ret v4)))
+    (ret v8)))
+-/
+#guard_msgs in #eval IO.println liftedVecSet.ast.pretty
 
 /-- Updating behind a bounds check. -/
 def srcSet (p : Array (BitVec 32) × BitVec 32) : Src .main (Array (BitVec 32)) :=
@@ -618,37 +677,32 @@ info: (program
   (main main (v0 (int 16)) (int 16)
     (let v1 (int 16) (lit 0))
     (let v2 (int 16) (lit 0))
-    (let f3 (fn (prod (int 16) (int 16)) (prod (int 16) bool))
-      (fun (v4 (prod (int 16) (int 16)))
-        (let v5 (int 16) (fst v4))
-        (let v6 (int 16) (snd v4))
-        (let v7 (int 16) (bvAdd v6 v5))
-        (let v8 bool (lit true))
-        (let v9 (prod (int 16) bool) (pair v7 v8))
-        (ret v9)))
-    (let v10 bool (bvULt v2 v0))
-    (let v11 (int 16)
-      (if v10
+    (let v3 bool (bvULt v2 v0))
+    (let v4 (int 16)
+      (if v3
         (do
-          (let v12 (prod (int 16) (int 16)) (pair v2 v1))
-          (let v13 (prod (int 16) (int 16))
-            (loop v12
-              (fun (v14 (prod (int 16) (int 16)))
-                (let v15 (int 16) (fst v14))
-                (let v16 (prod (int 16) bool) (app f3 v14))
-                (let v17 (int 16) (fst v16))
-                (let v18 bool (snd v16))
-                (let v19 (int 16) (lit 1))
-                (let v20 (int 16) (bvAdd v15 v19))
-                (let v21 bool (bvULt v20 v0))
-                (let v22 bool (and v18 v21))
-                (let v23 (prod (int 16) (int 16)) (pair v20 v17))
-                (let v24 (prod (prod (int 16) (int 16)) bool) (pair v23 v22))
-                (ret v24))))
-          (let v25 (int 16) (snd v13))
-          (ret v25))
+          (let v5 (prod (int 16) (int 16)) (pair v2 v1))
+          (let v6 (prod (int 16) (int 16))
+            (loop v5
+              (fun (v7 (prod (int 16) (int 16)))
+                (let v8 (int 16) (fst v7))
+                (let v9 (int 16) (snd v7))
+                (let v10 (int 16) (bvAdd v9 v8))
+                (let v11 bool (lit true))
+                (let v12 (prod (int 16) bool) (pair v10 v11))
+                (let v13 (int 16) (fst v12))
+                (let v14 bool (snd v12))
+                (let v15 (int 16) (lit 1))
+                (let v16 (int 16) (bvAdd v8 v15))
+                (let v17 bool (bvULt v16 v0))
+                (let v18 bool (and v14 v17))
+                (let v19 (prod (int 16) (int 16)) (pair v16 v13))
+                (let v20 (prod (prod (int 16) (int 16)) bool) (pair v19 v18))
+                (ret v20))))
+          (let v21 (int 16) (snd v6))
+          (ret v21))
         (ret v1)))
-    (ret v11)))
+    (ret v4)))
 -/
 #guard_msgs in #eval IO.println (liftedSumBv.ast (V := fun _ => String)).pretty
 
