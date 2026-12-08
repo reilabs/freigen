@@ -48,6 +48,18 @@ theorem Builtin.denote_arrGet {a : L.Tp} {xs : Array (M.V a)} {i : BitVec 32}
       some (xs[i.toNat]'h) := by
   simp [Builtin.denote, h]
 
+theorem Builtin.denote_vecGet {a : L.Tp} {n : Nat} {v : Vector (M.V a) n} {i : BitVec 32}
+    (h : i.toNat < n) :
+    Builtin.denote M (.vecGet (a := a) n) (h![v, i] : HList M.V [.vec n a, .int 32]) =
+      some (v[i.toNat]'h) := by
+  simp [Builtin.denote, h]
+
+theorem Builtin.denote_vecSet {a : L.Tp} {n : Nat} {v : Vector (M.V a) n} {i : BitVec 32}
+    {x : M.V a} (h : i.toNat < n) :
+    Builtin.denote M (.vecSet (a := a) n)
+      (h![v, i, x] : HList M.V [.vec n a, .int 32, a]) = some (v.set i.toNat x h) := by
+  simp [Builtin.denote, h]
+
 theorem Builtin.denote_arrSet {a : L.Tp} {xs : Array (M.V a)} {i : BitVec 32} {x : M.V a}
     (h : i.toNat < xs.size) :
     Builtin.denote M (.arrSet (a := a)) (h![xs, i, x] : HList M.V [.array a, .int 32, a]) =
@@ -326,6 +338,28 @@ theorem app_tail {inp : L.Tp} {αi : Type} {αo : αi → Type} {Ri : M.V inp �
     {x : M.V inp} {y : αi} (hxy : Ri x y) :
     ExprCert spec h (.app f x fun v => .ret v : Expr L M.V γ o) (Ro y) (src y) := by
   simpa using app hf hxy fun _ _ hR => ret hR
+
+/-- A vector access at a natural number (`v[0]`): the index as an `int 32`
+literal, then `vecGet`. -/
+theorem vecGetNat {a : L.Tp} {n i : Nat} {hi : i < n} {v : Vector (M.V a) n}
+    (hb : Builtin.denote M (.vecGet (a := a) n)
+      (h![v, BitVec.ofNat 32 i] : HList M.V [.vec n a, .int 32]) = some (v[i]'hi))
+    {k : M.V a → Expr L M.V γ o} {t : Free F γ' α}
+    (hk : ExprCert spec h (k (v[i]'hi)) R t) :
+    ExprCert spec h (.lit (.int 32) (BitVec.ofNat 32 i) fun j =>
+      .builtin (.vecGet n) h![v, j] k) R t :=
+  lit (builtin hb hk)
+
+/-- A vector update at a natural number (`v.set 0 x`): the index as an `int 32`
+literal, then `vecSet`. -/
+theorem vecSetNat {a : L.Tp} {n i : Nat} {hi : i < n} {v : Vector (M.V a) n} {x : M.V a}
+    (hb : Builtin.denote M (.vecSet (a := a) n)
+      (h![v, BitVec.ofNat 32 i, x] : HList M.V [.vec n a, .int 32, a]) = some (v.set i x hi))
+    {k : M.V (.vec n a) → Expr L M.V γ o} {t : Free F γ' α}
+    (hk : ExprCert spec h (k (v.set i x hi)) R t) :
+    ExprCert spec h (.lit (.int 32) (BitVec.ofNat 32 i) fun j =>
+      .builtin (.vecSet n) h![v, j, x] k) R t :=
+  lit (builtin hb hk)
 
 end ExprCert
 

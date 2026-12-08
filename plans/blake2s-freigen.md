@@ -102,7 +102,7 @@ Moved to M1: the print header `; freigen-sexp v1 <commit>`.
   - `OpSyntax<L>` (`Op`): `parse` and `print`, given the context.
   - `Infallible` stands for no base types.
   - The core builtins (`bv…`, `ule`, `sle`, `arith`, `cmp`, `cast`, `sext`,
-    `bnot`, … `vecGetAt`) are fixed in the core, as in Lean's `Ast.Builtin`. Ops and base types are injected by the language.
+    `bnot`, … `vecGet`) are fixed in the core, as in Lean's `Ast.Builtin`. Ops and base types are injected by the language.
 - **The syntax tree.** It is flat and has the same shape as the printed form.
   - `Program { vars: VarTable, defines, main, header }`, where the var table maps
     each `VarId` to its name and type.
@@ -147,8 +147,8 @@ Witness integers, their ops, `int n` and base-type literals landed in M0. Left:
 1. **Integer literals in DSL sources.** `(k : BitVec n)` lifts already; check
    that constants reach witness ops cleanly (`intOpC`, `intConst`), and add
    helpers `wrappingAdd`, `rotr` returning certified results.
-2. **Vectors:** `vecSet` (static index), and `vecGetAt`/`vecSetAt` with an
-   `int 32` index and a bound proof.
+2. **Vectors** (done): `vecGet` and `vecSet` take an `int 32` index; a fixed
+   index lifts to a literal, then the builtin.
 3. **`freiwire` updated** with each new construct, and the fixtures
    (`add_xor`, `rot`, `wide_mul`, a `wint` counted loop) round-tripping in Rust.
 

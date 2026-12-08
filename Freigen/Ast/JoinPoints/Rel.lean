@@ -316,10 +316,35 @@ theorem Builtin.denote_rel {ρ : Refs} {inp : List L.Tp} {out : L.Tp}
     refine .some fun i hi => ?_
     simpa using VArgs.elems n ha i (by simpa [HList.length_elems] using hi)
       (by simpa [HList.length_elems] using hi)
-  | vecGet _ i hi =>
-    rcases a₁ with _ | ⟨v₁, _ | _⟩
-    rcases a₂ with _ | ⟨v₂, _ | _⟩
-    exact .some (ha.1 i hi)
+  | vecGet n =>
+    rcases a₁ with _ | ⟨v₁, _ | ⟨i, _ | _⟩⟩
+    rcases a₂ with _ | ⟨v₂, _ | ⟨j, _ | _⟩⟩
+    obtain ⟨hv, hij, _⟩ := ha
+    cases (hij : i = j)
+    simp only [Builtin.denote]
+    by_cases hi : i.toNat < n
+    · rw [Vector.getElem?_eq_getElem hi, Vector.getElem?_eq_getElem hi]
+      exact .some (hv _ hi)
+    · rw [Vector.getElem?_eq_none (Nat.le_of_not_lt hi),
+        Vector.getElem?_eq_none (Nat.le_of_not_lt hi)]
+      exact .none
+  | vecSet n =>
+    rcases a₁ with _ | ⟨v₁, _ | ⟨i, _ | ⟨x, _ | _⟩⟩⟩
+    rcases a₂ with _ | ⟨v₂, _ | ⟨j, _ | ⟨y, _ | _⟩⟩⟩
+    obtain ⟨hv, hij, hx, _⟩ := ha
+    cases (hij : i = j)
+    simp only [Builtin.denote]
+    by_cases hi : i.toNat < n
+    · rw [dite_eq_left hi, dite_eq_left hi]
+      refine .some fun k hk => ?_
+      simp only [Vector.getElem_set]
+      by_cases he : i.toNat = k
+      · rw [ite_eq_left he, ite_eq_left he]
+        exact hx
+      · rw [ite_eq_right he, ite_eq_right he]
+        exact hv k hk
+    · rw [dite_eq_right hi, dite_eq_right hi]
+      exact .none
   | arrLen =>
     rcases a₁ with _ | ⟨xs, _ | _⟩
     rcases a₂ with _ | ⟨ys, _ | _⟩

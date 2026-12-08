@@ -99,7 +99,7 @@ pub enum Builtin<L> {
     Arith(IntOp, u32), Cmp(CmpOp, u32), Cast(u32, u32), SExt(u32, u32), Not(u32),
     Bv(BvOp, u32), BvNeg(u32), BvULe(u32), BvSLe(u32),   // need not be lowered
     BoolNot, BoolAnd, BoolOr, BoolEq, Pair, Fst, Snd,
-    VecLit(u32), VecGet(u32),                                 // static index
+    VecLit(u32), VecGet, VecSet,                              // Int(32) index
     ArrEmpty, ArrPush, ArrGet, ArrSet, ArrLen,                // not in v1
     Prim(L::Prim),
 }
@@ -160,14 +160,14 @@ pure value is a witness-generation failure, as in mavros.
 | `Bv(op, n)`, `BvNeg`, `BvULe`, `BvSLe` | `(bvAdd a b)` … `(bvSShr a b)`, `(bvNeg a)`, `(bvULe a b)`, `(bvSLe a b)` | Lean's `BitVec` operations (total: wrapping, `x / 0 = 0`, `x % 0 = x`, `0` past the width) | not needed: may reject |
 | `BoolNot` … `BoolEq` | `not and or bEq` | `Bool` ops | ops on `Int(1)` |
 | `Pair`, `Fst`, `Snd` | `pair fst snd` | build or project a pair | `MkTuple`, `TupleProj` |
-| `VecLit`, `VecGet(i)` | `(vecLit …)`, `(vecGet i v)` | array literal, static index | `MkSeq`, `ArrayGet` with const index |
+| `VecLit`, `VecGet`, `VecSet` | `(vecLit …)`, `(vecGet v i)`, `(vecSet v i x)` | array literal; read or update at an `Int(32)` index, rejecting one out of bounds | `MkSeq`, `ArrayGet`, `ArraySet` |
 | `Lit(v)` | `(lit tp v)`, integers as unsigned decimal | a constant | constant |
 | `App(f, x)` | `(app f x)` | a call | `Call` |
 | `If(c, t, e)` | `(if c t e)` | the branch result is the `Let`'s value | `JmpIf` + join |
 | `Loop { init, param, body }` | `(loop v (fun (s tp) …))` | a do-while loop (see below) | header block + back-edge |
 
-Not yet emitted (Freigen M2): `vecSet` (static update) and `vecGetAt`/`vecSetAt`
-(an `Int(32)` index, in bounds by construction), which blake2s needs.
+A fixed index (`v[0]`, `v.set 0 x` in the source) is an `Int(32)` literal
+followed by `vecGet` or `vecSet`.
 
 `Loop { init, param, body }`:
 - the body runs at least once, starting from `init`;
@@ -275,7 +275,7 @@ real outputs of Freigen's printer (`freiwire/Freiwire/Circuit/Examples/Int.lean`
 - It runs `ceil(N/64)` compressions, each with 10 rounds (an `Int(32)` loop) of 8
   calls to a `G` define.
   - `v[16]` is indexed with literals.
-  - Message words are chosen by `SIGMA[r][j]` through `vecGetAt`.
+  - Message words are chosen by `SIGMA[r][j]` through `vecGet`.
 - It unpacks the words into bytes (`IntOpC UShr`, `IntCast 32 8`).
 - The fixture is N = 32: one compression, generated generically in N on the
   Freigen side, so other lengths are just another file.

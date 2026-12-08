@@ -258,8 +258,10 @@ pub enum Builtin {
     ArrLen,
     /// A vector of its arguments.
     VecLit,
-    /// The element at a static index, in bounds.
-    VecGet(u32),
+    /// Rejects an index out of bounds. The index is `Int(32)`.
+    VecGet,
+    /// Rejects an index out of bounds. The index is `Int(32)`.
+    VecSet,
 }
 
 /// An index into the program's variable table.
