@@ -20,7 +20,7 @@ def srcCube (x : ctx.W) : Circuit P ctx.W := do
     pure #v[x2, x2 * ins[0]]
   let _ ← Circuit.assertR1C x x ys[0]
   let _ ← Circuit.assertR1C ys[0] x ys[1]
-  pure (ys[1] + (5 : ZMod P) • x)
+  pure (ys[1] + 5 • x)
 
 lift_program liftedCube := srcCube via lift
 

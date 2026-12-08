@@ -760,6 +760,19 @@ variable, so they have rules of their own. -/
     ExprCert (simSpec P) h (.builtin (.prim .wScale) h![c, w] k) R (tk (c • w)) :=
   ExprCert.builtin rfl hk
 
+/-- Scaling by a natural number: `n • w` is `(n : ZMod P) • w`, with the
+field element as a literal. -/
+@[lift_rule lift] theorem wNSMul {n : Nat} {w : ctx.W}
+    {k : (model P).V (.base .wire) → Expr language (model P).V γ o}
+    {tk : (model P).V (.base .wire) → Free (Circuit.Eff P ctx) γ α}
+    (hk : ExprCert (simSpec P) h (k (n • w)) R (tk (n • w))) :
+    ExprCert (simSpec P) h
+      (.builtin (.prim (.fLit n)) h![] fun c => .builtin (.prim .wScale) h![c, w] k)
+      R (tk (n • w)) :=
+  ExprCert.builtin rfl (ExprCert.builtin (by
+    show some ((n : ZMod P) • w) = some (n • w)
+    rw [Nat.cast_smul_eq_nsmul]) hk)
+
 end Prims
 
 end Rules
