@@ -303,4 +303,67 @@ info: (program
 -/
 #guard_msgs in #eval IO.println liftedEarly.ast.pretty
 
+/-- Several mutable variables: the loop state is a nested pair. -/
+def srcTwoVars (n : BitVec 32) : Src .main (BitVec 32) := do
+  let mut acc : BitVec 32 := 0
+  let mut cnt : BitVec 32 := 0
+  for i in (0 : BitVec 32)...<n do
+    acc := acc + i
+    cnt := cnt + 1
+  pure (acc + cnt)
+
+lift_program liftedTwoVars := srcTwoVars
+
+example : ProgramCert (Lift.id language model) (fun _ => .self _) liftedTwoVars.ast srcTwoVars :=
+  liftedTwoVars.cert
+
+/--
+info: (program
+  (main main (v0 (int 32)) (int 32)
+    (let v1 (lit (int 32) 0))
+    (let v2 (lit (int 32) 0))
+    (let v3 (lit (int 32) 0))
+    (let v4 (pair v1 v2))
+    (let f5
+      (fun (v6 (prod (int 32) (prod (int 32) (int 32))))
+        (let v7 (fst v6))
+        (let v8 (snd v6))
+        (let v9 (fst v8))
+        (let v10 (snd v8))
+        (let v11 (bvAdd v9 v7))
+        (let v12 (lit (int 32) 1))
+        (let v13 (bvAdd v10 v12))
+        (let v14 (pair v11 v13))
+        (let v15 (lit bool true))
+        (let v16 (pair v14 v15))
+        (ret v16)))
+    (let v17 (bvULt v3 v0))
+    (let v18
+      (if v17
+        (do
+          (let v19 (pair v3 v4))
+          (let v20
+            (loop v19
+              (fun (v21 (prod (int 32) (prod (int 32) (int 32))))
+                (let v22 (fst v21))
+                (let v23 (app f5 v21))
+                (let v24 (fst v23))
+                (let v25 (snd v23))
+                (let v26 (lit (int 32) 1))
+                (let v27 (bvAdd v22 v26))
+                (let v28 (bvULt v27 v0))
+                (let v29 (and v25 v28))
+                (let v30 (pair v27 v24))
+                (let v31 (pair v30 v29))
+                (ret v31))))
+          (let v32 (snd v20))
+          (ret v32))
+        (ret v4)))
+    (let v33 (fst v18))
+    (let v34 (snd v18))
+    (let v35 (bvAdd v33 v34))
+    (ret v35)))
+-/
+#guard_msgs in #eval IO.println liftedTwoVars.ast.pretty
+
 end Freigen.Ast.Examples

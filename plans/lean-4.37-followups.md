@@ -90,25 +90,37 @@ Porting notes for future proofs:
   EcdsaP256/Lemmas).
 - `vcgen` is still experimental: each file sets `experimental.vcgen true`.
 
-## 3. Update `Freigen/Ast/ROADMAP.md` for the 4.37 semantics
+## 3. Update `Freigen/Ast/ROADMAP.md` for the 4.37 semantics — DONE
 
-- **Item 1 (recursion).** 4.37 redefined `WellFounded.fix` (#14892) and keeps
-  `have`/`let` in `f.eq_<i>` (#16208). The plan to recognize
-  `WellFounded.fix` without unfolding it must target the new shape. 4.35's
-  strong (co)induction and `monotonicity_by` may replace hand-rolled
-  `partial_fixpoint` monotonicity proofs.
-- **Item 2 (multi-variable loops).** The new `do` elaborator packs `let mut`
-  state as nested `Prod`, not `MProd`. That removes the blocker "needs a
-  representation of `MProd` as nested `prod`", so multi-variable loops may
-  reflect straight to `pair`/`fst`/`snd`.
-- **`while`/`repeat`.** These now go through `whileM` (4.31), which has an
-  unfolding lemma, so general loops are provable. Consider supporting them in
-  the lifter.
-- **Fragility.** The lifter depends on the elaborator's output shape: the join
-  points' `(__r, a)` argument order and the inlining of `break` into the
-  branches. Add `#guard_msgs` goldens that pin these shapes so the next
-  elaborator change fails loudly.
-- Done when: ROADMAP items 1 and 2 are rewritten against the new semantics.
+The ROADMAP is rewritten against what the 4.37 elaborator and lifter actually
+do, checked by lifting test programs:
+
+- **Recursion (ROADMAP item 1).** Structural recursion compiles to
+  `Nat.brecOn`. Well-founded recursion compiles to an `@[irreducible]` `f`
+  defined through `f._unary` and `WellFounded.fix` over packed arguments. In
+  both cases `f.eq_def` states the body as written, with recursive calls and
+  `have` bindings, so the planned macro support works from the equation lemma
+  instead of recognizing the compiled form. The function certificate is proved
+  by `f.induct`, which gives one induction hypothesis per recursive call and
+  is generated for both kinds. Recursors written directly (`Nat.rec`, folds)
+  get shape lemmas instead.
+- **Loops with several mutable variables (ROADMAP item 2)** already lift. The
+  state is a nested `Prod`, which goes through `pair`/`fst`/`snd`. This is
+  pinned by `liftedTwoVars` in `Freigen/Ast/Examples/Loop.lean`.
+- **Join points with several arguments** are still unsupported. Their shape is
+  curried (`fun __r a b => …`, called as `jp () a b`), not a tuple as this plan
+  assumed. ROADMAP item 3 now describes the actual shape.
+- **`while`/`repeat`** do not use `whileM`. They elaborate to `forIn` over
+  `Lean.Loop`, which is `repeatM`. Its unfolding lemma needs a `MonadTail`
+  instance for `Src`, and ROADMAP item 2 now lists this.
+- **Fragility.** `Freigen/Ast/Examples/ElabShapes.lean` pins, with
+  `#guard_msgs`, the elaborated forms the lifter relies on: nested-`Prod`
+  loop state, curried join points, `break` without `else`, and `Lean.Loop`
+  for `while`.
+- The strong (co)induction note did not apply. The only
+  `@[partial_fixpoint_monotone]` lemmas (`IxPoly/Defs.lean`,
+  `CompM/Examples/Nondet/SamePrints.lean`) support `coinductive` predicates and
+  have nothing to do with the lifter.
 
 ## 4. Adopt the module system in `freiwire`
 
