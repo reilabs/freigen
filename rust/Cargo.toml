@@ -1,0 +1,6 @@
+[workspace]
+resolver = "3"
+members = ["freigen-ast"]
+
+[workspace.package]
+edition = "2024"

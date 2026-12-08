@@ -190,19 +190,19 @@ private def opList (name : String) (ns : List Nat) : Sexp :=
 
 instance : Language.Print language where
   baseSexp := Base.sexp
-  primSexp := fun p args => match p with
-    | .fAdd => .list (.atom "fAdd" :: args)
-    | .fSub => .list (.atom "fSub" :: args)
-    | .fMul => .list (.atom "fMul" :: args)
-    | .fDiv => .list (.atom "fDiv" :: args)
-    | .fNeg => .list (.atom "fNeg" :: args)
-    | .fInv => .list (.atom "fInv" :: args)
-    | .fEq => .list (.atom "fEq" :: args)
+  primSexp
+    | .fAdd => .atom "fAdd"
+    | .fSub => .atom "fSub"
+    | .fMul => .atom "fMul"
+    | .fDiv => .atom "fDiv"
+    | .fNeg => .atom "fNeg"
+    | .fInv => .atom "fInv"
+    | .fEq => .atom "fEq"
     | .fLit n => .list [.atom "fLit", .atom (toString n)]
-    | .wAdd => .list (.atom "wAdd" :: args)
-    | .wSub => .list (.atom "wSub" :: args)
-    | .wNeg => .list (.atom "wNeg" :: args)
-    | .wScale => .list (.atom "wScale" :: args)
+    | .wAdd => .atom "wAdd"
+    | .wSub => .atom "wSub"
+    | .wNeg => .atom "wNeg"
+    | .wScale => .atom "wScale"
   ctxName
     | .constraint => "constraint"
     | .hint => "hint"

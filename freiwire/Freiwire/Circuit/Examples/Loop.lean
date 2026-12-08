@@ -26,37 +26,37 @@ lift_program liftedDoubling := srcDoubling via lift
 /--
 info: (program
   (main constraint (v0 wire) wire
-    (let v1 (lit (int 32) 0))
-    (let v2 (lit (int 32) 8))
-    (let f3
+    (let v1 (int 32) (lit 0))
+    (let v2 (int 32) (lit 8))
+    (let f3 (fn (prod (int 32) wire) (prod wire bool))
       (fun (v4 (prod (int 32) wire))
-        (let v5 (fst v4))
-        (let v6 (snd v4))
-        (let v7 (wAdd v6 v6))
-        (let v8 (op (rangeCheck 8) v7))
-        (let v9 (lit bool true))
-        (let v10 (pair v7 v9))
+        (let v5 (int 32) (fst v4))
+        (let v6 wire (snd v4))
+        (let v7 wire (op wAdd v6 v6))
+        (let v8 unit (op (rangeCheck 8) v7))
+        (let v9 bool (lit true))
+        (let v10 (prod wire bool) (pair v7 v9))
         (ret v10)))
-    (let v11 (bvULt v1 v2))
-    (let v12
+    (let v11 bool (bvULt v1 v2))
+    (let v12 wire
       (if v11
         (do
-          (let v13 (pair v1 v0))
-          (let v14
+          (let v13 (prod (int 32) wire) (pair v1 v0))
+          (let v14 (prod (int 32) wire)
             (loop v13
               (fun (v15 (prod (int 32) wire))
-                (let v16 (fst v15))
-                (let v17 (app f3 v15))
-                (let v18 (fst v17))
-                (let v19 (snd v17))
-                (let v20 (lit (int 32) 1))
-                (let v21 (bvAdd v16 v20))
-                (let v22 (bvULt v21 v2))
-                (let v23 (and v19 v22))
-                (let v24 (pair v21 v18))
-                (let v25 (pair v24 v23))
+                (let v16 (int 32) (fst v15))
+                (let v17 (prod wire bool) (app f3 v15))
+                (let v18 wire (fst v17))
+                (let v19 bool (snd v17))
+                (let v20 (int 32) (lit 1))
+                (let v21 (int 32) (bvAdd v16 v20))
+                (let v22 bool (bvULt v21 v2))
+                (let v23 bool (and v19 v22))
+                (let v24 (prod (int 32) wire) (pair v21 v18))
+                (let v25 (prod (prod (int 32) wire) bool) (pair v24 v23))
                 (ret v25))))
-          (let v26 (snd v14))
+          (let v26 wire (snd v14))
           (ret v26))
         (ret v0)))
     (ret v12)))
@@ -77,16 +77,16 @@ lift_program liftedCheckIf := srcCheckIf via lift
 /--
 info: (program
   (main constraint (v0 wire) wire
-    (let f1 (fun (v2 unit) (ret v0)))
-    (let v3 (lit bool true))
-    (let v4
+    (let f1 (fn unit wire) (fun (v2 unit) (ret v0)))
+    (let v3 bool (lit true))
+    (let v4 wire
       (if v3
         (do
-          (let v5 (op (rangeCheck 8) v0))
-          (let v6 (lit unit ()))
-          (let v7 (app f1 v6))
+          (let v5 unit (op (rangeCheck 8) v0))
+          (let v6 unit (lit ()))
+          (let v7 wire (app f1 v6))
           (ret v7))
-        (do (let v8 (lit unit ())) (let v9 (app f1 v8)) (ret v9))))
+        (do (let v8 unit (lit ())) (let v9 wire (app f1 v8)) (ret v9))))
     (ret v4)))
 -/
 #guard_msgs in #eval IO.println liftedCheckIf.ast.pretty

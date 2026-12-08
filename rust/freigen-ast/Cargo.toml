@@ -1,0 +1,9 @@
+[package]
+name = "freigen-ast"
+version = "0.1.0"
+edition.workspace = true
+description = "Parser and printer for printed Freigen ASTs"
+
+[dependencies]
+num-bigint = "0.4"
+thiserror = "2"

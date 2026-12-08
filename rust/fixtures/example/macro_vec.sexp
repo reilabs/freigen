@@ -1,0 +1,13 @@
+(program
+  (main main (v0 (vec 3 (int 32))) (prod (vec 5 (int 32)) (vec 0 (int 32)))
+    (let v1 (int 32) (vecGet 2 v0))
+    (let v2 (int 32) (vecGet 1 v0))
+    (let v3 (int 32) (vecGet 0 v0))
+    (let v4 (int 32) (vecGet 0 v0))
+    (let v5 (int 32) (vecGet 1 v0))
+    (let v6 (int 32) (bvAdd v4 v5))
+    (let v7 (int 32) (lit 7))
+    (let v8 (vec 5 (int 32)) (vecLit v1 v2 v3 v6 v7))
+    (let v9 (vec 0 (int 32)) (vecLit))
+    (let v10 (prod (vec 5 (int 32)) (vec 0 (int 32))) (pair v8 v9))
+    (ret v10)))

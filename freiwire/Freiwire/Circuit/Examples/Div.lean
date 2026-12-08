@@ -98,25 +98,25 @@ info: 'Freiwire.Circuit.Examples.Div.divCert' depends on axioms: [propext, Class
 /--
 info: (program
   (main constraint (v0 (prod wire wire)) wire
-    (let v1 (fst v0))
-    (let v2 (snd v0))
-    (let v3 (vecLit v1 v2))
-    (let v4
+    (let v1 wire (fst v0))
+    (let v2 wire (snd v0))
+    (let v3 (vec 2 wire) (vecLit v1 v2))
+    (let v4 (vec 1 wire)
       (op (hint 2 1) v3
-        (block body (v5)
-          (let v6 (vecGet 0 v5))
-          (let v7 (vecGet 1 v5))
-          (let v8 (fInv v7))
-          (let v9 (fMul v6 v8))
-          (let v10 (vecLit v9))
+        (block body hint (v5 (vec 2 field))
+          (let v6 field (vecGet 0 v5))
+          (let v7 field (vecGet 1 v5))
+          (let v8 field (op fInv v7))
+          (let v9 field (op fMul v6 v8))
+          (let v10 (vec 1 field) (vecLit v9))
           (ret v10))))
-    (let v11 (vecGet 0 v4))
-    (let v12 (snd v0))
-    (let v13 (fst v0))
-    (let v14 (pair v12 v13))
-    (let v15 (pair v11 v14))
-    (let v16 (op assertR1C v15))
-    (let v17 (vecGet 0 v4))
+    (let v11 wire (vecGet 0 v4))
+    (let v12 wire (snd v0))
+    (let v13 wire (fst v0))
+    (let v14 (prod wire wire) (pair v12 v13))
+    (let v15 (prod wire (prod wire wire)) (pair v11 v14))
+    (let v16 unit (op assertR1C v15))
+    (let v17 wire (vecGet 0 v4))
     (ret v17)))
 -/
 #guard_msgs in #eval IO.println (divAst (V := fun _ => String)).pretty
@@ -161,24 +161,24 @@ info: Freiwire.Circuit.Examples.Div.liftedMore.cert (P : ℕ) [ctx : Context P] 
 /--
 info: (program
   (main constraint (v0 wire) wire
-    (let v1 (vecLit v0))
-    (let v2
+    (let v1 (vec 1 wire) (vecLit v0))
+    (let v2 (vec 2 wire)
       (op (hint 1 2) v1
-        (block body (v3)
-          (let v4 (vecGet 0 v3))
-          (let v5 (fMul v4 v4))
-          (let v6 (vecGet 0 v3))
-          (let v7 (fAdd v5 v6))
-          (let v8 (vecGet 0 v3))
-          (let v9 (fNeg v8))
-          (let v10 (vecLit v7 v9))
+        (block body hint (v3 (vec 1 field))
+          (let v4 field (vecGet 0 v3))
+          (let v5 field (op fMul v4 v4))
+          (let v6 field (vecGet 0 v3))
+          (let v7 field (op fAdd v5 v6))
+          (let v8 field (vecGet 0 v3))
+          (let v9 field (op fNeg v8))
+          (let v10 (vec 2 field) (vecLit v7 v9))
           (ret v10))))
-    (let v11 (vecGet 0 v2))
-    (let v12 (vecGet 1 v2))
-    (let v13 (wSub v11 v12))
-    (let v14 (wAdd v13 v0))
-    (let v15 (op (rangeCheck 8) v14))
-    (let v16 (wNeg v14))
+    (let v11 wire (vecGet 0 v2))
+    (let v12 wire (vecGet 1 v2))
+    (let v13 wire (op wSub v11 v12))
+    (let v14 wire (op wAdd v13 v0))
+    (let v15 unit (op (rangeCheck 8) v14))
+    (let v16 wire (op wNeg v14))
     (ret v16)))
 -/
 #guard_msgs in #eval IO.println (liftedMore.ast (V := fun _ => String)).pretty
@@ -197,29 +197,29 @@ lift_program liftedSix := srcSix via lift
 /--
 info: (program
   (main constraint (v0 wire) wire
-    (let v1 (wAdd v0 v0))
-    (let v2 (vecLit v0 v1))
-    (let v3
+    (let v1 wire (op wAdd v0 v0))
+    (let v2 (vec 2 wire) (vecLit v0 v1))
+    (let v3 (vec 6 wire)
       (op (hint 2 6) v2
-        (block body (v4)
-          (let v5 (vecGet 0 v4))
-          (let v6 (vecGet 1 v4))
-          (let v7 (vecGet 0 v4))
-          (let v8 (vecGet 1 v4))
-          (let v9 (fMul v7 v8))
-          (let v10 (vecGet 0 v4))
-          (let v11 (fNeg v10))
-          (let v12 (vecGet 1 v4))
-          (let v13 (vecGet 0 v4))
-          (let v14 (fSub v12 v13))
-          (let v15 (vecGet 0 v4))
-          (let v16 (vecGet 1 v4))
-          (let v17 (fAdd v15 v16))
-          (let v18 (vecLit v5 v6 v9 v11 v14 v17))
+        (block body hint (v4 (vec 2 field))
+          (let v5 field (vecGet 0 v4))
+          (let v6 field (vecGet 1 v4))
+          (let v7 field (vecGet 0 v4))
+          (let v8 field (vecGet 1 v4))
+          (let v9 field (op fMul v7 v8))
+          (let v10 field (vecGet 0 v4))
+          (let v11 field (op fNeg v10))
+          (let v12 field (vecGet 1 v4))
+          (let v13 field (vecGet 0 v4))
+          (let v14 field (op fSub v12 v13))
+          (let v15 field (vecGet 0 v4))
+          (let v16 field (vecGet 1 v4))
+          (let v17 field (op fAdd v15 v16))
+          (let v18 (vec 6 field) (vecLit v5 v6 v9 v11 v14 v17))
           (ret v18))))
-    (let v19 (vecGet 0 v3))
-    (let v20 (vecGet 5 v3))
-    (let v21 (wAdd v19 v20))
+    (let v19 wire (vecGet 0 v3))
+    (let v20 wire (vecGet 5 v3))
+    (let v21 wire (op wAdd v19 v20))
     (ret v21)))
 -/
 #guard_msgs in #eval IO.println (liftedSix.ast (V := fun _ => String)).pretty
@@ -252,18 +252,18 @@ example (P : Nat) [Context P] :
 /--
 info: (program
   (main constraint (v0 wire) wire
-    (let v1 (vecLit v0))
-    (let v2
+    (let v1 (vec 1 wire) (vecLit v0))
+    (let v2 (vec 1 wire)
       (op (hint 1 1) v1
-        (block body (v3)
-          (let v4 (vecGet 0 v3))
-          (let v5 (fMul v4 v4))
-          (let v6 (vecLit v5))
+        (block body hint (v3 (vec 1 field))
+          (let v4 field (vecGet 0 v3))
+          (let v5 field (op fMul v4 v4))
+          (let v6 (vec 1 field) (vecLit v5))
           (ret v6))))
-    (let v7 (vecGet 0 v2))
-    (let v8 (pair v7 v7))
-    (let v9 (pair v7 v8))
-    (let v10 (op assertR1C v9))
+    (let v7 wire (vecGet 0 v2))
+    (let v8 (prod wire wire) (pair v7 v7))
+    (let v9 (prod wire (prod wire wire)) (pair v7 v8))
+    (let v10 unit (op assertR1C v9))
     (ret v7)))
 -/
 #guard_msgs in #eval IO.println (liftedBool.ast (V := fun _ => String)).pretty
@@ -282,10 +282,10 @@ lift_program liftedSumCert := srcSumCert via lift
 /--
 info: (program
   (main constraint (v0 wire) wire
-    (let v1 (wAdd v0 v0))
-    (let v2 (pair v1 v1))
-    (let v3 (pair v1 v2))
-    (let v4 (op assertR1C v3))
+    (let v1 wire (op wAdd v0 v0))
+    (let v2 (prod wire wire) (pair v1 v1))
+    (let v3 (prod wire (prod wire wire)) (pair v1 v2))
+    (let v4 unit (op assertR1C v3))
     (ret v1)))
 -/
 #guard_msgs in #eval IO.println (liftedSumCert.ast (V := fun _ => String)).pretty
@@ -312,11 +312,11 @@ info: Freiwire.Circuit.Examples.Div.liftedRange.cert (P : ℕ) [ctx : Context P]
 /--
 info: (program
   (main constraint (v0 wire) wire
-    (let v1 (op (rangeCheck 8) v0))
-    (let v2 (wAdd v0 v0))
-    (let v3 (pair v2 v0))
-    (let v4 (pair v2 v3))
-    (let v5 (op assertR1C v4))
+    (let v1 unit (op (rangeCheck 8) v0))
+    (let v2 wire (op wAdd v0 v0))
+    (let v3 (prod wire wire) (pair v2 v0))
+    (let v4 (prod wire (prod wire wire)) (pair v2 v3))
+    (let v5 unit (op assertR1C v4))
     (ret v0)))
 -/
 #guard_msgs in #eval IO.println (liftedRange.ast (V := fun _ => String)).pretty
@@ -338,11 +338,13 @@ lift_program liftedHelpers := srcHelpers via lift using [checkByte, double]
 
 /--
 info: (program
-  (define f0 constraint (v1 wire) wire (let v2 (op (rangeCheck 8) v1)) (ret v1))
-  (define f3 constraint (v4 wire) wire (let v5 (wAdd v4 v4)) (ret v5))
+  (define f0 constraint (v1 wire) wire
+    (let v2 unit (op (rangeCheck 8) v1))
+    (ret v1))
+  (define f3 constraint (v4 wire) wire (let v5 wire (op wAdd v4 v4)) (ret v5))
   (main constraint (v6 wire) wire
-    (let v7 (app f0 v6))
-    (let v8 (app f3 v7))
+    (let v7 wire (app f0 v6))
+    (let v8 wire (app f3 v7))
     (ret v8)))
 -/
 #guard_msgs in #eval IO.println (liftedHelpers.ast (V := fun _ => String)).pretty
@@ -385,14 +387,14 @@ info: Freiwire.Circuit.Examples.Div.liftedUseDependent.cert (P : ℕ) [ctx : Con
 /--
 info: (program
   (define f0 constraint (v1 wire) wire
-    (let v2 (pair v1 v1))
-    (let v3 (pair v1 v2))
-    (let v4 (op assertR1C v3))
+    (let v2 (prod wire wire) (pair v1 v1))
+    (let v3 (prod wire (prod wire wire)) (pair v1 v2))
+    (let v4 unit (op assertR1C v3))
     (ret v1))
   (main constraint (v5 wire) wire
-    (let v6 (app f0 v5))
-    (let v7 (app f0 v6))
-    (let v8 (wAdd v6 v7))
+    (let v6 wire (app f0 v5))
+    (let v7 wire (app f0 v6))
+    (let v8 wire (op wAdd v6 v7))
     (ret v8)))
 -/
 #guard_msgs in #eval IO.println (liftedUseDependent.ast (V := fun _ => String)).pretty
@@ -413,21 +415,21 @@ lift_program liftedSelect := srcSelect via lift
 /--
 info: (program
   (main constraint (v0 (prod wire bool)) wire
-    (let f1
+    (let f1 (fn wire wire)
       (fun (v2 wire)
-        (let v3 (pair v2 v2))
-        (let v4 (pair v2 v3))
-        (let v5 (op assertR1C v4))
+        (let v3 (prod wire wire) (pair v2 v2))
+        (let v4 (prod wire (prod wire wire)) (pair v2 v3))
+        (let v5 unit (op assertR1C v4))
         (ret v2)))
-    (let v6 (snd v0))
-    (let v7
+    (let v6 bool (snd v0))
+    (let v7 wire
       (if v6
         (do
-          (let v8 (fst v0))
-          (let v9 (wAdd v8 v8))
-          (let v10 (app f1 v9))
+          (let v8 wire (fst v0))
+          (let v9 wire (op wAdd v8 v8))
+          (let v10 wire (app f1 v9))
           (ret v10))
-        (do (let v11 (fst v0)) (let v12 (app f1 v11)) (ret v12))))
+        (do (let v11 wire (fst v0)) (let v12 wire (app f1 v11)) (ret v12))))
     (ret v7)))
 -/
 #guard_msgs in #eval IO.println (liftedSelect.ast (V := fun _ => String)).pretty
@@ -454,26 +456,26 @@ lift_program liftedCertGet := srcCertGet via lift
 /--
 info: (program
   (main constraint (v0 (prod (array wire) (int 32))) unit
-    (let v1 (snd v0))
-    (let v2 (fst v0))
-    (let v3 (arrLen v2))
-    (let v4 (bvULt v1 v3))
-    (let v5
+    (let v1 (int 32) (snd v0))
+    (let v2 (array wire) (fst v0))
+    (let v3 (int 32) (arrLen v2))
+    (let v4 bool (bvULt v1 v3))
+    (let v5 unit
       (if v4
         (do
-          (let v6 (fst v0))
-          (let v7 (arrGet v6 v1))
-          (let v8 (pair v7 v7))
-          (let v9 (pair v7 v8))
-          (let v10 (op assertR1C v9))
-          (let v11 (fst v0))
-          (let v12 (arrGet v11 v1))
-          (let v13 (pair v12 v7))
-          (let v14 (pair v12 v13))
-          (let v15 (op assertR1C v14))
-          (let v16 (lit unit ()))
+          (let v6 (array wire) (fst v0))
+          (let v7 wire (arrGet v6 v1))
+          (let v8 (prod wire wire) (pair v7 v7))
+          (let v9 (prod wire (prod wire wire)) (pair v7 v8))
+          (let v10 unit (op assertR1C v9))
+          (let v11 (array wire) (fst v0))
+          (let v12 wire (arrGet v11 v1))
+          (let v13 (prod wire wire) (pair v12 v7))
+          (let v14 (prod wire (prod wire wire)) (pair v12 v13))
+          (let v15 unit (op assertR1C v14))
+          (let v16 unit (lit ()))
           (ret v16))
-        (do (let v17 (lit unit ())) (ret v17))))
+        (do (let v17 unit (lit ())) (ret v17))))
     (ret v5)))
 -/
 #guard_msgs in #eval IO.println (liftedCertGet.ast (V := fun _ => String)).pretty
@@ -530,20 +532,20 @@ lift_program liftedLits := srcLits via lift
 /--
 info: (program
   (main constraint (v0 wire) wire
-    (let v1 (vecLit v0))
-    (let v2
+    (let v1 (vec 1 wire) (vecLit v0))
+    (let v2 (vec 1 wire)
       (op (hint 1 1) v1
-        (block body (v3)
-          (let v4 (vecGet 0 v3))
-          (let v5 (fLit 2))
-          (let v6 (fMul v4 v5))
-          (let v7 (fLit 1))
-          (let v8 (fAdd v6 v7))
-          (let v9 (fLit 0))
-          (let v10 (fSub v8 v9))
-          (let v11 (vecLit v10))
+        (block body hint (v3 (vec 1 field))
+          (let v4 field (vecGet 0 v3))
+          (let v5 field (op (fLit 2)))
+          (let v6 field (op fMul v4 v5))
+          (let v7 field (op (fLit 1)))
+          (let v8 field (op fAdd v6 v7))
+          (let v9 field (op (fLit 0)))
+          (let v10 field (op fSub v8 v9))
+          (let v11 (vec 1 field) (vecLit v10))
           (ret v11))))
-    (let v12 (vecGet 0 v2))
+    (let v12 wire (vecGet 0 v2))
     (ret v12)))
 -/
 #guard_msgs in #eval IO.println (liftedLits.ast (V := fun _ => String)).pretty
@@ -563,23 +565,26 @@ lift_program liftedFDiv := srcFDiv via lift
 /--
 info: (program
   (main constraint (v0 wire) wire
-    (let v1 (vecLit v0))
-    (let v2
+    (let v1 (vec 1 wire) (vecLit v0))
+    (let v2 (vec 1 wire)
       (op (hint 1 1) v1
-        (block body (v3)
-          (let v4 (vecGet 0 v3))
-          (let v5 (fLit 0))
-          (let v6 (fEq v4 v5))
-          (let v7
+        (block body hint (v3 (vec 1 field))
+          (let v4 field (vecGet 0 v3))
+          (let v5 field (op (fLit 0)))
+          (let v6 bool (op fEq v4 v5))
+          (let v7 (vec 1 field)
             (if v6
-              (do (let v8 (fInv v4)) (let v9 (vecLit v8)) (ret v9))
               (do
-                (let v10 (fLit 1))
-                (let v11 (fDiv v10 v4))
-                (let v12 (vecLit v11))
+                (let v8 field (op fInv v4))
+                (let v9 (vec 1 field) (vecLit v8))
+                (ret v9))
+              (do
+                (let v10 field (op (fLit 1)))
+                (let v11 field (op fDiv v10 v4))
+                (let v12 (vec 1 field) (vecLit v11))
                 (ret v12))))
           (ret v7))))
-    (let v13 (vecGet 0 v2))
+    (let v13 wire (vecGet 0 v2))
     (ret v13)))
 -/
 #guard_msgs in #eval IO.println (liftedFDiv.ast (V := fun _ => String)).pretty

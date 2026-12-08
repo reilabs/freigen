@@ -40,9 +40,10 @@ Keep the two files in sync.
   field-agnostic: bn254 and Goldilocks alike.
 - **Closures.** The local Freigen passes, on another branch, remove local
   closures before printing. Printed programs call only `define`d functions.
-- **`op_sig` is a hand-written copy** in `freiwire` of the Lean language
-  definition. The fixture tests catch drift. Generating it from Lean can come
-  later.
+- **Types are printed, not inferred.** Lean prints the type of every variable
+  at its binder and the context of every block, so the Rust side needs only
+  the language's syntax, not a copy of its signatures. The Rust parser assumes
+  well-formed input and checks only the shape of the text.
 - **The interpreter.** The `freigen-ast` interpreter is in scope, but as its own
   milestone (M5). Nothing else waits for it.
 
@@ -87,43 +88,44 @@ Moved to M1: the print header `; freigen-sexp v1 <commit>`.
 `rust/` is a Cargo workspace.
 
 **`freigen-ast`** (generic):
-- **The `Language` trait.** It has associated types `Base`, `BaseLit`, `Prim`,
-  `Ctx`, `Op`, `Block`.
-  - Parsing hooks: `parse_base`, `parse_base_lit`, `parse_prim` (the head of
-    `(prim v…)`), `parse_ctx`, `parse_op`.
-  - Typing hooks: `prim_sig`, and `op_sig` returning `OpSig { input, output,
-    blocks: Vec<BlockSig { tag, name, ctx, input, output }> }` in printing order.
-  - Printing hooks for the same things.
+- **The `Language` trait.** A tag type with associated types `Ctx`, `BaseTp`,
+  `Op`; each is read and printed through a trait on itself, so types can be
+  shared between languages. Lean's primitives and operations are both `Op`
+  here, printed `(op form args… blocks…)`. Blocks are identified by position
+  (Lean prints an operation's blocks in a fixed order) and keep their printed
+  name.
+  - Contexts, base types and operations are forms, `name` or `(name params…)`, read
+    with a core `Reader` (a cursor over the children: `atom`, `number`, `eat`,
+    `unknown`, `fail`, with errors at the child) and printed with a `Writer`
+    (`atom`, `param`).
+  - `Syntax` (`Ctx`, `BaseTp`): `parse`, `print`.
+  - `OpSyntax<L>` (`Op`): `parse` and `print`, given the context.
+  - `Infallible` stands for no base types.
   - The core builtins (`bv…`, `ule`, `sle`, `arith`, `cmp`, `cast`, `sext`,
-    `bnot`, … `vecGetAt`) are fixed in the core, as in Lean's `Ast.Builtin`. Primitives, ops and base types are injected by the language.
+    `bnot`, … `vecGetAt`) are fixed in the core, as in Lean's `Ast.Builtin`. Ops and base types are injected by the language.
 - **The syntax tree.** It is flat and has the same shape as the printed form.
   - `Program { vars: VarTable, defines, main, header }`, where the var table maps
     each `VarId` to its name and type.
   - `Stmts { lets, ret }` and `Let { var, rhs, span }`.
-  - `Rhs` is `Lit | Builtin(b, args) | App(FnId, arg) | If | Loop { init, param,
-    body } | Op { op, input, blocks }`.
-- **What a parsed `Program` guarantees**, all checked once in the library:
-  - every use is bound and in scope;
-  - every variable is typed;
-  - builtins, primitives and ops agree with their signatures;
-  - `if` conditions are `bool`;
-  - loop bodies return `(prod c bool)`;
-  - op blocks match `op_sig`;
-  - contexts are respected;
-  - `App` always targets a `define`, and no other value has a function type.
-
-  Errors carry the line, column and Freigen variable name.
+  - `Rhs` is `Lit | Builtin(b, args) | Lam | App(f, arg) | If | Loop { init,
+    param, body } | Op { op, args, blocks }`, with each block's name and
+    context. Builtins carry no types: widths and element types are in the
+    variable table.
+- **Parsing** reads the text's shape and resolves names; it does not check
+  scoping or types, since Lean only prints well-typed programs. Errors carry
+  the line, column and Freigen variable name.
 - **`print`,** byte-identical to the Lean printer.
-- **Small footprint:** `thiserror` only, and `#![forbid(unsafe_code)]`.
+- **Small footprint:** `thiserror` and `num-bigint` only, and `#![forbid(unsafe_code)]`.
 - **Prior art:** the pre-rewrite `rust/` crate, deleted in `91256cb`, for the
   parsing and error code. It used an older format.
 
 **`freiwire`:**
 - `Base { Field, Wire, WInt(u32) }` (pure integers are the core's `Int(n)`).
-- `Prim { FAdd, FSub, FMul, FDiv, FNeg, FInv, FEq, FLit, WAdd, WSub, WNeg, WScale }`.
-- `Ctx { Constraint, Hint }` and `Block { Body }`.
-- `Op { AssertR1C, RangeCheck, AssertSpread, Hint{ins,outs}, IntOp(op, n),
-  IntOpC(op, n), IntCast(n, m), IntSExt(n, m), IntConst(n), AssertIntEq(n) }`.
+- `Ctx { Constraint, Hint }`.
+- `Op { FAdd, FSub, FMul, FDiv, FNeg, FInv, FEq, FLit, WAdd, WSub, WNeg, WScale,
+  AssertR1C, RangeCheck, AssertSpread, Hint{ins,outs}, IntOp(op, n),
+  IntOpC(op, n), IntCast(n, m), IntSExt(n, m), IntConst(n), AssertIntEq(n) }`:
+  Lean's primitives and operations.
 - `parse(&str) -> Result<Program, Error>`.
 - Each variant's documentation states its meaning, copied from the Lean
   definitions, for example "`UAdd n`: rejected if `a + b ≥ 2^n`".

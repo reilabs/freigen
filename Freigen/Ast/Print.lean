@@ -3,18 +3,17 @@ import Freigen.Ast.Defs
 /-!
 Printing AST programs as S-expressions. Programs are instantiated with
 strings for variables, so binders are named while printing. A continuation
-chain prints as a sequence of statements, `(let x e)`, rather than as nested
+chain prints as a sequence of statements, `(let x tp e)`, rather than as nested
 terms, so long programs stay flat.
 
-The printed form is meant to be parsed back, so it carries every type that
-cannot be inferred bottom-up from variables already in scope: literal types,
-the element type of `arrEmpty` and of an empty `vecLit`, parameter types, and the context and output
-type of definitions and the entry point. The rest follows from these and the
-language: builtin results from their arguments, branch and loop results from
-their bodies and initial values, and operation and block types from the
-operation. How base types, primitives and operations print is up to the
-language (`Language.Print`); a primitive's printed form must determine its
-result type, like a builtin's. Blocks are named, so they need no fixed order.
+The printed form is meant to be read without the language's signatures, so it
+carries the type of every variable at its binder (`let`, parameters, blocks),
+the context of definitions, the entry point and blocks, and the output type of
+definitions and the entry point. How base types, primitives and operations
+print is up to the language (`Language.Print`). Primitives print like
+operations, `(op prim args…)`: to a reader, both are things of the language
+applied to variables. Blocks are named, so they need no fixed
+order.
 
 The grammar, in EBNF over tokens: parentheses and atoms, separated by
 whitespace, which is otherwise insignificant.
@@ -25,30 +24,28 @@ define   = "(" "define" var ctx param tp stmts ")" ;
 main     = "(" "main" ctx param tp stmts ")" ;
 param    = "(" var tp ")" ;
 stmts    = { let } ret ;
-let      = "(" "let" var rhs ")" ;
+let      = "(" "let" var tp rhs ")" ;
 ret      = "(" "ret" var ")" ;
 body     = ret | "(" "do" let { let } ret ")" ;
-rhs      = "(" "lit" tp val ")"
-         | "(" "arrEmpty" tp ")"
-         | "(" "vecLit" tp ")"   (* an empty vector *)
+rhs      = "(" "lit" val ")"
          | "(" "vecGet" digit { digit } var ")"
-         | "(" ( "bvCast" | "bvSExt" ) digit { digit } var ")"
          | "(" builtin { var } ")"
-         | prim
          | "(" "fun" param stmts ")"
          | "(" "app" var var ")"
          | "(" "if" var body body ")"
          | "(" "loop" var "(" "fun" param stmts ")" ")"
+         | "(" "op" prim { var } ")"
          | "(" "op" op var { block } ")" ;
-block    = "(" "block" name "(" var ")" stmts ")" ;
+block    = "(" "block" name ctx param stmts ")" ;
 builtin  = "bvAdd" | "bvSub" | "bvMul" | "bvUDiv" | "bvUMod" | "bvSDiv" | "bvSRem"
          | "bvSMod" | "bvShl" | "bvUShr" | "bvSShr" | "bvNeg" | "bvNot"
          | "bvAnd" | "bvOr" | "bvXor" | "bvEq" | "bvULt" | "bvULe" | "bvSLt" | "bvSLe"
          | "uAdd" | "sAdd" | "uSub" | "sSub" | "uMul" | "sMul" | "uDiv" | "sDiv"
          | "uRem" | "sRem" | "uShl" | "uShr" | "sShr"
          | "not" | "and" | "or" | "bEq" | "pair" | "fst" | "snd"
-         | "arrPush" | "arrGet" | "arrSet" | "arrLen" | "vecLit" ;
-prim     = sexp ;  (* a primitive of the language, applied to its arguments *)
+         | "bvCast" | "bvSExt" | "arrEmpty" | "arrPush" | "arrGet" | "arrSet" | "arrLen"
+         | "vecLit" ;
+prim     = sexp ;  (* a primitive of the language, with any syntactic data *)
 tp       = base | "(" "int" digit { digit } ")" | "bool" | "unit" | "(" "array" tp ")"
          | "(" "vec" digit { digit } tp ")"
          | "(" "prod" tp tp ")" | "(" "fn" tp tp ")" ;
@@ -74,7 +71,7 @@ dividend, a shift past the width `0` or the sign), as are `bvAnd`, `bvOr`,
 `bvXor`, `bvNot` and the comparisons `bvEq`, `bvULt`, `bvULe`, `bvSLt`,
 `bvSLe`. `uAdd` … `sShr` are the checked operations of
 `Freigen.IntSemantics`, which may reject. Widths are the operands'; `bvCast`
-and `bvSExt` carry the width they produce.
+and `bvSExt` produce the width of their binder's type.
 -/
 
 namespace Freigen.Ast
@@ -119,8 +116,7 @@ contexts, operations and blocks, and each operation's blocks in printing
 order. Operations may carry syntactic data, such as a type. -/
 class Language.Print (L : Language) where
   baseSexp : L.Base → Sexp
-  /-- A primitive applied to its arguments. -/
-  primSexp : {inp : List L.DataTp} → {out : L.DataTp} → L.Prim inp out → List Sexp → Sexp
+  primSexp : {inp : List L.DataTp} → {out : L.DataTp} → L.Prim inp out → Sexp
   ctxName : L.Ctx → String
   opSexp : (γ : L.Ctx) → L.Op γ → Sexp
   blockName : (γ : L.Ctx) → (e : L.Op γ) → L.Block γ e → String
@@ -165,18 +161,13 @@ def Builtin.name : Builtin L inp out → String
 | .vecLit _ => "vecLit" | .vecGet _ _ _ => "vecGet"
 | .prim _ => "prim"
 
-/-- A builtin applied to its arguments. `arrEmpty` and an empty `vecLit` have
-none to infer their element type from, so they carry it; `vecGet` carries its
-index, and `bvCast` and `bvSExt` the width they produce. Primitives print as the
-language says. -/
+/-- A builtin applied to its arguments. Types are on the binder, so only
+`vecGet` carries data: its index. Primitives print like operations,
+`(op prim args…)`. -/
 def Builtin.sexp (b : Builtin L inp out) (args : List Sexp) : Sexp :=
   match b with
-  | .arrEmpty (a := a) => .list [.atom b.name, Tp.sexp a]
-  | .vecLit (a := a) n => if n = 0 then .list [.atom b.name, Tp.sexp a] else .list (.atom b.name :: args)
   | .vecGet _ i _ => .list (.atom b.name :: .atom (toString i) :: args)
-  | .cast _ m => .list (.atom b.name :: .atom (toString m) :: args)
-  | .sext _ m => .list (.atom b.name :: .atom (toString m) :: args)
-  | .prim p => Language.Print.primSexp p args
+  | .prim p => .list (.atom "op" :: Language.Print.primSexp p :: args)
   | _ => .list (.atom b.name :: args)
 
 def HList.atoms : HList (fun _ : L.Tp => String) ts → List Sexp
@@ -195,7 +186,7 @@ def Sexp.body : List Sexp → Sexp
 | [s] => s
 | ss => .list (.atom "do" :: ss)
 
-def Sexp.letS (x : String) (rhs : Sexp) : Sexp := .list [.atom "let", .atom x, rhs]
+def Sexp.letS (x : String) (tp : L.Tp) (rhs : Sexp) : Sexp := .list [.atom "let", .atom x, tp.sexp, rhs]
 
 def Sexp.param (x : String) (tp : L.Tp) : Sexp := .list [.atom x, tp.sexp]
 
@@ -209,44 +200,46 @@ def Expr.sexps {γ tp} (n : Nat) : Expr L (fun _ => String) γ tp → List Sexp 
 | .lit t v k =>
     let x := varName t.val n
     let (ss, n) := (k x).sexps (n + 1)
-    (.letS x (.list [.atom "lit", t.val.sexp, t.val.valSexp v]) :: ss, n)
+    (.letS x t.val (.list [.atom "lit", t.val.valSexp v]) :: ss, n)
 | .builtin (out := o) b args k =>
     let x := varName o n
     let (ss, n) := (k x).sexps (n + 1)
-    (.letS x (b.sexp (HList.atoms args)) :: ss, n)
+    (.letS x o (b.sexp (HList.atoms args)) :: ss, n)
 | .lam (inp := i) (out := o) f k =>
     let x := varName (.fn i o) n
     let y := varName i (n + 1)
     let (fs, n) := (f y).sexps (n + 2)
     let (ss, n) := (k x).sexps n
-    (.letS x (.funS y i fs) :: ss, n)
+    (.letS x (.fn i o) (.funS y i fs) :: ss, n)
 | .app (out := o) f y k =>
     let x := varName o n
     let (ss, n) := (k x).sexps (n + 1)
-    (.letS x (.list [.atom "app", .atom f, .atom y]) :: ss, n)
+    (.letS x o (.list [.atom "app", .atom f, .atom y]) :: ss, n)
 | .ite (out := o) c t e k =>
     let x := varName o n
     let (ts, n) := t.sexps (n + 1)
     let (es, n) := e.sexps n
     let (ss, n) := (k x).sexps n
-    (.letS x (.list [.atom "if", .atom c, .body ts, .body es]) :: ss, n)
+    (.letS x o (.list [.atom "if", .atom c, .body ts, .body es]) :: ss, n)
 | .loop (c := c) body init k =>
     let x := varName c n
     let y := varName c (n + 1)
     let (bs, n) := (body y).sexps (n + 2)
     let (ss, n) := (k x).sexps n
-    (.letS x (.list [.atom "loop", .atom init, .funS y c bs]) :: ss, n)
+    (.letS x c (.list [.atom "loop", .atom init, .funS y c bs]) :: ss, n)
 | .op (γ := γ) e inp blocks k =>
     let x := varName (L.output γ e).val n
     let (bs, n) := (Enum.toList (L.Block γ e)).attach.foldl (init := ([], n + 1))
       fun (bs, n) ⟨b, _⟩ =>
-        let y := varName (L.blockInputs γ e b).val n
+        let i := (L.blockInputs γ e b).val
+        let y := varName i n
         let (ss, n) := (blocks b y).sexps (n + 1)
         let name := Language.Print.blockName γ e b
-        (bs ++ [.list (.atom "block" :: .atom name :: .list [.atom y] :: ss)], n)
+        let ctx := Language.Print.ctxName (L.blockCtx γ e b)
+        (bs ++ [.list (.atom "block" :: .atom name :: .atom ctx :: .param y i :: ss)], n)
     let (ss, n) := (k x).sexps n
-    (.letS x (.list (.atom "op" :: Language.Print.opSexp γ e :: .atom inp :: bs)) :: ss,
-      n)
+    (.letS x (L.output γ e).val
+      (.list (.atom "op" :: Language.Print.opSexp γ e :: .atom inp :: bs)) :: ss, n)
 
 def Program.sexps {γ i o} (n : Nat) : Program L γ i o (fun _ => String) → List Sexp
 | .define (γ := γ') (inp := i') (out := o') body k =>
@@ -267,8 +260,9 @@ def Program.toSexp {γ i o} (p : Program L γ i o (fun _ => String)) : Sexp :=
 the statements or sub-bodies. -/
 def astHang : String → Option Nat
 | "program" | "do" => some 0
-| "let" | "if" | "loop" | "fun" => some 1
-| "op" | "block" => some 2
+| "if" | "loop" | "fun" => some 1
+| "let" | "op" => some 2
+| "block" => some 3
 | "main" => some 3
 | "define" => some 4
 | _ => none
