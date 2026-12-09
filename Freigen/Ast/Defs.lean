@@ -26,44 +26,30 @@ inductive Tp (B : Type)
 | fn (inp : Tp B) (out : Tp B)
 
 mutual
-def Tp.decEq {B : Type} [DecidableEq B] (a b : Tp B) : Decidable (a = b) :=
-  if hc : a.ctorIdx = b.ctorIdx then
-    match a, b, hc with
-    | .base a, .base b, _ => if h : a = b then isTrue (h ▸ rfl) else isFalse (by simp [h])
-    | .int n, .int m, _ => if h : n = m then isTrue (h ▸ rfl) else isFalse (by simp [h])
-    | .bool, .bool, _ | .unit, .unit, _ => isTrue rfl
-    | .array a, .array b, _ =>
-      match Tp.decEq a b with
-      | isTrue h => isTrue (h ▸ rfl)
-      | isFalse h => isFalse (by simp [h])
-    | .vec n a, .vec m b, _ =>
-      if hn : n = m then
-        match Tp.decEq a b with
-        | isTrue h => isTrue (hn ▸ h ▸ rfl)
-        | isFalse h => isFalse (by simp [h])
-      else isFalse (by simp [hn])
-    | .prod a₁ a₂, .prod b₁ b₂, _ | .fn a₁ a₂, .fn b₁ b₂, _ =>
-      match Tp.decEq a₁ b₁, Tp.decEq a₂ b₂ with
-      | isTrue h₁, isTrue h₂ => isTrue (h₁ ▸ h₂ ▸ rfl)
-      | isFalse h, _ => isFalse (by simp [h])
-      | _, isFalse h => isFalse (by simp [h])
-    | .sum as, .sum bs, _ =>
-      match Tp.decEqList as bs with
-      | isTrue h => isTrue (h ▸ rfl)
-      | isFalse h => isFalse (by simp [h])
-  else isFalse fun h => hc (h ▸ rfl)
+def Tp.beq {B : Type} [DecidableEq B] : Tp B → Tp B → Bool
+| .base a, .base b => a = b
+| .int n, .int m => n = m
+| .bool, .bool | .unit, .unit => true
+| .array a, .array b => a.beq b
+| .vec n a, .vec m b => n = m && a.beq b
+| .prod a₁ a₂, .prod b₁ b₂ | .fn a₁ a₂, .fn b₁ b₂ => a₁.beq b₁ && a₂.beq b₂
+| .sum as, .sum bs => Tp.beqList as bs
+| _, _ => false
 
-def Tp.decEqList {B : Type} [DecidableEq B] : (as bs : List (Tp B)) → Decidable (as = bs)
-| [], [] => isTrue rfl
-| a :: as, b :: bs =>
-    match Tp.decEq a b, Tp.decEqList as bs with
-    | isTrue h₁, isTrue h₂ => isTrue (h₁ ▸ h₂ ▸ rfl)
-    | isFalse h, _ => isFalse (by simp [h])
-    | _, isFalse h => isFalse (by simp [h])
-| [], _ :: _ | _ :: _, [] => isFalse nofun
+def Tp.beqList {B : Type} [DecidableEq B] : List (Tp B) → List (Tp B) → Bool
+| [], [] => true
+| a :: as, b :: bs => a.beq b && Tp.beqList as bs
+| _, _ => false
 end
 
-instance {B : Type} [DecidableEq B] : DecidableEq (Tp B) := Tp.decEq
+theorem Tp.beq_iff {B : Type} [DecidableEq B] (x y : Tp B) : x.beq y = true ↔ x = y := by
+  induction x using Tp.rec (motive_2 := fun xs => ∀ ys, Tp.beqList (B := B) xs ys = true ↔ xs = ys)
+    generalizing y with
+  | nil | cons => rename_i ys; cases ys <;> simp_all [Tp.beqList]
+  | _ => cases y <;> simp_all [Tp.beq]
+
+instance {B : Type} [DecidableEq B] : DecidableEq (Tp B) :=
+  fun a b => decidable_of_iff _ (Tp.beq_iff a b)
 
 @[implicit_reducible] def FnRef : Type := Nat
 
