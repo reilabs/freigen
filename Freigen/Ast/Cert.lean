@@ -212,6 +212,23 @@ theorem ite_tail {c : Bool} {t e : Expr L M.V γ o} {st se : Free F γ' α}
     ExprCert spec h (.ite c t e fun v => .ret v) R (if c then st else se) := by
   simpa using ite ht he fun _ _ hR => ret hR
 
+/-- A match, by the branch its scrutinee selects. -/
+theorem «match» {ts : List L.Tp} {out : L.Tp} {α' : Type} {Ri : M.V out → α' → Prop}
+    {v : M.V (.sum ts)} {bs : Branches L M.V γ out ts} {s : Free F γ' α'}
+    (hb : ExprCert spec h (bs.select v) Ri s)
+    {k : M.V out → Expr L M.V γ o} {tk : α' → Free F γ' α}
+    (hk : ∀ r a, Ri r a → ExprCert spec h (k r) R (tk a)) :
+    ExprCert spec h (.match v bs k) R (s >>= tk) := by
+  intro h' hle β β' S K tK hK
+  rw [Expr.denote_match]
+  simp only [bind_assoc]
+  exact .tick (hb h' hle _ _ _ (cont hk hle hK))
+
+theorem match_tail {ts : List L.Tp} {v : M.V (.sum ts)} {bs : Branches L M.V γ o ts}
+    {s : Free F γ' α} (hb : ExprCert spec h (bs.select v) R s) :
+    ExprCert spec h (.match v bs fun r => .ret r) R s := by
+  simpa using «match» hb fun _ _ hR => ret hR
+
 /-- A branch on a decidable proposition, computed by a builtin. Each branch is
 certified under its side of the condition, so the source's proofs about it
 are available in both certificates. -/
