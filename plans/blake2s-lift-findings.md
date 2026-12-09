@@ -1,113 +1,138 @@
-# Findings: lifting the BLAKE2s compression function (aborted attempt)
+# Findings: lifting the BLAKE2s compression function
 
-On 2026-12-08 I tried to write the BLAKE2s compression function `F` (RFC 7693,
-3.2) in the circuit DSL and lift it. I aborted the attempt and removed it from
-the tree. This file records what it ran into. The workarounds I used are listed
-here, but none of them is in the tree.
+The BLAKE2s compression function `F` (RFC 7693, 3.2) is in
+`freiwire/Freiwire/Circuit/Examples/Blake2s.lean`:
+- 10 rounds in a counted loop, each choosing its message words through
+  `sigma` at the round counter;
+- 8 `G` calls per round, updating the state with `v.set`.
 
-## What stays in the tree
+It lifts with the default limits, in about 17s. `srcBlake2s32` wraps it into
+BLAKE2s-256 of 32 bytes, printed as the `blake2s_32` fixture (1102 lines),
+which matches `hashlib.blake2s`, checked outside the repo (see "No way to run
+circuits").
 
-- **Loops without a closure.** `Expr.forRange` splices the loop body in with
-  `Expr.bind` instead of calling it as a local function. It is proved with
-  the new `ExprCert.bind`, plus `Eutt.symm` and `Eutt.bind_left`.
-- **Vector access at runtime indices.**
-  - `vecGet n : [vec n a, int 32] → a` and `vecSet n : [vec n a, int 32, a] →
-    vec n a` reject an index out of bounds.
-  - Source written `v[i.toNat]'h` or `v.set i.toNat x h`, with `i : BitVec 32`,
-    lifts to them directly.
-  - A numeral index (`v[0]`, `v.set 0 x`) lifts to an `int 32` literal, then
-    the builtin, through `ExprCert.vecGetNat` and `ExprCert.vecSetNat`.
-  - Rust has `Builtin::VecGet` and `Builtin::VecSet`.
-- **Constants as wires.** `wOne` (the constant wire), `fNatCast` (numerals
-  cast from `Nat`) and `wNSMul` (`n • w`) all lift.
-- **Fixtures.** `rust/fixtures/freiwire` has `cube`, `select`, `is_zero`,
-  `byte_sum`, `pow8` and `blake2s_mix` (a single `G`).
+A first attempt was aborted: it only went through with raised heartbeat and
+recursion limits and with the source bent around the slowness. This file
+records the root causes found since, and what is still missing.
 
-## The attempt
+## Performance: root causes
 
-**Structure.**
-- `round` was a `define` taking `(v, m')`, where `v` is the 16-word state and
-  `m'` the message already permuted. It ran 8 `G` calls, updating `v` with
-  `v.set` at numeral indices.
-- `srcCompress (h, m, t, f)` set up the initial state as witness constants
-  (`intConst`).
-- It then ran `for r in 0...<10`. Each iteration picked `m[sigma[r][k]]` with
-  `vecGet` at runtime indices and called `round`.
-- Finally it computed `h[i] ^ v[i] ^ v[i+8]`.
+### Fixed in the lift macro (`Freigen/Ast/Macro.lean`)
 
-**Result.** The lift went through and printed 825 lines (5 `define`s, one
-loop), but only with the workarounds below. Nothing checked that the output
-is BLAKE2s: there is no interpreter (see the last section).
+1. **Failing pattern matches unfolded everything in datatypes' namespaces.**
+   - Static entries are matched with `matchDefEq`, whose unfolding predicate
+     walked a constant's name prefixes. It accepted the constant if any prefix
+     was a type.
+   - So everything in `Array`, `Nat`, `List`, `BitVec`, `Fin` and `Vector`
+     was unfoldable. The rule "type synonyms (`Circuit P`) are seen through"
+     was only meant for `Circuit`.
+   - Effect: when the array pattern `?xs[?i.toNat]` was tried on a numeral
+     vector read `v[11]`, unification did not fail fast. It unfolded the read
+     to `List.get`, then tried `BitVec.toNat ?i =?= 11` through `Fin.cast`.
+     That ended in `2 ^ 32 =?= v.toArray.toList.length`, unfolding `Nat.pow`
+     one multiplication at a time.
+   - Each failure grew with the reads before it: lifting `round` with 2, 3
+     and 4 `G` steps took 1.9s, 6.2s and 73s.
+   - Fix: the namespace walk is kept only for:
+     - the listed constants;
+     - instances (their `_aux` methods, such as the monads' `bind`);
+     - type-synonym *definitions* (`Circuit`, whose namespace holds the DSL's
+       operations).
 
-## Performance problems (not diagnosed)
+     Instances, projections and reducible constants are still unfolded
+     themselves.
+   - Lifting `round` now takes 1.4s, 1.8s and 2.1s for 2, 3 and 4 steps.
+   - The "vector entry before array entry" ordering was a symptom of this
+     bug and is gone.
+2. **Every `let` re-checked the whole rest of the certificate.**
+   - `bindLet` assigned the premise `hk` with `RuleInst.set`, which unifies
+     its type with the type of the certificate built for the rest of the body.
+   - Both types are `ExprCert … (remaining AST) …`, equal except for how types
+     are spelled (`(model P).V (Tp.base (wint 32))` in rules, `Context.WI P 32`
+     from the source).
+   - So unification could not take its "syntactically equal" shortcut, and
+     descended through every nested continuation lambda. That means recursion
+     depth linear in the rest of the body ("maximum recursion depth" at about
+     40–60 levels per `G` step) and quadratic time.
+   - Fix: the premise is assigned directly. Its type matches by construction,
+     and the kernel checks the certificate.
 
-These are open. The workarounds made the build pass but explain nothing.
+### Lean core, avoided in the source
 
-1. **`decide` after monadic binds runs out of memory.** In the source, this
-   proof placed after the `intConst` binds made Lean exceed about 7 GB (exit
-   137):
+3. **`get_elem_tactic` is slow inside `do` blocks.** Lean's range extension
+   (`Init/Data/Range/Polymorphic/GetElemTactic.lean`) runs first for every
+   bounds proof. It does nine `rw [Std.R*.mem_iff] at *` over every
+   hypothesis in scope, and a `do` block has many.
+   - With `hm : r ∈ 0...<10` in scope, one rewrite succeeds and `omega` does
+     more work on top.
+   - Measured: 4.1s for the loop with 8 `G` steps, 2.1s without `hm`.
+   - `Blake2s.lean` adds a `local macro_rules` that tries `decide` first,
+     which proves a numeral index into a fixed-size vector at once. With it,
+     the loop takes 0.2s.
+   - Worth reporting upstream.
+4. **Index proofs by tactic inside dependent binds make the `do` elaborator
+   exponential.**
+   - `Circuit.intConst c` has a type that mentions `c`.
+   - When `c` is `iv[k]`, its bounds proof is a tactic block, elaborated
+     late. So each bind's type holds a pending metavariable, and Lean's new
+     `do` elaborator ("do element elaborator" in `profiler`) roughly doubles
+     its work per such bind.
+   - Each pass also costs in proportion to what is in scope, such as the
+     160-entry `sigma` table.
+   - Measured: 0.17s, 0.45s and 1.52s for 2, 4 and 6 binds, and running out
+     of memory with all 8 and a `decide` after them.
+   - With term-mode proofs: 0.115s. The source now writes the IV words as
+     literals.
+   - The out-of-memory with `decide +revert` after the binds (first attempt)
+     was this too. Not reproduced in plain `Id` with a simple dependent type,
+     so the exact trigger inside Lean is not pinned down. Worth a minimal
+     repro for upstream.
 
-   ```lean
-   have hσ : ∀ r (hr : r < 10) k (hk : k < 16), ((sigma[r]'hr)[k]'hk).toNat < 16 := by
-     decide +revert
-   ```
+### Remaining
 
-   - The same `have` placed directly after `let sigma`, or in a tiny
-     definition, takes about 8s.
-   - Workaround: move it up. Cause unknown.
+5. **`bindLet` is quadratic in the body length.**
+   - Each `let` wraps the certificate of the whole rest of the body
+     (`mkLetFVars #[y] p`), traversing a term the size of the rest. A plain
+     `p.abstract #[y]` costs the same.
+   - This is 6.3s of the compression function's 17s, over 511 `let`s.
+   - `builtinSucceeds` is another 1.3s.
+   - Fixing this needs a different way to bind atoms in the certificate.
+   - **Limit raised until then.** `liftedBlake2s32` in `Blake2s.lean` needs
+     between 200k and 250k heartbeats, over the default 200k, so it runs under
+     `set_option maxHeartbeats 300000`. Removing that option is part of this
+     fix.
+   - The cost depends on what was lifted before in the same file, though the
+     result doesn't: after `liftedCompress`, the same lift fit under 200k and
+     printed the identical program. It isn't the earlier lift's lemmas being
+     reused (only `liftedCompress.ast` and `.cert` were added); some cache
+     carries over, not pinned down. So the limit was only hidden while the
+     helpers were lifted and printed too.
 
-2. **Reassigning a mutable variable repeatedly times out in elaboration.**
-   With `let mut v` reassigned 8 times inside a `for` body (8 `G` steps, each
-   followed by `v := (((v.set …).set …).set …).set …`), elaboration hit the
-   200k-heartbeat limit. With one step it was fine.
-   - Workaround: move the 8 steps into a `define` using shadowed `let`s.
-   - Suspect: the do elaborator's handling of the loop state. Not profiled.
+## Missing lift features
 
-3. **`srcCompress` needs `maxHeartbeats 2000000` to elaborate.** It takes
-   about 38s. Not profiled.
-
-4. **Lift time grows steeply with the number of `G` steps.**
-   - Measurements for `round` with 1, 2 and 3 steps: about 1s, 3s and 26s on
-     top of a 7s baseline.
-   - Profile: almost all the time goes to failed matches of the `int 32`-index
-     patterns (`?v[?i.toNat]`, the array entry and the vector entry) against
-     numeral accesses like `v[2]`.
-   - Each failure unfolds the `Vector` `GetElem` instance to `Array`, then to
-     `List.get`, through the chain of earlier `v.set`s. So each failure costs
-     more than the previous one.
-   - Root cause: static entries are matched at default transparency
-     (`matchDefEq`), so a failing match can unfold a lot.
-   - A fix I tried and reverted: when the index is a numeral, try the numeral
-     entries first. This brought 3 steps down to about 11s.
-   - **The entry order that stays in the tree is the same kind of fix**: the
-     vector entry comes before the array entry, because matching the array
-     pattern unfolds a vector access into an array access. The proper fix is
-     probably matching entries at reducible transparency.
-
-5. **The full `round` still needed more after fix 4.** It needed
-   `maxHeartbeats 0` and `maxRecDepth 20000` (it failed with "maximum
-   recursion depth"). The depth suggests recursion over the shadowed `let`
-   chain, or over a term growing with it. Not diagnosed.
-
-6. **Lifting `srcCompress` took about 95s** with `maxHeartbeats 4000000`.
-
-## Missing lift features (routed around in the attempt)
-
-- **Global constants.** A reference to a global value (`SIGMA`) fails with
-  "unsupported value". Listing it under `ops [...]` doesn't help.
-  - Workaround: write the 10×16 table inline in the source, and prove its
-    bounds with `decide +revert` on the local copy.
-  - A global `sigma_lt` lemma proved about an identical global `SIGMA` needed
-    defeq between the two tables, and that timed out.
+- **Global constants.** Fixed: `using [...]` accepts pure definitions, of one
+  argument or a constant, lifted as `define`s like the monadic helpers
+  (`ExprCert.appPure`, `ExprCert.appConst`). `sigma` and its bounds lemma are
+  global. Limits: a pure helper may not take implicit parameters (they can't
+  be inferred from effects), must return an object type, and is defined in
+  the entry point's context.
 - **Destructuring.** `let (a, b, c, d) ← G …` fails with "pattern matching
   (including destructuring) is not supported". Workaround: `.1`, `.2.1`, …
   projections.
 - **Non-monadic `if` as a value.** `x ^^^ if f then 0xFFFFFFFF else 0` fails
-  with "unsupported value".
-- **A monadic `if` followed by more code becomes a join point closure** (a
-  local `fn`/`fun`/`app`) in the printed program. The join point pass exists
-  (`Program.joinPoints`) but is not run before printing. A last-block flag
-  passed as a `Bool` triggers this.
+  with "unsupported value". The `Bool` last-block flag is therefore a monadic
+  `if` choosing between two witness constants.
+- **A monadic `if` followed by more code becomes a join point closure** in
+  the lifted AST. Fixed for output: freiwire's `Lift.emit`, the path to mavros and
+  the one the Rust fixtures are printed with, runs `Program.joinPoints` before
+  printing. The default printer (`Program.pretty`) still prints the raw AST.
+  The lifted `ast`/`cert` are still the unjoined program; the joined one is
+  correct by `ProgramCert.joinPoints`, given `Program.Wf`, which nothing
+  proves for the lifted programs yet. `Blake2s.lean` states this for the
+  printed program (`blake2s32_emit_correct`) with `Program.Wf` as a
+  hypothesis: `ast_wf` reaches the maximum recursion depth on it, both
+  through its `simp only` unfolding and with `delta` instead. Proving `Wf`
+  at this size needs a different tactic, or `Wf` established by the lift.
 - **Bounds checks on `toNat`.** `if h : i.toNat < n` doesn't lift ("no builtin
   decides the condition"). Only `if h : i < n` on `BitVec`s does.
 - **Numerals in hints are elaborated as `Nat` casts.** `1 - ins[0] * inv`
@@ -122,16 +147,17 @@ Nothing executes a `Circuit` or a lifted freiwire AST:
   (`WI := BitVec`), but its interpreter is commented out.
 - The `freigen-ast` interpreter is milestone M5 and doesn't exist yet.
 
-Until one of them exists, a BLAKE2s fixture can't be checked against test
-vectors.
+Until one of them exists, fixtures are checked only by hand: `blake2s_32` was
+run by a throwaway Python evaluator of the printed program against `hashlib`.
+Nothing in the repo tests it.
 
 ## Suggested order
 
-1. Make entry matching cheap on failure, probably by matching at reducible
-   transparency. Then drop the "vector entry before array entry" ordering.
-2. Profile problems 1–3 and 5 above, with `trace.profiler` and `diagnostics`.
-3. Decide which missing features to implement rather than avoid. Candidates:
-   global constants, running the join point pass before printing,
-   destructuring.
-4. Add an interpreter (a concrete Lean context, or the Rust M5 one), then
-   retry BLAKE2s with known-answer tests.
+1. Decide which missing features to implement rather than avoid. Candidates:
+   - destructuring;
+   - non-monadic `if`.
+2. Add an interpreter (a concrete Lean context, or the Rust M5 one), and test
+   `srcCompress` against RFC 7693's known answers.
+3. If lift time matters: the quadratic `bindLet` (5).
+4. Upstream: the `get_elem_tactic` range extension (3), and a minimal repro of
+   the `do` elaborator blow-up (4).

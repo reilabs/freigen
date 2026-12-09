@@ -38,8 +38,9 @@ Keep the two files in sync.
   error on the others. No special lowerings on either side.
 - **No hints in the blake2s program.** It uses only witness-integer ops, so it is
   field-agnostic: bn254 and Goldilocks alike.
-- **Closures.** The local Freigen passes, on another branch, remove local
-  closures before printing. Printed programs call only `define`d functions.
+- **Closures.** freiwire's `Lift.emit`, the printer for mavros, runs the
+  join-point pass (`Program.joinPoints`) first, so printed programs have no
+  local closures and call only `define`d functions.
 - **Types are printed, not inferred.** Lean prints the type of every variable
   at its binder and the context of every block, so the Rust side needs only
   the language's syntax, not a copy of its signatures. The Rust parser assumes
@@ -123,7 +124,7 @@ Moved to M1: the print header `; freigen-sexp v1 <commit>`.
 - `BaseTp { Field, Wire, WInt(u32) }` (pure integers are the core's `Int(n)`).
 - `Ctx { Constraint, Hint }`.
 - `Op { FAdd, FSub, FMul, FDiv, FNeg, FInv, FEq, FLit, WAdd, WSub, WNeg, WScale,
-  AssertR1C, RangeCheck, AssertSpread, Hint{ins,outs}, IntOp(op, n),
+  WOne, AssertR1C, RangeCheck, AssertSpread, Hint{ins,outs}, IntOp(op, n),
   IntOpC(op, n), IntCast(n, m), IntSExt(n, m), IntConst(n), AssertIntEq(n) }`:
   Lean's primitives and operations.
 - `parse(&str) -> Result<Program, Error>`.
@@ -132,9 +133,10 @@ Moved to M1: the print header `; freigen-sexp v1 <commit>`.
 
 **Fixtures:**
 - `rust/fixtures/example`: the printed programs of `Freigen/Ast/Examples`;
-  `rust/fixtures/freiwire`: small circuits for backends, printed by
+  `rust/fixtures/freiwire`: circuits for backends, printed by
   `Freiwire/Circuit/Examples/Gadgets.lean` (`x³ + 5x`, a select, a byte sum,
-  `x⁸` in a loop, BLAKE2s `G`). Both are copied from `#guard_msgs` outputs.
+  `x⁸` in a loop) and `Freiwire/Circuit/Examples/Blake2s.lean` (`blake2s_32`,
+  with `G` and the compression function as defines). Both are copied from `#guard_msgs` outputs.
 - `cargo test`: every fixture parses and prints back to identical bytes.
 
 Done when: the v0 examples (Div, Loop) round-trip, and the crates are published
@@ -149,12 +151,19 @@ Witness integers, their ops, `int n` and base-type literals landed in M0. Left:
    helpers `wrappingAdd`, `rotr` returning certified results.
 2. **Vectors** (done): `vecGet` and `vecSet` take an `int 32` index; a fixed
    index lifts to a literal, then the builtin.
-3. **`freiwire` updated** with each new construct, and the fixtures
-   (`add_xor`, `rot`, `wide_mul`, a `wint` counted loop) round-tripping in Rust.
+3. **`freiwire` updated** with each new construct, and the fixtures in
+   `rust/fixtures/freiwire` round-tripping in Rust.
 
 Done when: the build is green and the fixtures print and round-trip.
 
 ### M3. Blake2s in the DSL
+
+**Status.** `blake2s_32` is done for `N = 32` (`srcBlake2s32` in
+`Freiwire/Circuit/Examples/Blake2s.lean`, fixture
+`rust/fixtures/freiwire/blake2s_32.sexp`): one block, not generic in `N`. It
+matches Python's `hashlib.blake2s` on 50 inputs, checked by a throwaway
+evaluator of the fixture outside the repo. The Lean evaluation below is not
+done.
 
 **Program shape.** Write it generic in `N`; the first fixture is `N = 32`.
 1. Pack the bytes into 16 little-endian `wint 32` words per block (`bvCast 8 32`,
@@ -169,8 +178,8 @@ Done when: the build is green and the fixtures print and round-trip.
 4. Unpack into 32 bytes (`uShr`, then `bvCast 32 8`).
 
 **Ops.** The program uses witness-integer ops, and on pure values only ops
-mavros supports (shared and checked ones, not Lean's `bv…`); mavros reports an
-error on anything else.
+mavros supports (checked, comparison, cast and bitwise ones; of Lean's `bv…`,
+only the loop counter's `bvAdd`); mavros reports an error on anything else.
 
 **Gaps in the lifting macro**, found by earlier probes: helpers with `Nat`
 parameters, `for` over vectors, `++`/`replicate`, structures. Work around them:

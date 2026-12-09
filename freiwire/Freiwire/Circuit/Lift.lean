@@ -1,6 +1,7 @@
 import Freiwire.Circuit.Defs
 import Freigen.Ast.Macro
 import Freigen.Ast.Print
+import Freigen.Ast.JoinPoints
 
 open Freigen
 
@@ -776,5 +777,11 @@ field element as a literal. -/
 end Prims
 
 end Rules
+
+/-- A lifted program as handed to mavros: join points eliminated (`Program.joinPoints`), then
+printed. A branch followed by more code prints as the branch and then the code, not as a local
+function called at the end of each arm. -/
+def emit {γ i o} (p : ∀ {V : language.Tp → Type}, Program language γ i o V) : String :=
+  (Program.joinPoints p).pretty
 
 end Freiwire.Circuit.Lift
