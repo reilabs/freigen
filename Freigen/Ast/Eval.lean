@@ -125,6 +125,13 @@ theorem run_ite {out o : L.Tp} (c : Bool) (t e : Expr L M.V γ out)
         (cont s (if c then t else e) fun s' r => cont s' (k r) K).run :=
   run_eq_tau rfl
 
+theorem run_match {ts : List L.Tp} {out o : L.Tp} (v : M.V (.sum ts))
+    (bs : Branches L M.V γ out ts) (k : M.V out → Expr L M.V γ o)
+    (K : Heap L M → M.V o → EvalState L M (γ, R)) :
+    (cont s (.match v bs k) K).run =
+      tick >>= fun _ => (cont s (bs.select v) fun s' r => cont s' (k r) K).run :=
+  run_eq_tau rfl
+
 theorem run_loop {c o : L.Tp}
     (body : M.V c → Expr L M.V γ (.prod c .bool))
     (init : M.V c) (k : M.V c → Expr L M.V γ o)
@@ -208,6 +215,9 @@ theorem run_bind (st : EvalState L M (γ, R)) (f : R → EvalState L M (γ, S)) 
     | ite c t e k =>
       exact tau (cont s (if c then t else e) fun s' r => cont s' (k r) K) _ _
         (run_ite ..) (run_ite ..)
+    | «match» v bs k =>
+      exact tau (cont s (bs.select v) fun s' r => cont s' (k r) K) _ _
+        (run_match ..) (run_match ..)
     | loop body init k =>
       refine tau (cont s (body init) fun s' r =>
           bif r.2 then cont s' (.loop body r.1 k) K
@@ -319,6 +329,13 @@ theorem denote_ite {out : L.Tp} (c : Bool) (t e : Expr L M.V γ out)
       tick >>= fun _ =>
         (if c then t else e).denote s >>= fun p => (k p.2).denote p.1 := by
   rw [denote_eq, run_ite, run_cont]
+  rfl
+
+theorem denote_match {ts : List L.Tp} {out : L.Tp} (v : M.V (.sum ts))
+    (bs : Branches L M.V γ out ts) (k : M.V out → Expr L M.V γ o) :
+    (Expr.match v bs k).denote s =
+      tick >>= fun _ => (bs.select v).denote s >>= fun p => (k p.2).denote p.1 := by
+  rw [denote_eq, run_match, run_cont]
   rfl
 
 theorem denote_loop {c : L.Tp}

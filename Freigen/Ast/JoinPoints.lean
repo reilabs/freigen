@@ -64,6 +64,7 @@ def isRet {γ : L.Ctx} {t o : L.Tp} (n : Nat)
   | .ret x => isLabel n x
   | _ => false
 
+mutual
 /-- Whether `tr` can translate an expression.
 
 With `act = some ℓ`, the expression is the scope of join point `ℓ`, and every
@@ -89,11 +90,23 @@ def ok : {γ : L.Ctx} → {o : L.Tp} → (n : Nat) → (J : List Nat) → (act :
   | _, _, n, J, some ℓ, .ite c t e k =>
     if isRet n k then free J c && ok n J (some ℓ) t && ok n J (some ℓ) e
     else free J c && ok n J none t && ok n J none e && ok (n + 1) J (some ℓ) (k (.inr n))
+  | _, _, n, J, none, .match v bs k =>
+    free J v && okBranches n J none bs && ok (n + 1) J none (k (.inr n))
+  | _, _, n, J, some ℓ, .match v bs k =>
+    if isRet n k then free J v && okBranches n J (some ℓ) bs
+    else free J v && okBranches n J none bs && ok (n + 1) J (some ℓ) (k (.inr n))
   | _, _, n, J, a, .loop body init k =>
     free J init && ok (n + 1) J none (body (.inr n)) && ok (n + 1) J a (k (.inr n))
   | γ, _, n, J, a, .op e inp blocks k =>
     free J inp && (Enum.toList (L.Block γ e)).all (fun b => ok (n + 1) J none (blocks b (.inr n))) &&
       ok (n + 1) J a (k (.inr n))
+
+/-- `ok` for every branch, with the label `n` for its binder. -/
+def okBranches {γ : L.Ctx} {o : L.Tp} (n : Nat) (J : List Nat) (act : Option Nat) :
+    {ts : List L.Tp} → Branches L (PVar V) γ o ts → Bool
+  | _, .nil => true
+  | _, .cons b bs => ok (n + 1) J act (b (.inr n)) && okBranches n J act bs
+end
 
 /-- Whether `lam b k` is a join point that can be removed. -/
 def elimOk {γ : L.Ctx} {o inp out : L.Tp} (n : Nat) (J : List Nat) (act : Option Nat)
@@ -138,6 +151,7 @@ def Jr {γ : L.Ctx} {o τ : L.Tp} (n : Nat) (J : List Nat) (ℓ : Nat) (e : Expr
     (trS : Mode V γ o τ → Expr L V γ τ) : Option (Expr L V γ τ) :=
   if ok n J (some ℓ) e then some (trS (.jump ℓ fun v => .ret v)) else none
 
+mutual
 /-- Translates an expression, removing its join points. `J` lists the join
 points in scope, and labels from `n` up are fresh. Like `ok`, it uses one
 label per binder, so calling `ok` with its own `n` checks the same thing. -/
@@ -171,12 +185,28 @@ def tr : {γ : L.Ctx} → {o o' : L.Tp} → (n : Nat) → (J : List Nat) → Mod
     else
       var c fun c => .ite c (tr n J .normal t) (tr n J .normal e) fun r =>
         tr (n + 1) J (.jump ℓ κ) (k (.inl r))
+  | _, _, _, n, J, .normal, .match v bs k =>
+    var v fun v => .match v (trBranches n J .normal bs) fun r =>
+      tr (n + 1) J .normal (k (.inl r))
+  | _, _, _, n, J, .jump ℓ κ, .match v bs k =>
+    if isRet n k then
+      var v fun v => .match v (trBranches n J (.jump ℓ fun v => .ret v) bs) κ
+    else
+      var v fun v => .match v (trBranches n J .normal bs) fun r =>
+        tr (n + 1) J (.jump ℓ κ) (k (.inl r))
   | _, _, _, n, J, m, .loop body init k =>
     var init fun i => .loop (fun x => tr (n + 1) J .normal (body (.inl x))) i fun r =>
       tr (n + 1) J m (k (.inl r))
   | _, _, _, n, J, m, .op e inp blocks k =>
     var inp fun i => .op e i (fun b x => tr (n + 1) J .normal (blocks b (.inl x))) fun r =>
       tr (n + 1) J m (k (.inl r))
+
+/-- `tr` on every branch. -/
+def trBranches {γ : L.Ctx} {o o' : L.Tp} (n : Nat) (J : List Nat) (m : Mode V γ o o') :
+    {ts : List L.Tp} → Branches L (PVar V) γ o ts → Branches L V γ o' ts
+  | _, .nil => .nil
+  | _, .cons b bs => .cons (fun x => tr (n + 1) J m (b (.inl x))) (trBranches n J m bs)
+end
 
 /-- A removed join point `lam b k` becomes its scope, with calls to it replaced
 by returns, followed by its body. -/

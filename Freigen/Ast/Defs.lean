@@ -21,11 +21,53 @@ inductive Tp (B : Type)
 | vec (n : Nat) (tp : Tp B)
 | unit
 | prod (fst : Tp B) (snd : Tp B)
+/-- Tagged unions: a value of one of the types, with its index. -/
+| sum (ts : List (Tp B))
 | fn (inp : Tp B) (out : Tp B)
-deriving DecidableEq
+
+mutual
+def Tp.decEq {B : Type} [DecidableEq B] (a b : Tp B) : Decidable (a = b) :=
+  if hc : a.ctorIdx = b.ctorIdx then
+    match a, b, hc with
+    | .base a, .base b, _ => if h : a = b then isTrue (h ▸ rfl) else isFalse (by simp [h])
+    | .int n, .int m, _ => if h : n = m then isTrue (h ▸ rfl) else isFalse (by simp [h])
+    | .bool, .bool, _ | .unit, .unit, _ => isTrue rfl
+    | .array a, .array b, _ =>
+      match Tp.decEq a b with
+      | isTrue h => isTrue (h ▸ rfl)
+      | isFalse h => isFalse (by simp [h])
+    | .vec n a, .vec m b, _ =>
+      if hn : n = m then
+        match Tp.decEq a b with
+        | isTrue h => isTrue (hn ▸ h ▸ rfl)
+        | isFalse h => isFalse (by simp [h])
+      else isFalse (by simp [hn])
+    | .prod a₁ a₂, .prod b₁ b₂, _ | .fn a₁ a₂, .fn b₁ b₂, _ =>
+      match Tp.decEq a₁ b₁, Tp.decEq a₂ b₂ with
+      | isTrue h₁, isTrue h₂ => isTrue (h₁ ▸ h₂ ▸ rfl)
+      | isFalse h, _ => isFalse (by simp [h])
+      | _, isFalse h => isFalse (by simp [h])
+    | .sum as, .sum bs, _ =>
+      match Tp.decEqList as bs with
+      | isTrue h => isTrue (h ▸ rfl)
+      | isFalse h => isFalse (by simp [h])
+  else isFalse fun h => hc (h ▸ rfl)
+
+def Tp.decEqList {B : Type} [DecidableEq B] : (as bs : List (Tp B)) → Decidable (as = bs)
+| [], [] => isTrue rfl
+| a :: as, b :: bs =>
+    match Tp.decEq a b, Tp.decEqList as bs with
+    | isTrue h₁, isTrue h₂ => isTrue (h₁ ▸ h₂ ▸ rfl)
+    | isFalse h, _ => isFalse (by simp [h])
+    | _, isFalse h => isFalse (by simp [h])
+| [], _ :: _ | _ :: _, [] => isFalse nofun
+end
+
+instance {B : Type} [DecidableEq B] : DecidableEq (Tp B) := Tp.decEq
 
 @[implicit_reducible] def FnRef : Type := Nat
 
+mutual
 /-- Denotation of types, given a denotation `D` of the base types. -/
 abbrev Tp.denote {B : Type} (D : B → Type) : Tp B → Type
 | .base b => D b
@@ -35,12 +77,32 @@ abbrev Tp.denote {B : Type} (D : B → Type) : Tp B → Type
 | .vec n tp => Vector (Tp.denote D tp) n
 | .unit => Unit
 | .prod l r => Tp.denote D l × Tp.denote D r
+| .sum ts => Tp.denoteSum D ts
 | .fn _ _ => FnRef
+
+/-- Denotation of a sum's components, as nested `Sum`s ending in `Empty`. -/
+abbrev Tp.denoteSum {B : Type} (D : B → Type) : List (Tp B) → Type
+| [] => Empty
+| t :: ts => Tp.denote D t ⊕ Tp.denoteSum D ts
+end
+
+/-- The `i`-th injection into a sum. -/
+def Tp.inj {B : Type} {D : B → Type} :
+    (ts : List (Tp B)) → (i : Fin ts.length) → Tp.denote D ts[i] → Tp.denoteSum D ts
+| _ :: _, ⟨0, _⟩, v => .inl v
+| _ :: ts, ⟨i + 1, h⟩, v => .inr (Tp.inj ts ⟨i, Nat.lt_of_succ_lt_succ h⟩ v)
+
+/-- A sum's value, as its index and its component. -/
+def Tp.split {B : Type} {D : B → Type} :
+    (ts : List (Tp B)) → Tp.denoteSum D ts → Σ i : Fin ts.length, Tp.denote D ts[i]
+| _ :: _, .inl v => ⟨⟨0, Nat.zero_lt_succ _⟩, v⟩
+| _ :: ts, .inr v => let ⟨i, w⟩ := Tp.split ts v; ⟨i.succ, w⟩
 
 /-- Literal values: core values only, since base types have no syntactic
 values (their literals are primitives). -/
 abbrev Tp.Lit {B : Type} (tp : Tp B) : Type := Tp.denote (fun _ => Empty) tp
 
+mutual
 /-- A literal, as a value of any denotation. -/
 @[reducible] def Tp.embed {B : Type} {D : B → Type} : (tp : Tp B) → tp.Lit → Tp.denote D tp
 | .base _, v => nomatch v
@@ -50,7 +112,14 @@ abbrev Tp.Lit {B : Type} (tp : Tp B) : Type := Tp.denote (fun _ => Empty) tp
 | .vec _ tp, v => v.map (Tp.embed tp)
 | .unit, v => v
 | .prod a b, v => (Tp.embed a v.1, Tp.embed b v.2)
+| .sum ts, v => Tp.embedSum ts v
 | .fn _ _, v => v
+
+@[reducible] def Tp.embedSum {B : Type} {D : B → Type} :
+    (ts : List (Tp B)) → Tp.denoteSum (fun _ => Empty) ts → Tp.denoteSum D ts
+| t :: _, .inl v => .inl (Tp.embed t v)
+| _ :: ts, .inr v => .inr (Tp.embedSum ts v)
+end
 
 /-- Types without functions anywhere in them. -/
 inductive Tp.FnFree {B : Type} : Tp B → Prop
@@ -61,6 +130,7 @@ inductive Tp.FnFree {B : Type} : Tp B → Prop
 | array {tp} : FnFree tp → FnFree (.array tp)
 | vec {n tp} : FnFree tp → FnFree (.vec n tp)
 | prod {fst snd} : FnFree fst → FnFree snd → FnFree (.prod fst snd)
+| sum {tps} : (∀ tp ∈ tps, FnFree tp) → FnFree (.sum tps)
 
 /-- Data types: types without functions. Functions are closures, referred to
 by heap references, which are the evaluator's own: only data crosses effect
@@ -79,6 +149,10 @@ abbrev DataTp.vec (n : Nat) (tp : DataTp B) : DataTp B :=
   ⟨.vec n tp.val, .vec tp.property⟩
 abbrev DataTp.prod (fst snd : DataTp B) : DataTp B :=
   ⟨.prod fst.val snd.val, .prod fst.property snd.property⟩
+abbrev DataTp.sum (ts : List (DataTp B)) : DataTp B :=
+  ⟨.sum (ts.map Subtype.val), .sum fun _ h => by
+    obtain ⟨t, _, rfl⟩ := List.mem_map.mp h
+    exact t.property⟩
 end
 
 /-- A language: the vocabulary of ASTs. Its contexts, base types, primitives,
@@ -197,6 +271,9 @@ inductive Builtin (L : Language) : List L.Tp → L.Tp → Type
 | fst {a b} : Builtin L [.prod a b] a
 | snd {a b} : Builtin L [.prod a b] b
 
+/-- The `i`-th injection into a sum. -/
+| inj {ts} (i : Fin ts.length) : Builtin L [ts[i]] (.sum ts)
+
 | arrEmpty {a} : Builtin L [] (.array a)
 | arrPush {a} : Builtin L [.array a, a] (.array a)
 | arrGet {a} : Builtin L [.array a, .int 32] a
@@ -233,6 +310,7 @@ def Builtin.denote {L : Language} (M : L.Model) {inp : List L.Tp} {out : L.Tp} :
 | .pair, h![x, y] => some (x, y)
 | .fst, h![p] => some p.1
 | .snd, h![p] => some p.2
+| .inj i, h![x] => some (Tp.inj _ i x)
 | .arrEmpty, h![] => some #[]
 | .arrPush, h![xs, x] => some (xs.push x)
 | .arrGet, h![xs, i] => xs[i.toNat]?
@@ -244,6 +322,7 @@ def Builtin.denote {L : Language} (M : L.Model) {inp : List L.Tp} {out : L.Tp} :
 | .vecSet n, h![v, i, x] => if h : i.toNat < n then some (v.set i.toNat x h) else none
 | .prim p, args => M.prim p args
 
+mutual
 inductive Expr
     (L : Language) (Var : L.Tp → Type) :
     (γ : L.Ctx) → L.Tp → Type where
@@ -259,6 +338,9 @@ inductive Expr
     (Var out → Expr L Var γ outK) → Expr L Var γ outK
 | ite {γ out outK} : (c : Var .bool) → (t e : Expr L Var γ out) →
     (Var out → Expr L Var γ outK) → Expr L Var γ outK
+/-- Runs the branch of the sum's component on it. -/
+| match {γ ts out outK} : (s : Var (.sum ts)) → Branches L Var γ out ts →
+    (Var out → Expr L Var γ outK) → Expr L Var γ outK
 | loop {γ c outK} :
     (body : Var c → Expr L Var γ (Tp.prod c .bool)) →
     (init : Var c) →
@@ -270,6 +352,30 @@ inductive Expr
       Expr L Var (L.blockCtx γ e b) (L.blockOutputs γ e b)) →
     (Var (L.output γ e) → Expr L Var γ outK) →
     Expr L Var γ outK
+
+/-- The branches of a match, one per component of the sum, in order. An
+`HList` of them, which Lean does not allow as a nested occurrence, since its
+element type mentions the constructor's `γ` and `out`. -/
+inductive Branches
+    (L : Language) (Var : L.Tp → Type) :
+    (γ : L.Ctx) → L.Tp → List L.Tp → Type where
+| nil {γ out} : Branches L Var γ out []
+| cons {γ out t ts} : (Var t → Expr L Var γ out) → Branches L Var γ out ts →
+    Branches L Var γ out (t :: ts)
+end
+
+/-- The `i`-th branch. -/
+def Branches.get {L : Language} {Var : L.Tp → Type} {γ : L.Ctx} {out : L.Tp} :
+    {ts : List L.Tp} → Branches L Var γ out ts → (i : Fin ts.length) → Var ts[i] →
+      Expr L Var γ out
+| _ :: _, .cons b _, ⟨0, _⟩ => b
+| _ :: _, .cons _ bs, ⟨i + 1, h⟩ => bs.get ⟨i, Nat.lt_of_succ_lt_succ h⟩
+
+/-- The branch of a value's component, applied to it. -/
+def Branches.select {L : Language} {M : L.Model} {γ : L.Ctx} {out : L.Tp} :
+    {ts : List L.Tp} → Branches L M.V γ out ts → Tp.denoteSum M.denote ts → Expr L M.V γ out
+| _ :: _, .cons b _, .inl x => b x
+| _ :: _, .cons _ bs, .inr v => bs.select v
 
 inductive Program
     (L : Language)
@@ -374,6 +480,8 @@ def Expr.denoteCo {L : Language} {M : L.Model} :
     | none => Eff.Step.fail
     | some f => Eff.Step.tau (EvalState.cont s (f x) fun s' r => EvalState.cont s' (k' r) k)
   | .ite c t e k' => Eff.Step.tau (EvalState.cont s (if c then t else e) fun s' r => EvalState.cont s' (k' r) k)
+  | .match v bs k' =>
+    Eff.Step.tau (EvalState.cont s (bs.select v) fun s' r => EvalState.cont s' (k' r) k)
   | .loop body init k' =>
     -- `true` means "keep going"
     Eff.Step.tau (EvalState.cont s (body init) fun s' r => match r with
