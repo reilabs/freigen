@@ -1,6 +1,7 @@
 //! Every freiwire fixture (`rust/fixtures/freiwire`, copied from the
-//! `#guard_msgs` outputs of `Freiwire/Circuit/Examples/Gadgets.lean`) parses
-//! and prints back byte for byte, and so does every operation's form.
+//! `#guard_msgs` outputs of `Freiwire/Circuit/Examples/Gadgets.lean` and
+//! `Blake2s.lean`) parses and prints back byte for byte, and so does every
+//! operation's form.
 
 use std::fs;
 use std::path::PathBuf;

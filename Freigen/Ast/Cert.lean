@@ -339,6 +339,26 @@ theorem app_tail {inp : L.Tp} {αi : Type} {αo : αi → Type} {Ri : M.V inp �
     ExprCert spec h (.app f x fun v => .ret v : Expr L M.V γ o) (Ro y) (src y) := by
   simpa using app hf hxy fun _ _ hR => ret hR
 
+/-- Calls to a pure definition `g`: its body returns `g y`, so the continuation is certified
+at that value, and the source's facts about it stay available. -/
+theorem appPure {inp out : L.Tp} {αi : Type} {Ri : M.V inp → αi → Prop} {g : αi → M.V out}
+    {f : M.V (.fn inp out)}
+    (hf : FnCert (γ := γ) spec h f Ri (fun y v a => v = a ∧ a = g y)
+      (fun y => (pure (g y) : Free F γ' _)))
+    {x : M.V inp} {y : αi} (hxy : Ri x y) {k : M.V out → Expr L M.V γ o} {t : Free F γ' α}
+    (hk : ExprCert spec h (k (g y)) R t) :
+    ExprCert spec h (.app f x k) R t := by
+  have := app hf hxy (tk := fun _ => t) fun v a ⟨hv, ha⟩ => by subst hv ha; exact hk
+  simpa using this
+
+/-- A constant `g ()`: a pure definition of `()`. -/
+theorem appConst {out : L.Tp} {g : Unit → M.V out} {f : M.V (.fn .unit out)}
+    (hf : FnCert (γ := γ) spec h f (fun x y => x = y) (fun y v a => v = a ∧ a = g y)
+      (fun y => (pure (g y) : Free F γ' _)))
+    {k : M.V out → Expr L M.V γ o} {t : Free F γ' α} (hk : ExprCert spec h (k (g ())) R t) :
+    ExprCert spec h (.lit .unit () fun u => .app f u k) R t :=
+  lit (appPure hf rfl hk)
+
 /-- A vector access at a natural number (`v[0]`): the index as an `int 32`
 literal, then `vecGet`. -/
 theorem vecGetNat {a : L.Tp} {n i : Nat} {hi : i < n} {v : Vector (M.V a) n}
