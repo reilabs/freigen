@@ -108,6 +108,17 @@ def okBranches {γ : L.Ctx} {o : L.Tp} (n : Nat) (J : List Nat) (act : Option Na
   | _, .cons b bs => ok (n + 1) J act (b (.inr n)) && okBranches n J act bs
 end
 
+theorem okBranches_eq_true {γ : L.Ctx} {o : L.Tp} {n : Nat} {J : List Nat} {act : Option Nat} :
+    ∀ {ts : List L.Tp} (bs : Branches L (PVar V) γ o ts),
+      okBranches n J act bs = true ↔ ∀ i, ok (n + 1) J act (bs.get i (.inr n)) = true
+  | [], .nil => ⟨fun _ i => i.elim0, fun _ => rfl⟩
+  | _ :: _, .cons b bs => by
+    rw [okBranches, Bool.and_eq_true, okBranches_eq_true bs]
+    refine ⟨fun ⟨h₀, h⟩ i => ?_, fun h => ⟨h ⟨0, Nat.zero_lt_succ _⟩, fun i => h i.succ⟩⟩
+    rcases i with ⟨_ | i, hi⟩
+    · exact h₀
+    · exact h ⟨i, Nat.lt_of_succ_lt_succ hi⟩
+
 /-- Whether `lam b k` is a join point that can be removed. -/
 def elimOk {γ : L.Ctx} {o inp out : L.Tp} (n : Nat) (J : List Nat) (act : Option Nat)
     (b : PVar V inp → Expr L (PVar V) γ out)
@@ -207,6 +218,12 @@ def trBranches {γ : L.Ctx} {o o' : L.Tp} (n : Nat) (J : List Nat) (m : Mode V �
   | _, .nil => .nil
   | _, .cons b bs => .cons (fun x => tr (n + 1) J m (b (.inl x))) (trBranches n J m bs)
 end
+
+theorem trBranches_get {γ : L.Ctx} {o o' : L.Tp} {n : Nat} {J : List Nat} {m : Mode V γ o o'} :
+    ∀ {ts : List L.Tp} (bs : Branches L (PVar V) γ o ts) (i : Fin ts.length) (x : V ts[i]),
+      (trBranches n J m bs).get i x = tr (n + 1) J m (bs.get i (.inl x))
+  | _ :: _, .cons _ _, ⟨0, _⟩, _ => rfl
+  | _ :: _, .cons _ bs, ⟨i + 1, h⟩, x => trBranches_get bs ⟨i, Nat.lt_of_succ_lt_succ h⟩ x
 
 /-- A removed join point `lam b k` becomes its scope, with calls to it replaced
 by returns, followed by its body. -/

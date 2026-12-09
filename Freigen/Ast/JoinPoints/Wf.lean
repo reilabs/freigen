@@ -242,6 +242,33 @@ theorem tr_wf {γ : L.Ctx} {o : L.Tp} {Δx : WfCtx L (PVar V₁) (PVar V₂)}
           .ite hc' (iht (Sim.mono hs hΔ') hJ .normal hnone) (ihe (Sim.mono hs hΔ') hJ .normal hnone)
             fun r₁ r₂ => ihk _ _ (Sim.var (Sim.mono hs hΔ') r₁ r₂) (hJs hJ)
               ((MRel.jump hκ).mono fun z hz => List.mem_cons_of_mem _ (hΔ' z hz)) ha
+  | @«match» γc _ _ ts out vA vB bsA bsB kA kB hv _ hk ihb ihk =>
+    intro o' n J Δo tmA tmB hs hJ hm ha
+    have hbr : ∀ {o'' : L.Tp} {tmA' : Mode V₁ γc out o''} {tmB' : Mode V₂ γc out o''},
+        (∀ {Δ' : WfCtx L V₁ V₂}, MRel Δ' tmA' tmB') → (∀ ℓ, tmA'.act = some ℓ → ℓ ∈ J) →
+        ∀ Δ' : WfCtx L V₁ V₂, (∀ z ∈ Δo, z ∈ Δ') → ∀ i x₁ x₂,
+          Expr.Wf (⟨ts[i], x₁, x₂⟩ :: Δ') ((trBranches n J tmA' bsA).get i x₁)
+            ((trBranches n J tmB' bsB).get i x₂) := by
+      intro _ _ _ hm' ha' Δ' hΔ' i x₁ x₂
+      rw [trBranches_get, trBranches_get]
+      exact ihb i (.inl x₁) (.inl x₂) (Sim.var (Sim.mono hs hΔ') x₁ x₂) (hJs hJ) hm' ha'
+    cases hm with
+    | normal =>
+      simp only [tr]
+      exact var_wf hs hv fun Δ' v₁ v₂ hΔ' hv' =>
+        .match hv' (hbr .normal hnone Δ' hΔ')
+          fun r₁ r₂ => ihk _ _ (Sim.var (Sim.mono hs hΔ') r₁ r₂) (hJs hJ) .normal hnone
+    | @jump _ τ ℓ κA κB hκ =>
+      simp only [tr]
+      rw [isRet_eq hk (Sim.compat (J := []) hs)]
+      split
+      · exact var_wf hs hv fun Δ' v₁ v₂ hΔ' hv' =>
+          .match hv' (hbr (.jump fun _ _ _ _ hab => .ret hab) ha Δ' hΔ')
+            fun r₁ r₂ => hκ _ _ _ (fun z hz => List.mem_cons_of_mem _ (hΔ' z hz)) List.mem_cons_self
+      · exact var_wf hs hv fun Δ' v₁ v₂ hΔ' hv' =>
+          .match hv' (hbr .normal hnone Δ' hΔ')
+            fun r₁ r₂ => ihk _ _ (Sim.var (Sim.mono hs hΔ') r₁ r₂) (hJs hJ)
+              ((MRel.jump hκ).mono fun z hz => List.mem_cons_of_mem _ (hΔ' z hz)) ha
   | loop hi _ _ ihb ihk =>
     intro o' n J Δo tmA tmB hs hJ hm ha
     simp only [tr]
