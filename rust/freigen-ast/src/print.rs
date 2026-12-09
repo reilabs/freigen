@@ -16,6 +16,7 @@ impl<L: Language> Tp<L> {
             Tp::Array(t) => Sexp::list([a("array"), t.to_sexp()]),
             Tp::Vec(n, t) => Sexp::list([a("vec"), Sexp::atom(n.to_string()), t.to_sexp()]),
             Tp::Prod(x, y) => Sexp::list([a("prod"), x.to_sexp(), y.to_sexp()]),
+            Tp::Sum(ts) => Sexp::list(std::iter::once(a("sum")).chain(ts.iter().map(Tp::to_sexp))),
             Tp::Fn(x, y) => Sexp::list([a("fn"), x.to_sexp(), y.to_sexp()]),
         }
     }
@@ -30,6 +31,7 @@ impl Val {
             Val::Array(xs) => Sexp::list(std::iter::once(Sexp::atom("array")).chain(xs.iter().map(Val::to_sexp))),
             Val::Vec(xs) => Sexp::list(std::iter::once(Sexp::atom("vec")).chain(xs.iter().map(Val::to_sexp))),
             Val::Pair(x, y) => Sexp::list([Sexp::atom("pair"), x.to_sexp(), y.to_sexp()]),
+            Val::Inj(i, x) => Sexp::list([Sexp::atom("inj"), Sexp::atom(i.to_string()), x.to_sexp()]),
         }
     }
 }
@@ -54,6 +56,7 @@ impl Builtin {
             Builtin::Pair => "pair",
             Builtin::Fst => "fst",
             Builtin::Snd => "snd",
+            Builtin::Inj(_) => "inj",
             Builtin::ArrEmpty => "arrEmpty",
             Builtin::ArrPush => "arrPush",
             Builtin::ArrGet => "arrGet",
@@ -71,7 +74,7 @@ impl Builtin {
 pub fn ast_hang(head: &str) -> Option<usize> {
     match head {
         "program" | "do" => Some(0),
-        "if" | "loop" | "fun" => Some(1),
+        "if" | "match" | "loop" | "fun" => Some(1),
         "let" | "op" => Some(2),
         "block" => Some(3),
         "main" => Some(3),
@@ -146,10 +149,18 @@ impl<L: Language> Program<L> {
         let a = Sexp::atom;
         match &l.rhs {
             Rhs::Lit(v) => Sexp::list([a("lit"), v.to_sexp()]),
+            Rhs::Builtin(Builtin::Inj(i), args) => {
+                Sexp::list([a("inj"), Sexp::atom(i.to_string())].into_iter().chain(args.iter().map(|&v| self.var(v))))
+            }
             Rhs::Builtin(b, args) => Sexp::list(std::iter::once(a(b.name())).chain(args.iter().map(|&v| self.var(v)))),
             Rhs::Lam { param, body } => self.fun(*param, body, ctx),
             Rhs::App(f, x) => Sexp::list([a("app"), self.var(*f), self.var(*x)]),
             Rhs::If(c, t, e) => Sexp::list([a("if"), self.var(*c), self.body(t, ctx), self.body(e, ctx)]),
+            Rhs::Match { scrutinee, branches } => Sexp::list(
+                [a("match"), self.var(*scrutinee)]
+                    .into_iter()
+                    .chain(branches.iter().map(|b| self.fun(b.param, &b.body, ctx))),
+            ),
             Rhs::Loop { init, param, body } => Sexp::list([a("loop"), self.var(*init), self.fun(*param, body, ctx)]),
             Rhs::Op { op, args, blocks } => {
                 let mut w = Writer::default();
