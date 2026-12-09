@@ -63,26 +63,25 @@ abbrev Tp.denote {B : Type} (D : B → Type) : Tp B → Type
 | .vec n tp => Vector (Tp.denote D tp) n
 | .unit => Unit
 | .prod l r => Tp.denote D l × Tp.denote D r
-| .sum ts => Tp.denoteSum D ts
+| .sum ts => Σ i : Fin ts.length, Tp.denoteAt D ts i
 | .fn _ _ => FnRef
 
-/-- Denotation of a sum's components, as nested `Sum`s ending in `Empty`. -/
-abbrev Tp.denoteSum {B : Type} (D : B → Type) : List (Tp B) → Type
-| [] => Empty
-| t :: ts => Tp.denote D t ⊕ Tp.denoteSum D ts
+/-- Denotation of a sum's `i`-th component. It is `Tp.denote D ts[i]`, but
+recursing on the list keeps `Tp.denote` structural, so that it computes. -/
+abbrev Tp.denoteAt {B : Type} (D : B → Type) : (ts : List (Tp B)) → Fin ts.length → Type
+| t :: _, ⟨0, _⟩ => Tp.denote D t
+| _ :: ts, ⟨i + 1, h⟩ => Tp.denoteAt D ts ⟨i, Nat.lt_of_succ_lt_succ h⟩
 end
 
-/-- The `i`-th injection into a sum. -/
-def Tp.inj {B : Type} {D : B → Type} :
-    (ts : List (Tp B)) → (i : Fin ts.length) → Tp.denote D ts[i] → Tp.denoteSum D ts
-| _ :: _, ⟨0, _⟩, v => .inl v
-| _ :: ts, ⟨i + 1, h⟩, v => .inr (Tp.inj ts ⟨i, Nat.lt_of_succ_lt_succ h⟩ v)
+theorem Tp.denoteAt_eq {B : Type} {D : B → Type} :
+    {ts : List (Tp B)} → {i : Fin ts.length} → Tp.denoteAt D ts i = Tp.denote D ts[i]
+| _ :: _, ⟨0, _⟩ => rfl
+| _ :: ts, ⟨i + 1, h⟩ => @Tp.denoteAt_eq _ _ ts ⟨i, Nat.lt_of_succ_lt_succ h⟩
 
-/-- A sum's value, as its index and its component. -/
-def Tp.split {B : Type} {D : B → Type} :
-    (ts : List (Tp B)) → Tp.denoteSum D ts → Σ i : Fin ts.length, Tp.denote D ts[i]
-| _ :: _, .inl v => ⟨⟨0, Nat.zero_lt_succ _⟩, v⟩
-| _ :: ts, .inr v => let ⟨i, w⟩ := Tp.split ts v; ⟨i.succ, w⟩
+/-- The `i`-th injection into a sum. -/
+def Tp.inj {B : Type} {D : B → Type} (ts : List (Tp B)) (i : Fin ts.length)
+    (v : Tp.denote D ts[i]) : Tp.denote D (.sum ts) :=
+  ⟨i, Tp.denoteAt_eq ▸ v⟩
 
 /-- Literal values: core values only, since base types have no syntactic
 values (their literals are primitives). -/
@@ -98,13 +97,14 @@ mutual
 | .vec _ tp, v => v.map (Tp.embed tp)
 | .unit, v => v
 | .prod a b, v => (Tp.embed a v.1, Tp.embed b v.2)
-| .sum ts, v => Tp.embedSum ts v
+| .sum ts, ⟨i, v⟩ => ⟨i, Tp.embedAt ts i v⟩
 | .fn _ _, v => v
 
-@[reducible] def Tp.embedSum {B : Type} {D : B → Type} :
-    (ts : List (Tp B)) → Tp.denoteSum (fun _ => Empty) ts → Tp.denoteSum D ts
-| t :: _, .inl v => .inl (Tp.embed t v)
-| _ :: ts, .inr v => .inr (Tp.embedSum ts v)
+@[reducible] def Tp.embedAt {B : Type} {D : B → Type} :
+    (ts : List (Tp B)) → (i : Fin ts.length) → Tp.denoteAt (fun _ => Empty) ts i →
+      Tp.denoteAt D ts i
+| t :: _, ⟨0, _⟩, v => Tp.embed t v
+| _ :: ts, ⟨i + 1, h⟩, v => Tp.embedAt ts ⟨i, Nat.lt_of_succ_lt_succ h⟩ v
 end
 
 /-- Types without functions anywhere in them. -/
@@ -359,9 +359,9 @@ def Branches.get {L : Language} {Var : L.Tp → Type} {γ : L.Ctx} {out : L.Tp} 
 
 /-- The branch of a value's component, applied to it. -/
 def Branches.select {L : Language} {M : L.Model} {γ : L.Ctx} {out : L.Tp} :
-    {ts : List L.Tp} → Branches L M.V γ out ts → Tp.denoteSum M.denote ts → Expr L M.V γ out
-| _ :: _, .cons b _, .inl x => b x
-| _ :: _, .cons _ bs, .inr v => bs.select v
+    {ts : List L.Tp} → Branches L M.V γ out ts → M.V (.sum ts) → Expr L M.V γ out
+| _ :: _, .cons b _, ⟨⟨0, _⟩, x⟩ => b x
+| _ :: _, .cons _ bs, ⟨⟨i + 1, h⟩, x⟩ => bs.select ⟨⟨i, Nat.lt_of_succ_lt_succ h⟩, x⟩
 
 inductive Program
     (L : Language)

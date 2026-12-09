@@ -155,13 +155,13 @@ def Tp.valSexp : (tp : L.Tp) → tp.Lit → Sexp
 | .array tp, xs => .list (.atom "array" :: xs.toList.map (Tp.valSexp tp))
 | .vec _ tp, xs => .list (.atom "vec" :: xs.toList.map (Tp.valSexp tp))
 | .prod a b, (x, y) => .list [.atom "pair", a.valSexp x, b.valSexp y]
-| .sum ts, v => Tp.sumValSexp ts 0 v
+| .sum ts, ⟨i, v⟩ => .list [.atom "inj", .atom (toString i.val), Tp.valAtSexp ts i v]
 | .fn _ _, r => .atom ("fn#" ++ toString (show Nat from r))
 
-/-- A literal of a sum whose first component has index `i`. -/
-def Tp.sumValSexp : (ts : List L.Tp) → Nat → Tp.denoteSum (fun _ => Empty) ts → Sexp
-| t :: _, i, .inl v => .list [.atom "inj", .atom (toString i), t.valSexp v]
-| _ :: ts, i, .inr v => Tp.sumValSexp ts (i + 1) v
+/-- A literal of a sum's `i`-th component. -/
+def Tp.valAtSexp : (ts : List L.Tp) → (i : Fin ts.length) → Tp.denoteAt (fun _ => Empty) ts i → Sexp
+| t :: _, ⟨0, _⟩, v => t.valSexp v
+| _ :: ts, ⟨i + 1, h⟩, v => Tp.valAtSexp ts ⟨i, Nat.lt_of_succ_lt_succ h⟩ v
 end
 
 def Builtin.name : Builtin L inp out → String

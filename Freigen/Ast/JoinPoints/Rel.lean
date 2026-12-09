@@ -208,10 +208,11 @@ def VRel (ρ : Refs) : (t : L.Tp) → M.V t → M.V t → Prop
 
 /-- Values of a sum related at its components: the same index, and related
 components. -/
-def VRelSum (ρ : Refs) : (ts : List L.Tp) → Tp.denoteSum M.denote ts → Tp.denoteSum M.denote ts → Prop
-  | t :: _, .inl x, .inl y => VRel ρ t x y
-  | _ :: ts, .inr x, .inr y => VRelSum ρ ts x y
-  | _ :: _, .inl _, .inr _ | _ :: _, .inr _, .inl _ => False
+def VRelSum (ρ : Refs) : (ts : List L.Tp) → M.V (.sum ts) → M.V (.sum ts) → Prop
+  | t :: _, ⟨⟨0, _⟩, x⟩, ⟨⟨0, _⟩, y⟩ => VRel ρ t x y
+  | _ :: ts, ⟨⟨i + 1, hi⟩, x⟩, ⟨⟨j + 1, hj⟩, y⟩ =>
+    VRelSum ρ ts ⟨⟨i, Nat.lt_of_succ_lt_succ hi⟩, x⟩ ⟨⟨j, Nat.lt_of_succ_lt_succ hj⟩, y⟩
+  | _, _, _ => False
 end
 
 mutual
@@ -225,24 +226,28 @@ theorem VRel.mono {ρ ρ' : Refs} (hρ : ∀ a b, ρ a b → ρ' a b) :
   | .fn _ _, _, _, h => hρ _ _ h
 
 theorem VRelSum.mono {ρ ρ' : Refs} (hρ : ∀ a b, ρ a b → ρ' a b) :
-    ∀ {ts : List L.Tp} {x y : Tp.denoteSum M.denote ts}, VRelSum ρ ts x y → VRelSum ρ' ts x y
-  | t :: _, Sum.inl _, Sum.inl _, h => VRel.mono (t := t) hρ h
-  | _ :: ts, Sum.inr _, Sum.inr _, h => VRelSum.mono (ts := ts) hρ h
-  | _ :: _, Sum.inl _, Sum.inr _, h | _ :: _, Sum.inr _, Sum.inl _, h => False.elim h
+    ∀ {ts : List L.Tp} {x y : M.V (.sum ts)}, VRelSum ρ ts x y → VRelSum ρ' ts x y
+  | t :: _, ⟨⟨0, _⟩, _⟩, ⟨⟨0, _⟩, _⟩, h => VRel.mono (t := t) hρ h
+  | _ :: ts, ⟨⟨_ + 1, _⟩, _⟩, ⟨⟨_ + 1, _⟩, _⟩, h => VRelSum.mono (ts := ts) hρ h
+  | _ :: _, ⟨⟨0, _⟩, _⟩, ⟨⟨_ + 1, _⟩, _⟩, h | _ :: _, ⟨⟨_ + 1, _⟩, _⟩, ⟨⟨0, _⟩, _⟩, h => h.elim
+  | [], ⟨i, _⟩, _, _ => i.elim0
 end
 
 /-- Related values of a sum select branches related at their components. -/
 theorem VRelSum.select {ρ : Refs} {γ : L.Ctx} {out₁ out₂ : L.Tp}
     {P : Expr L M.V γ out₁ → Expr L M.V γ out₂ → Prop} :
-    ∀ {ts : List L.Tp} {x y : Tp.denoteSum M.denote ts} (bs₁ : Branches L M.V γ out₁ ts)
+    ∀ {ts : List L.Tp} {x y : M.V (.sum ts)} (bs₁ : Branches L M.V γ out₁ ts)
       (bs₂ : Branches L M.V γ out₂ ts),
       VRelSum ρ ts x y → (∀ i a b, VRel ρ ts[i] a b → P (bs₁.get i a) (bs₂.get i b)) →
       P (bs₁.select x) (bs₂.select y)
-  | _ :: _, Sum.inl a, Sum.inl b, .cons _ _, .cons _ _, h, hP => hP ⟨0, Nat.zero_lt_succ _⟩ a b h
-  | _ :: ts, Sum.inr _, Sum.inr _, .cons _ bs₁, .cons _ bs₂, h, hP =>
-    VRelSum.select (ts := ts) bs₁ bs₂ h fun i a b hab => hP i.succ a b hab
-  | _ :: _, Sum.inl _, Sum.inr _, _, _, h, _ | _ :: _, Sum.inr _, Sum.inl _, _, _, h, _ =>
-    False.elim h
+  | _ :: _, ⟨⟨0, _⟩, a⟩, ⟨⟨0, _⟩, b⟩, .cons _ _, .cons _ _, h, hP =>
+    hP ⟨0, Nat.zero_lt_succ _⟩ a b h
+  | _ :: ts, ⟨⟨i + 1, hi⟩, a⟩, ⟨⟨j + 1, hj⟩, b⟩, .cons _ bs₁, .cons _ bs₂, h, hP =>
+    VRelSum.select (ts := ts) (x := ⟨⟨i, Nat.lt_of_succ_lt_succ hi⟩, a⟩)
+      (y := ⟨⟨j, Nat.lt_of_succ_lt_succ hj⟩, b⟩) bs₁ bs₂ h fun k a b hab => hP k.succ a b hab
+  | _ :: _, ⟨⟨0, _⟩, _⟩, ⟨⟨_ + 1, _⟩, _⟩, _, _, h, _
+  | _ :: _, ⟨⟨_ + 1, _⟩, _⟩, ⟨⟨0, _⟩, _⟩, _, _, h, _ => h.elim
+  | [], ⟨i, _⟩, _, _, _, _, _ => i.elim0
 
 theorem VRelSum.inj {ρ : Refs} : ∀ {ts : List L.Tp} (i : Fin ts.length) {x y : M.V ts[i]},
     VRel ρ ts[i] x y → VRelSum ρ ts (Tp.inj ts i x) (Tp.inj ts i y)
@@ -271,13 +276,16 @@ theorem VRel.iff_eq {ρ : Refs} : ∀ {t : L.Tp}, t.FnFree → ∀ {x y : M.V t}
     exact ⟨fun ⟨h₁, h₂⟩ => Prod.ext h₁ h₂, fun h => h ▸ ⟨rfl, rfl⟩⟩
 
 theorem VRelSum.iff_eq {ρ : Refs} : ∀ {ts : List L.Tp}, (∀ t ∈ ts, t.FnFree) →
-    ∀ {x y : Tp.denoteSum M.denote ts}, VRelSum ρ ts x y ↔ x = y
-  | t :: _, h, Sum.inl _, Sum.inl _ =>
-    (VRel.iff_eq (t := t) (h _ List.mem_cons_self)).trans ⟨congrArg _, Sum.inl.inj⟩
-  | _ :: ts, h, Sum.inr _, Sum.inr _ =>
+    ∀ {x y : M.V (.sum ts)}, VRelSum ρ ts x y ↔ x = y
+  | t :: _, h, ⟨⟨0, _⟩, _⟩, ⟨⟨0, _⟩, _⟩ =>
+    (VRel.iff_eq (t := t) (h _ List.mem_cons_self)).trans
+      ⟨fun e => e ▸ rfl, fun e => eq_of_heq (Sigma.mk.inj e).2⟩
+  | _ :: ts, h, ⟨⟨_ + 1, _⟩, _⟩, ⟨⟨_ + 1, _⟩, _⟩ =>
     (VRelSum.iff_eq (ts := ts) fun t ht => h t (List.mem_cons_of_mem _ ht)).trans
-      ⟨congrArg _, Sum.inr.inj⟩
-  | _ :: _, _, Sum.inl _, Sum.inr _ | _ :: _, _, Sum.inr _, Sum.inl _ => ⟨False.elim, nofun⟩
+      (by simp only [Sigma.mk.injEq, Fin.mk.injEq, Nat.add_right_cancel_iff])
+  | _ :: _, _, ⟨⟨0, _⟩, _⟩, ⟨⟨_ + 1, _⟩, _⟩ | _ :: _, _, ⟨⟨_ + 1, _⟩, _⟩, ⟨⟨0, _⟩, _⟩ =>
+    ⟨False.elim, fun e => nomatch congrArg (fun p => p.1.val) e⟩
+  | [], _, ⟨i, _⟩, _ => i.elim0
 end
 
 theorem VRel.refl_data {ρ : Refs} {t : L.DataTp} (x : M.V t.val) : VRel ρ t.val x x :=
