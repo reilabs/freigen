@@ -10,6 +10,29 @@ theorem wp_of_triple {Prog Value EPosts : Type _} [Assertion EPosts] [WP Prog Va
     (h : Triple x True post eposts) : wp x post eposts :=
   h.le_wp trivial
 
+/-- A `Nat` range as a list, in the `List.range'` form that `simp`, `grind` and `omega` handle.
+Core simp-normalizes `Std.Legacy.Range` this way, but not `Std.Rco`. -/
+@[simp, grind =] theorem Std.Rco.toList_nat (m n : Nat) :
+    (m...<n).toList = List.range' m (n - m) := by
+  simp [List.ext_getElem_iff, Std.Rco.getElem_toList_eq, Nat.size_rco]
+
+/-- The list a `for i in m...<n` loop runs over. Core leaves `ForIn.toList_rco` out of the simp
+set, so the verification conditions `vcgen` produces for a `Nat` range loop need this. -/
+@[simp, grind =] theorem ForIn.toList_rco_nat (m n : Nat) :
+    ForIn.toList (m...<n) = List.range' m (n - m) := by
+  rw [Std.Internal.ForIn.toList_rco, Std.Rco.toList_nat]
+
+@[grind →] theorem Std.Rco.mem_upper {i lo hi : Nat} (h : i ∈ (lo...<hi : Std.Rco Nat)) : i < hi :=
+  h.2
+
+/-- Bounds checks such as `xs[i]` under `for h : i in lo...<n` follow directly from `h`. Core's
+extension for polymorphic ranges goes through `omega`, whose proof captures every hypothesis in
+scope, including the loop accumulator. `wfgen` then cannot abstract the loop body over the index
+alone, and unification times out. -/
+macro_rules
+  | `(tactic| get_elem_tactic_extensible) =>
+    `(tactic| apply Std.Rco.mem_upper; assumption)
+
 /-- Close the verification conditions that `mvcgen` used to discharge on its own: goals that are a
 hypothesis or one of the first four components of a conjunction hypothesis, or hold by `rfl`.
 Matching is at reducible transparency, so a failed attempt stays cheap instead of unfolding large

@@ -462,7 +462,7 @@ def scheduleStep (i : Nat) (w : Vector (U 32) 64) : Circuit (U 32) := do
     wi2.rotateRight 17 ^^^ wi2.rotateRight 19 ^^^ (wi2 >>> 10)
   U.sum #[w[i - 16]!, s0, w[i - 7]!, s1]
 
-def roundStep (i : Nat) (hi : i ∈ [0:64])
+def roundStep (i : Nat) (hi : i ∈ (0...<64))
     (x : Vector (U 32) 64 × RoundState (U 32)) : Circuit (RoundState (U 32)) := do
   let w := x.1
   let r := x.2
@@ -495,13 +495,13 @@ def structured (m : Vector (Word 32) 16) (s : Vector (Word 32) 8) :
     Circuit (Vector (U 32) 8) := do
   let su ← s.mapM U.fromWord
   let mut w : Vector (U 32) 64 := default
-  for h:i in [0:16] do
+  for h:i in 0...<16 do
     w := w.set! i $ ←U.fromWord m[i]
-  for hi:i in [16:64] do
+  for hi:i in 16...<64 do
     w := w.set! i $ ←scheduleStep i w
   let mut r : RoundState (U 32) :=
     ⟨su[0], su[1], su[2], su[3], su[4], su[5], su[6], su[7]⟩
-  for hi:i in [0:64] do
+  for hi:i in 0...<64 do
     r ← roundStep i hi (w, r)
   finish (su, r)
 
@@ -585,7 +585,7 @@ def roundStepBV (i : Nat)
 
 private theorem scheduleResult {w : Vector (U 32) 64}
     {wv : Vector (BitVec 32) 64} (hw : Vector.Rel ρ w wv)
-    (i : Nat) (hi : i ∈ [16:64]) {s0 s1 out : U 32}
+    (i : Nat) (hi : i ∈ (16...<64)) {s0 s1 out : U 32}
     (hs0 : U.Rel ρ s0 (Word.eval ρ.bool
       (w[i - 15]!.bits.rotateRight 7 ^^^
         w[i - 15]!.bits.rotateRight 18 ^^^ (w[i - 15]!.bits >>> 3))))
@@ -607,7 +607,7 @@ private theorem scheduleResult {w : Vector (U 32) 64}
     (hw.getElem! (i := i - 7) (by grind)).2]
 
 @[spec] theorem scheduleStep_sound {w : Vector (U 32) 64}
-    (hw : ∀ i : Fin 64, w[i].Valid ρ) (i : Nat) (hi : i ∈ [16:64]) :
+    (hw : ∀ i : Fin 64, w[i].Valid ρ) (i : Nat) (hi : i ∈ (16...<64)) :
     ⦃True⦄ Sound.interp ρ (scheduleStep i w)
     ⦃fun out => U.Rel ρ out (scheduleStepBV i (w.map (·.eval ρ)))⦄ := by
   unfold scheduleStep
@@ -624,7 +624,7 @@ private theorem scheduleResult {w : Vector (U 32) 64}
     · exact hs1.1
 
 @[spec] theorem scheduleStep_complete {w : Vector (U 32) 64}
-    (hw : ∀ i : Fin 64, w[i].Valid ρ) (i : Nat) (hi : i ∈ [16:64]) :
+    (hw : ∀ i : Fin 64, w[i].Valid ρ) (i : Nat) (hi : i ∈ (16...<64)) :
     ⦃True⦄ Complete.interp ρ (scheduleStep i w)
     ⦃fun out => U.Rel ρ out (scheduleStepBV i (w.map (·.eval ρ)))⦄ := by
   unfold scheduleStep
@@ -643,7 +643,7 @@ private theorem scheduleResult {w : Vector (U 32) 64}
 private theorem roundResult {w : Vector (U 32) 64}
     {wv : Vector (BitVec 32) 64} (hw : Vector.Rel ρ w wv)
     {r : RoundState (U 32)} {rv : RoundState (BitVec 32)}
-    (hr : RoundState.Rel ρ r rv) (i : Nat) (hi : i ∈ [0:64])
+    (hr : RoundState.Rel ρ r rv) (i : Nat) (hi : i ∈ (0...<64))
     {S1 S0 newE newA : U 32} {ch2 maj2 : LC ℤ}
     (hS1 : U.Rel ρ S1 (Word.eval ρ.bool
       (r.2.2.2.2.1.bits.rotateRight 6 ^^^
@@ -687,7 +687,7 @@ private theorem roundResult {w : Vector (U 32) 64}
 theorem roundStep_sound_rel {w : Vector (U 32) 64}
     {wv : Vector (BitVec 32) 64} (hw : Vector.Rel ρ w wv)
     {r : RoundState (U 32)} {rv : RoundState (BitVec 32)}
-    (hr : RoundState.Rel ρ r rv) (i : Nat) (hi : i ∈ [0:64]) :
+    (hr : RoundState.Rel ρ r rv) (i : Nat) (hi : i ∈ (0...<64)) :
     ⦃True⦄ Sound.interp ρ (roundStep i hi (w, r))
     ⦃fun out => RoundState.Rel ρ out (roundStepBV i wv rv)⦄ := by
   have hwi : w[i].Valid ρ := (hw ⟨i, by grind⟩).1
@@ -715,7 +715,7 @@ theorem roundStep_sound_rel {w : Vector (U 32) 64}
 
 @[spec] theorem roundStep_sound {w : Vector (U 32) 64}
     (hw : ∀ i : Fin 64, w[i].Valid ρ) {r : RoundState (U 32)}
-    (hr : r.Valid ρ) (i : Nat) (hi : i ∈ [0:64]) :
+    (hr : r.Valid ρ) (i : Nat) (hi : i ∈ (0...<64)) :
     ⦃True⦄ Sound.interp ρ (roundStep i hi (w, r))
     ⦃fun out => RoundState.Rel ρ out
       (roundStepBV i (w.map (·.eval ρ)) (r.eval ρ))⦄ :=
@@ -723,7 +723,7 @@ theorem roundStep_sound_rel {w : Vector (U 32) 64}
 
 @[spec] theorem roundStep_complete {w : Vector (U 32) 64}
     (hw : ∀ i : Fin 64, w[i].Valid ρ) {r : RoundState (U 32)}
-    (hr : r.Valid ρ) (i : Nat) (hi : i ∈ [0:64]) :
+    (hr : r.Valid ρ) (i : Nat) (hi : i ∈ (0...<64)) :
     ⦃True⦄ Complete.interp ρ (roundStep i hi (w, r))
     ⦃fun out => out.Valid ρ⦄ := by
   have hwi : w[i].Valid ρ := hw ⟨i, by grind⟩
@@ -794,10 +794,10 @@ theorem finish_eq (s : Vector (U 32) 8) (r : RoundState (U 32)) :
       ((RoundState.Rel.refl hr).vector i)) (fun _ => trivial) (fun _ h => h.1))
 
 def initialSchedule (m : Vector (BitVec 32) 16) : Vector (BitVec 32) 64 :=
-  ([0:16].toList).foldl (fun w i => w.set! i m[i]!) default
+  (0...<16).toList.foldl (fun w i => w.set! i m[i]!) default
 
 theorem initialSchedule_words {ρ : WF.Valuation} (m : Vector (Word 32) 16) :
-    ([0:16].toList).foldl
+    (0...<16).toList.foldl
         (fun w i => w.set! i ((m[i]!).eval ρ.bool)) default =
       initialSchedule (m.map (Word.eval ρ.bool)) := by
   unfold initialSchedule
@@ -806,11 +806,11 @@ theorem initialSchedule_words {ρ : WF.Valuation} (m : Vector (Word 32) 16) :
   rw [Vector.getElem!_map m (Word.eval ρ.bool) i (by grind)]
 
 def scheduleBV (m : Vector (BitVec 32) 16) : Vector (BitVec 32) 64 :=
-  ([16:64].toList).foldl (fun w i => w.set! i (scheduleStepBV i w))
+  (16...<64).toList.foldl (fun w i => w.set! i (scheduleStepBV i w))
     (initialSchedule m)
 
 theorem scheduleBV_eq (m : Vector (BitVec 32) 16) :
-    ([16:64].toList).foldl
+    (16...<64).toList.foldl
         (fun w i => w.set! i (scheduleStepBV i w)) (initialSchedule m) =
       scheduleBV m := rfl
 
@@ -826,20 +826,16 @@ theorem initialRound_eval (s : Vector (U 32) 8) :
 
 def roundsBV (w : Vector (BitVec 32) 64) (s : Vector (BitVec 32) 8) :
     RoundState (BitVec 32) :=
-  ([0:64].toList).foldl (fun r i => roundStepBV i w r) (initialRound s)
+  (0...<64).toList.foldl (fun r i => roundStepBV i w r) (initialRound s)
 
 theorem roundsBV_eq (w : Vector (BitVec 32) 64)
     (s : Vector (BitVec 32) 8) :
-    ([0:64].toList).foldl (fun r i => roundStepBV i w r) (initialRound s) =
+    (0...<64).toList.foldl (fun r i => roundStepBV i w r) (initialRound s) =
       roundsBV w s := rfl
 
 def model (m : Vector (BitVec 32) 16) (s : Vector (BitVec 32) 8) :
     Vector (BitVec 32) 8 :=
   finishBV s (roundsBV (scheduleBV m) s)
-
-private theorem forIn_toList_legacyRange (r : Std.Legacy.Range) :
-    ForIn.toList r = r.toList := by
-  simp [Std.Legacy.Range.toList]
 
 @[spec] theorem structured_sound {m : Vector (Word 32) 16}
     {s : Vector (Word 32) 8} :
@@ -868,7 +864,7 @@ private theorem forIn_toList_legacyRange (r : Std.Legacy.Range) :
     case vc1 =>
       simpa using (Vector.Rel.default (valuation := ρ) (n := 32) (m := 64))
     case vc2 hw =>
-      rw [forIn_toList_legacyRange, initialSchedule_words] at hw
+      rw [Std.Internal.ForIn.toList_rco, initialSchedule_words] at hw
       simpa only [List.foldl_nil] using hw
     case vc3 hsu _ _ _ =>
       simp only [List.foldl_nil]
@@ -878,13 +874,13 @@ private theorem forIn_toList_legacyRange (r : Std.Legacy.Range) :
     case vc5 => exact ‹Vector.Rel ρ su _›
     case vc6 hr => exact hr
     case vc4 hout =>
-      rw [forIn_toList_legacyRange, roundsBV_eq] at hout
+      rw [Std.Internal.ForIn.toList_rco, roundsBV_eq] at hout
       exact hout
     case vc9 =>
       rename_i hw pref cur suff hsplit _ _ _ _ _ _ _ _ hr _ _ _ _ _ _ _ _ hout
       have hw' : Vector.Rel ρ a
           (scheduleBV (m.map (Word.eval ρ.bool))) := by
-        rw [← scheduleBV_eq, ← forIn_toList_legacyRange]
+        rw [← scheduleBV_eq, ← Std.Internal.ForIn.toList_rco]
         exact hw
       rw [Vector.Rel.eval_eq hw', RoundState.Rel.eval_eq hr] at hout
       simpa only [List.foldl_append, List.foldl_cons, List.foldl_nil] using hout
@@ -895,9 +891,8 @@ private theorem forIn_toList_legacyRange (r : Std.Legacy.Range) :
       simpa [List.foldl_append] using hw.set! hout cur
     case vc13 hw i => exact (hw i).1
     case vc14 hsplit _ _ =>
-      rw [forIn_toList_legacyRange] at hsplit
-      exact Std.Legacy.Range.mem_of_mem_range'
-        (List.mem_of_range'_eq_append_cons hsplit)
+      rw [Std.Internal.ForIn.toList_rco] at hsplit
+      exact Std.Rco.mem_toList_iff_mem.mp (by simp [hsplit])
     case vc15 pref cur suff hsplit w hw hout =>
       simpa [List.foldl_append, getElem!_pos m cur (by grind)]
         using hw.set! hout cur
@@ -930,9 +925,8 @@ private theorem forIn_toList_legacyRange (r : Std.Legacy.Range) :
     case vc6 hw hout j => exact U.allValid_set! hw hout.1 _ j
     case vc7 hw i => exact hw i
     case vc8 hsplit _ _ =>
-      rw [forIn_toList_legacyRange] at hsplit
-      exact Std.Legacy.Range.mem_of_mem_range'
-        (List.mem_of_range'_eq_append_cons hsplit)
+      rw [Std.Internal.ForIn.toList_rco] at hsplit
+      exact Std.Rco.mem_toList_iff_mem.mp (by simp [hsplit])
     case vc9 hw hout j => exact U.allValid_set! hw hout.1 _ j
 
 def RoundState.WFRel : WF.Post (RoundState (U n)) :=
@@ -944,7 +938,7 @@ def RoundState.WFRel : WF.Post (RoundState (U n)) :=
     U.WFRel lv rv l.2.2.2.2.2.2.1 r.2.2.2.2.2.2.1 ∧
     U.WFRel lv rv l.2.2.2.2.2.2.2 r.2.2.2.2.2.2.2
 
-theorem scheduleStep_wf (i : Nat) (hi : i ∈ [16:64]) :
+theorem scheduleStep_wf (i : Nat) (hi : i ∈ (16...<64)) :
     WF.GadgetSpec (WF.VectorRel U.WFRel) (scheduleStep i) U.WFRel := by
   unfold WF.GadgetSpec
   intro left right
@@ -977,7 +971,7 @@ theorem scheduleStep_wf (i : Nat) (hi : i ∈ [16:64]) :
       exact fun _ _ _ _ h => h.2
 
 set_option maxHeartbeats 1000000 in
-theorem roundStep_wf (i : Nat) (hi : i ∈ [0:64]) :
+theorem roundStep_wf (i : Nat) (hi : i ∈ (0...<64)) :
     WF.GadgetSpec
       (fun lv rv (l r : Vector (U 32) 64 × RoundState (U 32)) =>
         WF.VectorRel U.WFRel lv rv l.1 r.1 ∧ RoundState.WFRel lv rv l.2 r.2)
@@ -1192,7 +1186,7 @@ private theorem permScheduleStepBV_eq (i : Nat)
   simp only [List.sum_cons, List.sum_nil]
   ac_rfl
 
-private def permRoundStepBV (i : Nat) (hi : i ∈ [0:64])
+private def permRoundStepBV (i : Nat) (hi : i ∈ (0...<64))
     (w : Vector (BitVec 32) 64) (r : RoundState (BitVec 32)) :
     RoundState (BitVec 32) :=
   ⟨r.2.2.2.2.2.2.2 +
@@ -1208,7 +1202,7 @@ private def permRoundStepBV (i : Nat) (hi : i ∈ [0:64])
       chBV r.2.2.2.2.1 r.2.2.2.2.2.1 r.2.2.2.2.2.2.1 + k[i] + w[i]),
     r.2.2.2.2.1, r.2.2.2.2.2.1, r.2.2.2.2.2.2.1⟩
 
-private theorem permRoundStepBV_eq (i : Nat) (hi : i ∈ [0:64])
+private theorem permRoundStepBV_eq (i : Nat) (hi : i ∈ (0...<64))
     (w : Vector (BitVec 32) 64) (r : RoundState (BitVec 32)) :
     permRoundStepBV i hi w r = roundStepBV i w r := by
   unfold permRoundStepBV roundStepBV
@@ -1221,37 +1215,37 @@ theorem perm_eq_model (m : Vector (BitVec 32) 16)
   unfold perm model finishBV roundsBV scheduleBV initialSchedule initialRound
   simp only [Id.run, forIn_eq_forIn']
   have hinit :
-      (forIn' [0:16] (Vector.replicate 64 (0 : BitVec 32)) fun i hi w =>
+      (forIn' (0...<16) (Vector.replicate 64 (0 : BitVec 32)) fun i hi w =>
         (pure (ForInStep.yield (w.set! i m[i])) : Id _)) =
-      pure (([0:16].toList).foldl (fun w i => w.set! i m[i]!) default) := by
-    apply Std.Legacy.Range.id_forIn'_yield_congr
+      pure ((0...<16).toList.foldl (fun w i => w.set! i m[i]!) default) := by
+    apply Std.Rco.id_forIn'_yield_congr
     intro i hi w
     rw [getElem!_pos m i (by grind)]
   conv_lhs => enter [1]; rw [hinit]
   simp only [pure_bind]
-  let init := ([0:16].toList).foldl (fun w i => w.set! i m[i]!)
+  let init := (0...<16).toList.foldl (fun w i => w.set! i m[i]!)
     (default : Vector (BitVec 32) 64)
   have hschedule :
-      (forIn' [16:64] init fun i _ w =>
+      (forIn' (16...<64) init fun i _ w =>
         (pure (ForInStep.yield (permScheduleStepBV i w)) : Id _)) =
-      pure (([16:64].toList).foldl
+      pure ((16...<64).toList.foldl
         (fun w i => w.set! i (scheduleStepBV i w)) init) := by
-    apply Std.Legacy.Range.id_forIn'_yield_congr
+    apply Std.Rco.id_forIn'_yield_congr
     exact fun i _ w => permScheduleStepBV_eq i w
   have hscheduleRaw := hschedule
   dsimp only [permScheduleStepBV] at hscheduleRaw
   conv_lhs => enter [1]; rw [hscheduleRaw]
   simp only [pure_bind]
-  let w := ([16:64].toList).foldl
+  let w := (16...<64).toList.foldl
     (fun w i => w.set! i (scheduleStepBV i w)) init
   have hround :
-      (forIn' [0:64]
+      (forIn' (0...<64)
         ⟨s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]⟩
         fun i hi r =>
           (pure (ForInStep.yield (permRoundStepBV i hi w r)) : Id _)) =
-      pure (([0:64].toList).foldl (fun r i => roundStepBV i w r)
+      pure ((0...<64).toList.foldl (fun r i => roundStepBV i w r)
         ⟨s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]⟩) := by
-    apply Std.Legacy.Range.id_forIn'_yield_congr
+    apply Std.Rco.id_forIn'_yield_congr
     exact fun i hi r => permRoundStepBV_eq i hi w r
   have hroundRaw := hround
   dsimp only [permRoundStepBV, chBV, majBV] at hroundRaw

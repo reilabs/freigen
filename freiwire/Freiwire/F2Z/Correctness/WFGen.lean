@@ -29,7 +29,7 @@ argument, so applying this theorem produces a user-visible invariant goal
 instead of asking the tactic to synthesize a relation from the accumulator. -/
 theorem Rel.forIn'_range_map_yield_bind_rule
     (I : Post β)
-    {Q : Post γ} {P : Assumption} {xs : Std.Legacy.Range}
+    {Q : Post γ} {P : Assumption} {xs : Std.Rco Nat}
     {initL initR : β}
     {fL fR : (a : Nat) → a ∈ xs → β → Circuit δ}
     {nextL nextR : (a : Nat) → a ∈ xs → β → δ → β}
@@ -67,7 +67,7 @@ theorem Rel.forIn'_range_map_yield_bind_rule
 /-- Generic range-loop rule when the loop itself is the whole computation. -/
 theorem Rel.forIn'_range_map_yield_rule
     (I : Post β)
-    {Q : Post β} {P : Assumption} {xs : Std.Legacy.Range}
+    {Q : Post β} {P : Assumption} {xs : Std.Rco Nat}
     {initL initR : β}
     {fL fR : (a : Nat) → a ∈ xs → β → Circuit δ}
     {nextL nextR : (a : Nat) → a ∈ xs → β → δ → β}
@@ -106,14 +106,14 @@ theorem Rel.forIn'_range_map_yield_rule
 terms.  This matters for large fixed loops: normalizing the elaborated `for`
 expression while serializing a theorem can otherwise allocate a term linear
 in the bound. -/
-def foldRange (xs : Std.Legacy.Range) (init : β)
+def foldRange (xs : Std.Rco Nat) (init : β)
     (step : (a : Nat) → a ∈ xs → β → Circuit β) : Circuit β :=
   forIn' xs init fun a h state => do
     let next ← step a h state
     pure (ForInStep.yield next)
 
 theorem Rel.foldRange_rule
-    {I : Post β} {P : Assumption} {xs : Std.Legacy.Range}
+    {I : Post β} {P : Assumption} {xs : Std.Rco Nat}
     {initL initR : β}
     {stepL stepR : (a : Nat) → a ∈ xs → β → Circuit β}
     (hinit : ∀ leftVal rightVal, P leftVal rightVal →
@@ -134,7 +134,7 @@ invariant `I`, initial-state proof, step proof, and continuation proof remain
 explicit obligations. -/
 theorem Rel.forIn'_range_f2z_set!_bind_rule
     (I : Post (Vector (LC ℤ) n))
-    {Q : Post γ} {P : Assumption} {xs : Std.Legacy.Range}
+    {Q : Post γ} {P : Assumption} {xs : Std.Rco Nat}
     {initL initR : Vector (LC ℤ) n}
     {inputL inputR : (a : Nat) → a ∈ xs → LC Bool}
     {kL kR : Vector (LC ℤ) n → Circuit γ}
@@ -913,9 +913,9 @@ private def run (db : RuleDB) (goals : List MVarId)
         goal.setKind .syntheticOpaque
         state := { state with vcs := state.vcs.push goal }
 
-  for h : i in [:state.invariants.size] do
+  for h : i in 0...<state.invariants.size do
     state.invariants[i].setTag <| Name.mkSimple s!"inv{i + 1}"
-  for h : i in [:state.vcs.size] do
+  for h : i in 0...<state.vcs.size do
     state.vcs[i].setTag <| Name.mkSimple s!"vc{i + 1}"
   return state
 

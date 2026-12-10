@@ -83,18 +83,18 @@ theorem Witgen.runAt_forIn'_list
           exact ih b (fun a h b => f a (List.mem_cons_of_mem x h) b)
 
 theorem Witgen.runAt_forIn'_range
-    (xs : Std.Legacy.Range) (init : β)
+    (xs : Std.Rco Nat) (init : β)
     (f : (a : Nat) → a ∈ xs → β → Circuit (ForInStep β)) :
     Witgen.runAt (forIn' xs init f) =
       forIn' xs init fun a h b => Witgen.runAt (f a h b) := by
-  rw [Std.Legacy.Range.forIn'_eq_forIn'_range',
-    Std.Legacy.Range.forIn'_eq_forIn'_range']
+  rw [Std.Rco.forIn'_eq_forIn'_toList,
+    Std.Rco.forIn'_eq_forIn'_toList]
   simpa using Witgen.runAt_forIn'_list xs.toList init
-    (fun a h b => f a (Std.Legacy.Range.mem_of_mem_range' h) b)
+    (fun a h b => f a (Std.Rco.mem_toList_iff_mem.mp h) b)
 
 def fromWordResult (s : Witgen.State) (w : Word n) : U n where
   bits := w
-  intBits := ([0:n].toList).foldl (fun res i => res.set! i
+  intBits := (0...<n).toList.foldl (fun res i => res.set! i
     (LC.ofConst (w.bitsLE[i]!.eval s.boolWitness).toInt)) default
 
 theorem runFromWordStep (s : Witgen.State) (w : Word n)
@@ -181,8 +181,8 @@ theorem runAt_fromWord (s : Witgen.State) (w : Word n) :
   unfold U.fromWord
   rw [Witgen.runAt_bind]
   rw [Witgen.runAt_forIn'_range]
-  rw [Std.Legacy.Range.forIn'_eq_forIn'_range']
-  let indices := List.range' [:n].start [:n].size [:n].step
+  rw [Std.Rco.forIn'_eq_forIn'_toList]
+  let indices := (0...<n).toList
   have hindices : ∀ i ∈ indices, i < n := by
     intro i hi
     simpa [indices] using hi
@@ -254,15 +254,13 @@ theorem fromWordResult_intBits (s : Witgen.State) (w : Word n)
     (i : Fin n) :
     (fromWordResult s w).intBits[i] =
       LC.ofConst (w.bitsLE[i].eval s.boolWitness).toInt := by
-  change (([0:n].toList).foldl (fun (res : Vector (LC Int) n) j => res.set! j
+  change ((0...<n).toList.foldl (fun (res : Vector (LC Int) n) j => res.set! j
     (LC.ofConst (w.bitsLE[j]!.eval s.boolWitness).toInt)) default)[i.val]'i.isLt = _
   rw [foldl_set_get]
-  · have himem : i.val ∈ [0:n].toList := by
-      simp [Std.Legacy.Range.toList]
-    simp [himem]
-  · exact List.nodup_range' 1
+  · simp
+  · exact Std.Rco.nodup_toList
   · intro j hj
-    exact (Std.Legacy.Range.mem_of_mem_range' hj).2.1
+    exact (Std.Rco.mem_toList_iff_mem.mp hj).2
 
 def canonicalValuation (s : Witgen.State) : WF.Valuation where
   bool := s.boolWitness
@@ -815,7 +813,7 @@ theorem scheduleStepBV_eq (i : Nat) (w : Vector (BitVec 32) 64) :
 
 theorem runAt_scheduleStep (s : Witgen.State)
     {w : Vector (U 32) 64} {wv : Vector (BitVec 32) 64}
-    (hw : Vector.TraceRel s w wv) (i : Nat) (hi : i ∈ [16:64]) :
+    (hw : Vector.TraceRel s w wv) (i : Nat) (hi : i ∈ (16...<64)) :
     ∃ out : U 32,
       StateT.run (Witgen.runAt (scheduleStep i w)) s =
         some (out, appendNatBits s 34 (scheduleWide i wv)) ∧
@@ -1021,7 +1019,7 @@ theorem runAt_roundStep (s : Witgen.State)
     {w : Vector (U 32) 64} {wv : Vector (BitVec 32) 64}
     (hw : Vector.TraceRel s w wv)
     {r : RoundState (U 32)} {rv : RoundState (BitVec 32)}
-    (hr : RoundState.TraceRel s r rv) (i : Nat) (hi : i ∈ [0:64]) :
+    (hr : RoundState.TraceRel s r rv) (i : Nat) (hi : i ∈ (0...<64)) :
     ∃ out : RoundState (U 32),
       let stateE := appendNatBits s 35 (roundEWide i wv rv)
       let stateA := appendNatBits stateE 35 (roundAWide i wv rv)
@@ -1172,7 +1170,7 @@ def scheduleTrace (xs : List Nat) (s : Witgen.State)
 theorem runScheduleLoop (xs : List Nat) (s : Witgen.State)
     {w : Vector (U 32) 64} {wv : Vector (BitVec 32) 64}
     (hw : Vector.TraceRel s w wv)
-    (hxs : ∀ i ∈ xs, i ∈ [16:64]) :
+    (hxs : ∀ i ∈ xs, i ∈ (16...<64)) :
     ∃ out : Vector (U 32) 64,
       StateT.run
           (forIn' xs w fun i _hi acc => Witgen.runAt (do
@@ -1228,7 +1226,7 @@ theorem runRoundsLoop (xs : List Nat) (s : Witgen.State)
     (hw : Vector.TraceRel s w wv)
     {r : RoundState (U 32)} {rv : RoundState (BitVec 32)}
     (hr : RoundState.TraceRel s r rv)
-    (hxs : ∀ i ∈ xs, i ∈ [0:64]) :
+    (hxs : ∀ i ∈ xs, i ∈ (0...<64)) :
     ∃ out : RoundState (U 32),
       StateT.run
           (forIn' xs r fun i hi acc => Witgen.runAt (do

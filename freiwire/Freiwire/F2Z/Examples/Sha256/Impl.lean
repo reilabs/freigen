@@ -84,9 +84,9 @@ def permCircuit (m : Vector (Word 32) 16)
     Circuit (Vector (U 32) 8) := do
   let s ← s.mapM U.fromWord
   let mut w : Vector (U 32) 64 := default
-  for h:i in [0:16] do
+  for h:i in 0...<16 do
     w := w.set! i $ ←U.fromWord m[i]
-  for i in [16:64] do
+  for i in 16...<64 do
     let wi15 := w[i-15]!.bits
     let s0 ← U.fromWord $ wi15.rotateRight 7 ^^^ wi15.rotateRight 18 ^^^ (wi15 >>> 3)
     let wi2 := w[i-2]!.bits
@@ -102,7 +102,7 @@ def permCircuit (m : Vector (Word 32) 16)
   let mut g := s[6]
   let mut h := s[7]
 
-  for hi:i in [0:64] do
+  for hi:i in 0...<64 do
     let S1 ← U.fromWord $ e.bits.rotateRight 6 ^^^ e.bits.rotateRight 11 ^^^ e.bits.rotateRight 25
     let ch2 ← U.ch2 e f g
     let S0 ← U.fromWord $ a.bits.rotateRight 2 ^^^ a.bits.rotateRight 13 ^^^ a.bits.rotateRight 22

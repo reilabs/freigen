@@ -182,10 +182,10 @@ theorem assertLookupRep_wf_aux :
   · intro i hi P _ _ hrel
     apply WF.Rel.assertR1C_pure
     · intro lv rv hP
-      exact (hrel lv rv hP).1.2 ⟨i, hi.2.1⟩
+      exact (hrel lv rv hP).1.2 ⟨i, hi.2⟩
     · intro lv rv hP
       have h := hrel lv rv hP
-      exact WF.eval_sub h.2.1.1 (h.2.2 ⟨i, hi.2.1⟩).2
+      exact WF.eval_sub h.2.1.1 (h.2.2 ⟨i, hi.2⟩).2
     · intro _ _ _
       rfl
     · intro lv rv hP
@@ -295,10 +295,10 @@ theorem assertLookupFlag_wf_aux :
   · intro i hi P _ _ hrel
     apply WF.Rel.assertR1C_pure
     · intro lv rv hP
-      exact (hrel lv rv hP).1.2 ⟨i, hi.2.1⟩
+      exact (hrel lv rv hP).1.2 ⟨i, hi.2⟩
     · intro lv rv hP
       have h := hrel lv rv hP
-      exact WF.eval_sub h.2.1 (h.2.2 ⟨i, hi.2.1⟩)
+      exact WF.eval_sub h.2.1 (h.2.2 ⟨i, hi.2⟩)
     · intro _ _ _
       rfl
     · intro lv rv hP
@@ -335,7 +335,7 @@ theorem lookupFlag_wf_aux :
     exact Modular.Aux.WF.lceq_of_common_realizes
       (Modular.Aux.WF.common_realizes_of_hint h) j.val j.isLt
   case vc4 =>
-    refine ⟨?_, ?_, ?_⟩ <;> native_decide
+    exact ⟨Nat.le_refl 0, Nat.zero_lt_one⟩
   case vc5 =>
     rename_i h
     rw [flagLookup_argsEq leftVal rightVal left right h]
@@ -577,7 +577,7 @@ theorem jointScalarMul_wf_aux :
         have hstate := hacc lv rv hP
         have ht := htable lv rv hstate.1
         exact ⟨ht.1.1, ht.1.2.1, ht.2, hstate.2⟩
-      have hstep := (jointByteStep_wf_aux i hi.2.1).relHom P
+      have hstep := (jointByteStep_wf_aux i hi.2).relHom P
         (left.1, left.2.1, tableL, accL)
         (right.1, right.2.1, tableR, accR) hinput
       exact WF.Rel.mono hstep (by

@@ -341,7 +341,7 @@ returned by the generic F2Z witgen. -/
 def Sha2562KBPackedWitness.toBoolArray
     (witness : Sha2562KBPackedWitness) : Array Bool := Id.run do
   let mut output := Array.mkEmpty Sha256FastWitgen.witnessBits
-  for i in [0:Sha256FastWitgen.witnessBits] do
+  for i in 0...<Sha256FastWitgen.witnessBits do
     output := output.push (witness.get i)
   return output
 

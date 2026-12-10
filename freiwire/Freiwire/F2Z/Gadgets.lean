@@ -166,7 +166,7 @@ def U.Valid (u : U n) (ρ : WF.Valuation) : Prop :=
 
 def U.fromWord (w : Word n) : Circuit (U n) := do
   let mut res := Vector.replicate n 0
-  for h:i in [0:n] do
+  for h:i in 0...<n do
     let b ← f2z w.bitsLE[i]
     res := res.set! i b
   pure { bits := w, intBits := res }

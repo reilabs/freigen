@@ -1673,7 +1673,7 @@ theorem affineInfinity_valid : P256.AffineSlope.infinity.Valid ρ := by
       (P256.AffineSlope.ofElems Q.X Q.Y) q) :
     ⦃True⦄ Sound.interp ρ (jointScalarMul u1 u2 Q)
     ⦃fun out => P256.Reference.NormalizedRep ρ out
-      (JointFoldPoint ρ u1 u2 q [:32].toList)⦄ := by
+      (JointFoldPoint ρ u1 u2 q (0...<32).toList)⦄ := by
   unfold jointScalarMul WF.foldRange
   dsimp only
   vcgen invariants
@@ -1710,7 +1710,7 @@ theorem affineInfinity_valid : P256.AffineSlope.infinity.Valid ρ := by
     (hqOrder : P256.scalarModulus • q = 0) :
     ⦃True⦄ Complete.interp ρ (jointScalarMul u1 u2 Q)
     ⦃fun out => out.Valid ρ ∧ P256.Reference.NormalizedRep ρ out
-      (JointFoldPoint ρ u1 u2 q [:32].toList)⦄ := by
+      (JointFoldPoint ρ u1 u2 q (0...<32).toList)⦄ := by
   unfold jointScalarMul WF.foldRange
   dsimp only
   vcgen invariants
@@ -1824,10 +1824,10 @@ theorem JointFoldPoint_range (u1 u2 : P256.Fn)
 
 theorem JointFoldPoint_full (u1 u2 : P256.Fn)
     (q : P256.Reference.Point) :
-    JointFoldPoint ρ u1 u2 q [:32].toList =
+    JointFoldPoint ρ u1 u2 q (0...<32).toList =
       (u1.val.eval ρ).toNat • P256.Reference.generator +
         (u2.val.eval ρ).toNat • q := by
-  rw [show [:32].toList = List.range 32 by rfl,
+  rw [← List.range_eq_toList_rco,
     JointFoldPoint_range u1 u2 q (by omega),
     scalarPrefix_full, scalarPrefix_full]
 
@@ -1934,7 +1934,7 @@ theorem jointFoldPoint_eq_verificationPoint
     (hu2Canonical : Modular.Lazy.evalElemZMod P256.scalar u2 ρ =
       Modular.Lazy.evalElemZMod P256.scalar u2Relaxed ρ)
     (publicKey : Reference.Point) :
-    JointFoldPoint ρ u1 u2 publicKey [:32].toList =
+    JointFoldPoint ρ u1 u2 publicKey (0...<32).toList =
       Reference.verificationPoint (digest.eval ρ).toNat
         (sig.r.eval ρ).toNat (sig.s.eval ρ).toNat publicKey := by
   have hsFieldNe : (s.evalNat ρ : ZMod P256.scalar.modulus) ≠ 0 := by

@@ -1167,7 +1167,7 @@ partial def applyEntry (e : Entry) (x : Lean.Expr) (rebuild : Lean.Expr → Lean
   unless ← matchDefEq body x do return none
   let vals ← ms.mapM instantiateMVars
   -- Operands that are not variables are bound first, one at a time.
-  for i in [:vals.size] do
+  for i in 0...<vals.size do
     let ty ← instantiateMVars (← inferType ms[i]!)
     if (← isObjType (← read).lang ty) && !(← isAtom vals[i]!) then
       let swap (y : Lean.Expr) := rebuild (e.pattern.beta (vals.set! i y))
@@ -1269,7 +1269,7 @@ partial def trDite (x : Lean.Expr) (cont : Option Lean.Expr) (rebuild : Lean.Exp
     let (ms, _, body) ← lambdaMetaTelescope e.pattern
     unless ← matchDefEq body c do continue
     let vals ← ms.mapM instantiateMVars
-    for i in [:vals.size] do
+    for i in 0...<vals.size do
       let ty ← instantiateMVars (← inferType ms[i]!)
       if (← isObjType (← read).lang ty) && !(← isAtom vals[i]!) then
         let v := vals[i]!

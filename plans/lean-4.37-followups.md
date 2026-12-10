@@ -146,12 +146,28 @@ Unused simp arguments and variables were removed by a script that reads
   `Context P` is abstract on purpose.
 - The aesop warning at `EcdsaP256/Lemmas.lean:1307` was already gone.
 
-## 6. Move off legacy ranges
+## 6. Move off legacy ranges — DONE
 
-There are 50 `Std.Legacy.Range` uses and 20 `[a:b]` loops, against 41 new
-`a...<b` ranges. The two forms differ in `forIn` vs `forIn'` and in their
-membership proofs. Use `a...<b` throughout, with the `Rco` lemmas already in
-`Freigen/Ast/Loop.lean`.
+Every `[a:b]` loop and term, and every `Std.Legacy.Range` in the F2Z loop rules, is now a
+`Nat` `a...<b` (`Std.Rco Nat`). Most of it was mechanical: `forIn'_eq_forIn'_range'` becomes
+`Std.Rco.forIn'_eq_forIn'_toList`, and `mem_of_mem_range'` becomes
+`Std.Rco.mem_toList_iff_mem.mp`. Membership is a pair (`lo ≤ i ∧ i < hi`), not the legacy triple,
+so `h.2.1` becomes `h.2` and `⟨le, lt, rfl⟩` drops its `rfl`. Three things in
+`Freiwire/F2Z/Nondet.lean` make the rest go through unchanged:
+- `Std.Rco.toList_nat` and `ForIn.toList_rco_nat` (`@[simp, grind =]`) rewrite a `Nat` range's
+  list to `List.range' m (n - m)`. Core simp-normalizes legacy ranges this way but not `Rco`, so
+  without them `vcgen`'s loop VCs (`hsplit : ForIn.toList (0...n) = pref ++ cur :: suff`) and
+  `simpa using hi` bound proofs get stuck.
+- A `get_elem_tactic_extensible` rule proves `xs[i]` bounds from `h : i ∈ lo...<n` directly. Core's
+  `Rco` rule goes through `omega`, whose proof captures every hypothesis, including the loop
+  accumulator. `wfgen` then cannot abstract the loop body over the index (`?inputL a h`), and its
+  `apply` times out.
+- `Std.Rco.mem_upper` (`@[grind →]`) replaces `Membership.mem.upper`.
+
+`Rco.toList` does not reduce by `rfl` the way `List.range'` does. Proofs that unrolled a concrete
+loop by `rfl` (the FastWitgen trace lemmas, `structuredWitgen_eq`) now use a small induction over
+the list, or a congruence through `List.forIn'_congr`. Four `native_decide`s on range lists became
+`Std.Rco.toList_nat`, and one on a range membership became a direct proof.
 
 ## 7. Revisit the `@[implicit_reducible]` markings
 
@@ -172,7 +188,7 @@ Done when: each marking is replaced or kept with a one-line justification.
   and handles shifts, rotates and masks. The 4.37 kernel checks are faster.
   Candidates: the SHA/U32 lemmas and the 409 `omega` calls on BitVec goals.
 - `bv_decide` is up to 6× faster (4.34) and can be used inside `grind =>`.
-- There are 64 `native_decide` uses, mostly in P256/ECDSA, and each one adds
+- There are 59 `native_decide` uses, mostly in P256/ECDSA, and each one adds
   `Lean.ofReduceBool` to the trust base. Since 4.35, `Array`/`Vector`
   `map`/`ofFn`/`zipWith` reduce in the kernel across modules, so some may now
   go through `decide`.

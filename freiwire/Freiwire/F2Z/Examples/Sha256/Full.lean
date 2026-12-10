@@ -39,11 +39,11 @@ def sha2562KBCircuit
     (message : Vector (LC Bool) sha2562KBMessageBits) :
     Circuit (Vector (LC Bool) 256) := do
   let mut state := sha256InitialState
-  for hBlock:block in [0:32] do
+  for hBlock:block in 0...<32 do
     let words : Vector (Word 32) 16 := Vector.ofFn fun word =>
       { bitsLE := Vector.ofFn fun bit =>
           message[block * 512 + word.val * 32 + (31 - bit.val)]'(by
-            have block_lt : block < 32 := hBlock.2.1
+            have block_lt : block < 32 := hBlock.2
             simp [sha2562KBMessageBits, sha2562KBMessageBytes]
             omega) }
     let nextState ← permCircuit words state

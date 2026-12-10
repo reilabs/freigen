@@ -219,7 +219,7 @@ theorem runMessageBlocks (message : Vector Bool sha2562KBMessageBits)
 
 def sha256MessageTrace (message : Vector Bool sha2562KBMessageBits) :
     MessageBlocksTrace :=
-  messageBlocksTrace message (List.range' 0 [0:32].size) (by
+  messageBlocksTrace message ((0...<32).toList) (by
     intro i hi
     simpa using hi)
     (sha256InputState message) sha256InitialValues
@@ -231,7 +231,7 @@ def sha256GenericFinalState
 
 def sha2562KBCircuitWitgen : Circuit (Vector (LC Bool) 256) := do
   let mut state := sha256InitialState
-  for hi:block in (List.range' 0 [0:32].size) do
+  for hi:block in ((0...<32).toList) do
     let words := messageBlockWords block (by simpa using hi)
     let nextState ← permCircuit words state
     state := nextState.map (·.bits)
@@ -242,7 +242,7 @@ def sha2562KBCircuitWitgen : Circuit (Vector (LC Bool) 256) := do
 theorem sha2562KBCircuitWitgen_eq :
     sha2562KBCircuitWitgen = sha2562KBCircuit sha256InputLC := by
   unfold sha2562KBCircuitWitgen sha2562KBCircuit
-  simp only [Std.Legacy.Range.forIn'_eq_forIn'_range']
+  simp only [Std.Rco.forIn'_eq_forIn'_toList]
   rfl
 
 theorem runAt_sha2562KBCircuit
@@ -254,16 +254,16 @@ theorem runAt_sha2562KBCircuit
           (Vector.ofFn (fun i =>
             digest[i.val / 32].bits.bitsLE[31 - (i.val % 32)]),
             sha256GenericFinalState message) := by
-  have hblocks : ∀ i ∈ List.range' 0 [0:32].size, i < 32 := by
+  have hblocks : ∀ i ∈ (0...<32).toList, i < 32 := by
     intro i hi
     simpa using hi
   obtain ⟨stateWords, hMessageRun, hStateWords, _⟩ :=
-    runMessageBlocks message (List.range' 0 [0:32].size) hblocks
+    runMessageBlocks message ((0...<32).toList) hblocks
       (sha256InputState message)
       (sha256InitialState_traceRel (sha256InputState message))
       (fun block hblock => messageBlockWords_traceRel message block hblock)
   let trace := sha256MessageTrace message
-  have htraceEq : messageBlocksTrace message (List.range' 0 [0:32].size)
+  have htraceEq : messageBlocksTrace message ((0...<32).toList)
       hblocks (sha256InputState message) sha256InitialValues = trace := by
     unfold trace sha256MessageTrace
     rfl
@@ -276,7 +276,7 @@ theorem runAt_sha2562KBCircuit
   rw [Witgen.runAt_bind, StateT.run_bind]
   rw [Witgen.runAt_forIn'_list]
   change StateT.run
-    (forIn' (List.range' 0 [0:32].size) sha256InitialState fun block hi acc =>
+    (forIn' ((0...<32).toList) sha256InitialState fun block hi acc =>
       Witgen.runAt (do
         let next ← permCircuit (messageBlockWords block (hblocks block hi)) acc
         pure PUnit.unit

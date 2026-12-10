@@ -161,7 +161,7 @@ def benchmark {α : Type} (name : String)
   let _ ← batch input warmupIterations
   let mut elapsed := Array.mkEmpty trials
   let mut checksum := 0
-  for _ in [0:trials] do
+  for _ in 0...<trials do
     let result ← batch input iterations
     elapsed := elapsed.push result.1
     checksum := checksum + result.2

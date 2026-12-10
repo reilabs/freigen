@@ -258,7 +258,7 @@ theorem preparedFullTrace_state
   have h := preparedBlocksTrace_messageThenPadding message 0 32 (by omega)
     (sha256InputState message) sha256InitialValues
   unfold sha256GenericFinalState sha256MessageTrace
-  simp only [show [0:32].size = 32 by native_decide]
+  simp only [Std.Rco.toList_nat]
   exact h.1
 
 end Sha256FastWitgen

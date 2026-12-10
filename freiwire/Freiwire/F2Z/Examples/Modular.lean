@@ -505,10 +505,10 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
   wfgen' using [U.fromWord_wf_full, assertMulEq_wf]
     unfold [zeroTest, Rep.WFRel]
   case vc1 =>
-    change 0 ≤ 0 ∧ 0 < 1 ∧ (0 - 0) % 1 = 0
+    change 0 ≤ 0 ∧ 0 < 1
     decide
   case vc3 =>
-    change 0 ≤ 0 ∧ 0 < 1 ∧ (0 - 0) % 1 = 0
+    change 0 ≤ 0 ∧ 0 < 1
     decide
   case vc7 =>
     rename_i hZ hInv hB

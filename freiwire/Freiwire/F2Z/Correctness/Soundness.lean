@@ -138,22 +138,22 @@ theorem interp_forIn'_list (xs : List α) (init : β)
           simpa using ih b
             (fun a h b => f a (List.mem_cons_of_mem x h) b)
 
-/-- Interpretation commutes with `forIn'` over legacy ranges, the collection
-used by `for h : i in [start:stop]`. -/
-theorem interp_forIn'_range (xs : Std.Legacy.Range) (init : β)
+/-- Interpretation commutes with `forIn'` over ranges, the collection
+used by `for h : i in start...<stop`. -/
+theorem interp_forIn'_range (xs : Std.Rco Nat) (init : β)
     (f : (a : Nat) → a ∈ xs → β → Circuit (ForInStep β)) :
     interp valuation (forIn' xs init f) =
       forIn' xs init fun a h b => interp valuation (f a h b) := by
-  rw [Std.Legacy.Range.forIn'_eq_forIn'_range',
-    Std.Legacy.Range.forIn'_eq_forIn'_range']
+  rw [Std.Rco.forIn'_eq_forIn'_toList,
+    Std.Rco.forIn'_eq_forIn'_toList]
   simpa using interp_forIn'_list xs.toList init
-    (fun a h b => f a (Std.Legacy.Range.mem_of_mem_range' h) b)
+    (fun a h b => f a (Std.Rco.mem_toList_iff_mem.mp h) b)
 
 /-- Expose an interpreted range loop as a native `Nondet` range loop so that
 VCGen can apply its standard loop rule and request an invariant. -/
 @[spec]
 theorem interp_forIn'_range_spec
-    {xs : Std.Legacy.Range} {init : β}
+    {xs : Std.Rco Nat} {init : β}
     {f : (a : Nat) → a ∈ xs → β → Circuit (ForInStep β)}
     {P : Prop} {post : β → Prop} {eposts : EStack⟨⟩}
     (h : Triple
