@@ -222,6 +222,13 @@ partial def reflectData (l : Lang) (ty : Lean.Expr) : MetaM Lean.Expr := do
 def isObjType (l : Lang) (ty : Lean.Expr) : MetaM Bool := do
   try discard <| reflectTp l ty; return true catch _ => return false
 
+partial def listElems? (e : Lean.Expr) : MetaM (Option (List Lean.Expr)) := do
+  let e ← whnf e
+  if e.isAppOfArity ``List.nil 1 then return some []
+  if e.isAppOfArity ``List.cons 3 then
+    return (← listElems? e.appArg!).map (e.appFn!.appArg! :: ·)
+  return none
+
 /-- The data type of an object type, if it is one. -/
 partial def dataOfTp (l : Lang) (t : Lean.Expr) : MetaM Lean.Expr := do
   let t ← whnfR t
@@ -235,6 +242,11 @@ partial def dataOfTp (l : Lang) (t : Lean.Expr) : MetaM Lean.Expr := do
     return mkApp2 (l.dataC ``DataTp.prod) (← dataOfTp l as[as.size - 2]!) (← dataOfTp l as.back!)
   | some ``Tp.array => return mkApp (l.dataC ``DataTp.array) (← dataOfTp l as.back!)
   | some ``Tp.vec => return mkApp2 (l.dataC ``DataTp.vec) as[as.size - 2]! (← dataOfTp l as.back!)
+  | some ``Tp.sum =>
+    let some ts ← listElems? as.back! | throwError "lift: not a data type{indentExpr t}"
+    let dts ← ts.mapM (dataOfTp l)
+    let dtTy ← mkAppM ``Language.DataTp #[l.L]
+    return mkApp (l.dataC ``DataTp.sum) (← mkListLit dtTy dts)
   | _ => throwError "lift: not a data type{indentExpr t}"
 
 /-- A projection applied to a variable, as the projection function's
@@ -285,11 +297,7 @@ partial def repOf (rhs : Lean.Expr) : MetaM Lean.Expr := do
 def Lang.rep (l : Lang) (t σ : Lean.Expr) : MetaM Lean.Expr :=
   mkAppOptM ``Lift.Rep #[none, none, l.lift, t, σ]
 
-/-- The representation of the source type `σ` in the lift: the one
-constructor of the lift's representation type that represents `σ`. For an
-object type, its AST type is the type's own, found first: unification
-cannot solve `M.V ?t = σ` for `?t`. -/
-def reflectRep (l : Lang) (σ : Lean.Expr) : MetaM Lean.Expr := do
+def reflectRep? (l : Lang) (σ : Lean.Expr) : MetaM (Option Lean.Expr) := do
   let t ← if ← isObjType l σ then reflectData l σ
     else mkFreshExprMVar (← mkAppM ``Language.DataTp #[l.L])
   let repTy ← whnf (← l.rep t σ)
@@ -305,13 +313,20 @@ def reflectRep (l : Lang) (σ : Lean.Expr) : MetaM Lean.Expr := do
           unless s.hasExprMVar do found := found.push s
         saved.restore
   match found with
-  | #[s] => return s
-  | #[] =>
-    if (σ.find? (·.isConstOf ``UInt32)).isSome then
-      throwError "lift: `UInt32` is not supported yet; use `BitVec 32`{indentExpr σ}"
-    throwError "lift: no representation of the source type{indentExpr σ}"
+  | #[s] => return some s
+  | #[] => return none
   | _ => throwError "lift: several representations of the source type{indentExpr σ}\n\
       {found.toList.map indentExpr}"
+
+/-- The representation of the source type `σ` in the lift: the one
+constructor of the lift's representation type that represents `σ`. For an
+object type, its AST type is the type's own, found first: unification
+cannot solve `M.V ?t = σ` for `?t`. -/
+def reflectRep (l : Lang) (σ : Lean.Expr) : MetaM Lean.Expr := do
+  if let some s ← reflectRep? l σ then return s
+  if (σ.find? (·.isConstOf ``UInt32)).isSome then
+    throwError "lift: `UInt32` is not supported yet; use `BitVec 32`{indentExpr σ}"
+  throwError "lift: no representation of the source type{indentExpr σ}"
 
 /-- The AST type a representation is indexed by. -/
 def repData (l : Lang) (s : Lean.Expr) : MetaM Lean.Expr := do
@@ -321,6 +336,157 @@ def repData (l : Lang) (s : Lean.Expr) : MetaM Lean.Expr := do
     throwError "lift: internal error, not a representation{indentExpr s}"
   instantiateMVars t
 
+def mkNatLtProof (i k : Nat) : Lean.Expr :=
+  match i, k with
+  | 0, k + 1 => mkApp (mkConst ``Nat.zero_lt_succ) (mkNatLit k)
+  | i + 1, k + 1 => mkApp3 (mkConst ``Nat.succ_lt_succ) (mkNatLit i) (mkNatLit k) (mkNatLtProof i k)
+  | _, _ => unreachable!
+
+def excludedSumInductives : Array Name :=
+  #[``BitVec, ``UInt32, ``Bool, ``PUnit, ``Prod, ``Array, ``Vector]
+
+structure FieldShape where
+  name : Name
+  isProp : Bool
+  ty : Lean.Expr
+  tp : Lean.Expr
+  erase : Lean.Expr
+  isObj : Bool
+
+structure CtorShape where
+  name : Name
+  index : Nat
+  fields : Array FieldShape
+  payloadTp : Lean.Expr
+
+structure SumShape where
+  indName : Name
+  levels : List Level
+  params : Array Lean.Expr
+  ty : Lean.Expr
+  ctors : Array CtorShape
+  compTps : List Lean.Expr
+  tsExpr : Lean.Expr
+  sumTp : Lean.Expr
+  erase : Lean.Expr
+
+def packProdTp (l : Lang) : List Lean.Expr → Lean.Expr
+  | [] => l.tpC ``Tp.unit
+  | [t] => t
+  | t :: ts => mkApp2 (l.tpC ``Tp.prod) t (packProdTp l ts)
+
+def packProdVal (l : Lang) : List (Lean.Expr × Lean.Expr) → Lean.Expr × Lean.Expr
+  | [] => (mkConst ``Unit.unit, l.tpC ``Tp.unit)
+  | [(v, t)] => (v, t)
+  | (v, t) :: rest =>
+    let (rv, rt) := packProdVal l rest
+    (mkApp4 (mkConst ``Prod.mk [Level.zero, Level.zero]) (l.val t) (l.val rt) v rv,
+      mkApp2 (l.tpC ``Tp.prod) t rt)
+
+mutual
+
+partial def fieldRep? (l : Lang) (d : Lean.Expr) : MetaM (Option (Lean.Expr × Lean.Expr × Bool)) := do
+  if ← isObjType l d then
+    let tp ← reflectTp l d
+    let er ← withLocalDeclD `x d fun x => mkLambdaFVars #[x] x
+    return some (tp, er, true)
+  if let some s ← reflectRep? l d then
+    let dt ← repData l s
+    let tp ← whnf (← mkAppM ``Subtype.val #[dt])
+    let er ← withLocalDeclD `x d fun x => do
+      mkLambdaFVars #[x] (← repOf (← mkAppOptM ``Lift.erase #[none, none, l.lift, none, none, s, x]))
+    return some (tp, er, false)
+  if let some ss ← sumShape? l d then
+    return some (ss.sumTp, ss.erase, false)
+  return none
+
+partial def sumShape? (l : Lang) (σ : Lean.Expr) : MetaM (Option SumShape) := do
+  let ty ← whnf σ
+  let some I := ty.getAppFn.constName? | return none
+  if excludedSumInductives.contains I then return none
+  let env ← getEnv
+  if isStructure env I then return none
+  let some (.inductInfo ii) := env.find? I | return none
+  if ii.isRec || ii.isNested || ii.all.length != 1 || ii.numIndices != 0 then return none
+  let params := ty.getAppArgs
+  if params.size != ii.numParams then return none
+  if ← isProp ty then return none
+  unless ← isDefEq (← inferType ty) (mkSort Level.one) do return none
+  let us := ty.getAppFn.constLevels!
+  let mut ctors : Array CtorShape := #[]
+  for (c, idx) in ii.ctors.zipIdx do
+    let cInfo ← getConstInfoCtor c
+    let mut cTy := cInfo.type.instantiateLevelParams cInfo.levelParams us
+    let mut okParams := true
+    for p in params do
+      match ← whnf cTy with
+      | .forallE _ _ b _ => cTy := b.instantiate1 p
+      | _ => okParams := false; break
+    unless okParams do return none
+    let rec collectFields (k : Nat) (fTy : Lean.Expr) (prev : Array Lean.Expr)
+        (acc : Array FieldShape) : MetaM (Option (Array FieldShape)) := do
+      if k == 0 then return some acc
+      let .forallE n d b _ ← whnf fTy | return none
+      if ← isProp d then
+        let fs : FieldShape :=
+          { name := n, isProp := true, ty := d, tp := l.tpC ``Tp.unit
+            erase := mkConst ``Unit.unit, isObj := false }
+        withLocalDeclD n d fun x =>
+          collectFields (k - 1) (b.instantiate1 x) (prev.push x) (acc.push fs)
+      else
+        if prev.any (fun p => d.containsFVar p.fvarId!) then return none
+        if (d.find? (·.isConstOf I)).isSome then return none
+        let some (tp, er, obj) ← fieldRep? l d | return none
+        let fs : FieldShape :=
+          { name := n, isProp := false, ty := d, tp, erase := er, isObj := obj }
+        withLocalDeclD n d fun x =>
+          collectFields (k - 1) (b.instantiate1 x) (prev.push x) (acc.push fs)
+    let some fields ← collectFields cInfo.numFields cTy #[] #[] | return none
+    let rtTps := (fields.filter (!·.isProp)).toList.map (·.tp)
+    let payloadTp := packProdTp l rtTps
+    ctors := ctors.push { name := c, index := idx, fields, payloadTp }
+  let compTps := ctors.toList.map (·.payloadTp)
+  let tsExpr ← mkListLit l.tp compTps
+  let sumTp := mkApp (l.tpC ``Tp.sum) tsExpr
+  let casesName := mkCasesOnName I
+  let casesInfo ← getConstInfo casesName
+  let casesLevels :=
+    if casesInfo.levelParams.length == ii.levelParams.length + 1 then Level.one :: us else us
+  let motive ← withLocalDeclD `x ty fun x => mkLambdaFVars #[x] (l.val sumTp)
+  let tsLen := mkApp2 (mkConst ``List.length [Level.zero]) l.tp tsExpr
+  let finTy := mkApp (mkConst ``Fin) tsLen
+  let denoteAt := mkApp3 (mkConst ``Tp.denoteAt) l.base
+    (mkApp2 (mkConst ``Language.Model.denote) l.L l.model) tsExpr
+  let mut alts : Array Lean.Expr := #[]
+  for cs in ctors do
+    let cInfo ← getConstInfoCtor cs.name
+    let mut cTy := cInfo.type.instantiateLevelParams cInfo.levelParams us
+    for p in params do
+      let .forallE _ _ b _ ← whnf cTy | return none
+      cTy := b.instantiate1 p
+    let rec buildAlt (k : Nat) (fTy : Lean.Expr) (fIdx : Nat) (xs : Array Lean.Expr) :
+        MetaM Lean.Expr := do
+      if k == 0 then
+        let mut rtVals : List (Lean.Expr × Lean.Expr) := []
+        for (x, f) in xs.zip cs.fields do
+          if !f.isProp then
+            let v := if f.isObj then x else mkApp f.erase x
+            rtVals := rtVals ++ [(v, f.tp)]
+        let (payload, _) := packProdVal l rtVals
+        let finI := mkApp3 (mkConst ``Fin.mk) tsLen (mkNatLit cs.index)
+          (mkNatLtProof cs.index ctors.size)
+        let sig := mkApp4 (mkConst ``Sigma.mk [Level.zero, Level.zero]) finTy denoteAt finI payload
+        mkLambdaFVars xs sig
+      else
+        let .forallE n d b _ ← whnf fTy | throwError "lift: internal error building sum eraser"
+        withLocalDeclD n d fun x => buildAlt (k - 1) (b.instantiate1 x) (fIdx + 1) (xs.push x)
+    alts := alts.push (← buildAlt cInfo.numFields cTy 0 #[])
+  let erase ← withLocalDeclD `x ty fun x =>
+    mkLambdaFVars #[x] (mkAppN (mkConst casesName casesLevels) (params ++ #[motive, x] ++ alts))
+  return some { indName := I, levels := us, params, ty, ctors, compTps, tsExpr, sumTp, erase }
+
+end
+
 /-- How source values of type `σ` are represented: an object type `t` and a
 relation `M.V t → σ → Prop`. Equality for object types; otherwise the graph
 of the erasure. -/
@@ -328,11 +494,18 @@ def relFor (l : Lang) (σ : Lean.Expr) : MetaM (Lean.Expr × Lean.Expr) := do
   if ← isObjType l σ then
     let t ← reflectTp l σ
     return (t, ← mkAppOptM ``Eq #[l.val t])
-  let s ← reflectRep l σ
-  let t ← whnf (← mkAppM ``Subtype.val #[← repData l s])
-  let R ← withLocalDeclD `v (l.val t) fun v => withLocalDeclD `a σ fun a => do
-    mkLambdaFVars #[v, a] (← mkEq v (← mkAppOptM ``Lift.erase #[none, none, l.lift, none, none, s, a]))
-  return (t, R)
+  if let some s ← reflectRep? l σ then
+    let t ← whnf (← mkAppM ``Subtype.val #[← repData l s])
+    let R ← withLocalDeclD `v (l.val t) fun v => withLocalDeclD `a σ fun a => do
+      mkLambdaFVars #[v, a] (← mkEq v (← mkAppOptM ``Lift.erase #[none, none, l.lift, none, none, s, a]))
+    return (t, R)
+  if let some ss ← sumShape? l σ then
+    let R ← withLocalDeclD `v (l.val ss.sumTp) fun v => withLocalDeclD `a σ fun a => do
+      mkLambdaFVars #[v, a] (← mkEq v (mkApp ss.erase a))
+    return (ss.sumTp, R)
+  if (σ.find? (·.isConstOf ``UInt32)).isSome then
+    throwError "lift: `UInt32` is not supported yet; use `BitVec 32`{indentExpr σ}"
+  throwError "lift: no representation of the source type{indentExpr σ}"
 
 /-- `relFor` for a result type `σ y` that may depend on a source argument
 `y : τ`: the object type, which may not, and the relation as a function of
@@ -349,20 +522,30 @@ depends on the argument"
 
 /-- The representation of a result type `σ y` that may depend on a source
 argument `y : τ`: its data type, which may not, the representation as a
-function of `y`, and the eraser, unfolded. -/
-def eraserForDep (l : Lang) (τ σ : Lean.Expr) : MetaM (Lean.Expr × Lean.Expr × Lean.Expr) := do
+function of `y` (if represented in the lift's `Rep`), and the eraser, unfolded. -/
+def eraserForDep (l : Lang) (τ σ : Lean.Expr) : MetaM (Lean.Expr × Option Lean.Expr × Lean.Expr) := do
   let n := if let .lam n .. := σ then n else `y
   withLocalDeclD n τ fun y => do
-    let s ← reflectRep l (σ.beta #[y])
-    let t ← repData l s
-    if t.containsFVar y.fvarId! then
-      throwError "lift: the AST type of{indentExpr (σ.beta #[y])}
+    let σy := σ.beta #[y]
+    if let some s ← reflectRep? l σy then
+      let t ← repData l s
+      if t.containsFVar y.fvarId! then
+        throwError "lift: the AST type of{indentExpr σy}
 depends on the argument"
-    -- Over the source's own types, which matching need not unfold, and
-    -- unfolded (`w.val`), so relations match the rules'.
-    let eo ← withLocalDeclD `b (σ.beta #[y]) fun b => do
-      mkLambdaFVars #[y, b] (← repOf (← mkAppOptM ``Lift.erase #[none, none, l.lift, none, none, s, b]))
-    return (t, ← mkLambdaFVars #[y] s, eo)
+      let eo ← withLocalDeclD `b σy fun b => do
+        mkLambdaFVars #[y, b] (← repOf (← mkAppOptM ``Lift.erase #[none, none, l.lift, none, none, s, b]))
+      return (t, some (← mkLambdaFVars #[y] s), eo)
+    if let some ss ← sumShape? l σy then
+      let t ← dataOfTp l ss.sumTp
+      if t.containsFVar y.fvarId! then
+        throwError "lift: the AST type of{indentExpr σy}
+depends on the argument"
+      let eo ← withLocalDeclD `b σy fun b => do
+        mkLambdaFVars #[y, b] (mkApp ss.erase b)
+      return (t, none, eo)
+    if (σy.find? (·.isConstOf ``UInt32)).isSome then
+      throwError "lift: `UInt32` is not supported yet; use `BitVec 32`{indentExpr σy}"
+    throwError "lift: no representation of the source type{indentExpr σy}"
 
 /-- Split `Free E γ α`, unfolding abbreviations. -/
 partial def asFree (ty : Lean.Expr) : MetaM (Lean.Expr × Lean.Expr × Lean.Expr) := do
@@ -456,15 +639,6 @@ terms of the new variables and the substitution for the old ones. -/
 def argFn (l : Lang) (xs : Array Lean.Expr)
     (f : Array Lean.Expr → Array Lean.Expr → MetaM Lean.Expr) : MetaM Lean.Expr :=
   withArgVars l xs fun ys subst => do mkLambdaFVars ys (← f ys subst)
-
-/-- The elements of a list of known length (`List.replicate 2 a`), by
-reducing it a cell at a time. -/
-partial def listElems? (e : Lean.Expr) : MetaM (Option (List Lean.Expr)) := do
-  let e ← whnf e
-  if e.isAppOfArity ``List.nil 1 then return some []
-  if e.isAppOfArity ``List.cons 3 then
-    return (← listElems? e.appArg!).map (e.appFn!.appArg! :: ·)
-  return none
 
 /-- A builtin: a source pattern, and the builtin as a function of the
 pattern's static variables: its type variables (as object types), natural
@@ -720,7 +894,7 @@ def iteEntry (l : Lang) (Γ' F : Lean.Expr) : MetaM Entry := do
   let common := [(`c, ← arg 2), (`st, ← arg 3), (`se, ← arg 4)]
   return { pattern := ← mkLambdaFVars xs body, isValue := false
            rule := ``ExprCert.ite, tailRule := ``ExprCert.ite_tail
-           args := (`out, ← arg 1) :: common, tailArgs := common
+           args := common, tailArgs := common
            hint := "conditions must be booleans: write `decide (x < y)` rather than `x < y`" }
 
 /-- A registered rule, keyed by the head symbol of its source. -/
@@ -976,28 +1150,42 @@ a source term that is not yet an atom, returns it to be bound first. -/
 def represent (goal : Lean.Expr) : M (Except Lean.Expr Lean.Expr) := do
   let c ← read
   let goal := (← instantiateMVars goal).headBeta
-  -- The source value represented: what a ghost or hypothesis must be about.
   let rhs := goal.appArg!
   let isProjApp ← match rhs.getAppFn.constName? with
     | some f => pure (← getProjectionFnInfo? f).isSome
     | none => pure false
   let y := if rhs.isAppOf ``Lift.erase || isProjApp then rhs.appArg! else rhs
-  for g in c.ghosts do
+  for g in c.ghosts.reverse do
     if g.var == y then
+      let saved ← (saveState : MetaM Meta.SavedState)
       if ← isDefEq goal (← inferType g.proof) then return .ok g.proof
+      (saved.restore : MetaM Unit)
+  for g in c.ghosts.reverse do
+    let saved ← (saveState : MetaM Meta.SavedState)
+    if ← isDefEq goal (← inferType g.proof) then return .ok g.proof
+    (saved.restore : MetaM Unit)
   if y.isFVar then
     for h in c.hyps do
       let hty ← inferType h
       if hty.containsFVar y.fvarId! then
+        let saved ← (saveState : MetaM Meta.SavedState)
         if ← isDefEq hty goal then return .ok h
+        (saved.restore : MetaM Unit)
   let goal ← whnfR goal
   if goal.isAppOfArity ``Eq 3 then
     let xm := goal.appFn!.appArg!
+    for h in c.hyps.reverse do
+      let hty ← whnfR (← inferType h)
+      if hty.isAppOfArity ``Eq 3 then
+        let hlhs := hty.appFn!.appArg!
+        if (← isAtom hlhs) || !hlhs.hasFVar then
+          let saved ← (saveState : MetaM Meta.SavedState)
+          if ← isDefEq hty goal then return .ok h
+          (saved.restore : MetaM Unit)
     let r ← repOf goal.appArg!
     if ← isAtom r then
       if ← isDefEq xm r then return .ok (← mkEqRefl r)
     else if !r.hasFVar then
-      -- A closed value (`()`): any atom equal to it represents it.
       for a in c.atoms.reverse do
         let saved ← (saveState : MetaM Meta.SavedState)
         if (← isDefEq a r) && (← isDefEq xm a) then return .ok (← mkEqRefl a)
@@ -1600,8 +1788,11 @@ structure ProgCtx where
   oT : Lean.Expr
   /-- The representation of the entry point's results, and its eraser,
   unfolded. -/
-  rep : Lean.Expr
+  rep : Option Lean.Expr
+  ei : Option Lean.Expr
   eo : Lean.Expr
+
+def ProgCtx.useRep (p : ProgCtx) : Bool := p.rep.isSome && p.ei.isNone
 
 def setProgBase (r : RuleInst) (p : ProgCtx) : M Unit := do
   let c ← read
@@ -1611,6 +1802,11 @@ def setProgBase (r : RuleInst) (p : ProgCtx) : M Unit := do
   r.set `h c.heap
   r.set `iT p.iT
   r.set `oT p.oT
+  if !p.useRep then
+    let ei ← match p.ei with
+      | some f => pure f
+      | none => withLocalDeclD `x (c.lang.val (← mkAppM ``Subtype.val #[p.iT])) fun x => mkLambdaFVars #[x] x
+    r.set `ei ei
   r.set `eo p.eo
   r.set `t p.entry
 
@@ -1620,7 +1816,7 @@ def binderName (f : Lean.Expr) : Name :=
 /-- Binder names of a definition's premise: the source's for its argument. -/
 def defNames (val : Lean.Expr) : Name → Option Name
   | `r => some `self
-  | `x | `y | `i => some (binderName val)
+  | `x | `y | `i | `v | `a => some (binderName val)
   | _ => none
 
 /-- Replace a source definition applied to an argument by its body. -/
@@ -1629,7 +1825,7 @@ def unfoldSrc (src val : Lean.Expr) (t : Lean.Expr) : Lean.Expr :=
 
 partial def trProgram (p : ProgCtx) : List Name → M Lean.Expr
   | [] => do
-    let r ← RuleInst.new ``ProgCert.main
+    let r ← RuleInst.new (if p.useRep then ``ProgCert.main else ``ProgCert'.main)
     setProgBase r p
     r.set `hb (← premise (← instantiateMVars (← inferType (← r.arg `hb))) (unfoldSrc p.entry p.val)
       (rename := defNames p.val))
@@ -1643,7 +1839,7 @@ partial def trProgram (p : ProgCtx) : List Name → M Lean.Expr
     let (inp, Ri) ← relFor l τ
     let (out, Ro) ← relForDep l τ σ
     let fnTp := mkApp2 (l.tpC ``Tp.fn) inp out
-    let r ← RuleInst.new ``ProgCert.define
+    let r ← RuleInst.new (if p.useRep then ``ProgCert.define else ``ProgCert'.define)
     setProgBase r p
     r.set `δ δ
     r.set `δ' γs
@@ -1749,11 +1945,17 @@ def liftWith (name entry : Name) (helpers wrappers : Array Name) (l : Lang)
       heap := mkApp2 (mkConst ``Heap.empty) l.L l.model, table, wrappers, unfoldable }
   let (p, prf) ← (show M _ from do
     let (oT, rep, eo) ← eraserForDep l τ σ
+    let (iT, ei) ← if ← isObjType l τ then pure (← reflectData l τ, none)
+      else if let some ss ← sumShape? l τ then pure (← dataOfTp l ss.sumTp, some ss.erase)
+      else pure (← reflectData l τ, none)
     let p : ProgCtx :=
-      { entry := src, val, γ := ← astCtx γs, iT := ← reflectData l τ, oT, rep, eo }
+      { entry := src, val, γ := ← astCtx γs, iT, oT, rep, ei, eo }
     return (p, ← instantiateMVars (← trProgram p helpers.toList))).run ctx
   -- The AST, read off the certificate and generalized over the variable type.
-  let .app (.app (.app _ astSpec) _) _ ← instantiateMVars (← inferType prf) | unreachable!
+  let prfTy ← instantiateMVars (← inferType prf)
+  let astSpec :=
+    if prfTy.isAppOf ``ProgCert' then prfTy.getArg! (prfTy.getAppNumArgs - 4)
+    else prfTy.getArg! (prfTy.getAppNumArgs - 3)
   let (astVal, astTy) ←
     withLocalDecl `V .implicit (← mkArrow l.tp (mkSort Level.one)) fun V => do
       -- Values of the model, also where `Language.Model.V` was unfolded.
@@ -1778,9 +1980,18 @@ def liftWith (name entry : Name) (helpers wrappers : Array Name) (l : Lang)
       hints := .regular 0, safety := .safe }
   addDecl astDecl (forceExpose := true)
   compileDecl astDecl
-  let thm ← mkRule ``ProgramCert.of_progCert [(`L, l.L), (`M, l.model), (`ℓ, l.lift),
-    (`γ, p.γ), (`iT, p.iT), (`oT, p.oT),
-    (`r, p.rep), (`p, mkConst astName), (`t, src), (`hp, prf)]
+  let thm ←
+    if let (some rep, true) := (p.rep, p.ei.isNone) then
+      mkRule ``ProgramCert.of_progCert [(`L, l.L), (`M, l.model), (`ℓ, l.lift),
+        (`γ, p.γ), (`iT, p.iT), (`oT, p.oT),
+        (`r, rep), (`p, mkConst astName), (`t, src), (`hp, prf)]
+    else
+      let ei ← match p.ei with
+        | some f => pure f
+        | none => withLocalDeclD `x (l.val (← mkAppM ``Subtype.val #[p.iT])) fun x => mkLambdaFVars #[x] x
+      mkRule ``ProgramCert'.of_progCert' [(`L, l.L), (`M, l.model), (`ℓ, l.lift),
+        (`γ, p.γ), (`iT, p.iT), (`oT, p.oT),
+        (`ei, ei), (`eo, p.eo), (`p, mkConst astName), (`t, src), (`hp, prf)]
   let thmTy ← instantiateMVars (← inferType thm)
   let thm ← mkLambdaFVars ps thm
   let thmTy ← mkForallFVars ps thmTy

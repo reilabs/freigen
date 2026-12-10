@@ -598,4 +598,11 @@ def ProgramCert {L : Language} {M : L.Model} (ℓ : Lift.{u, w} L M)
     (t : (i : M.V iTp.val) → Free ℓ.SrcOp γ (α i)) : Prop :=
   ∀ i, CompM.Corr ℓ.simSpec (ℓ.erase (r i)) (p.denote i) (t i)
 
+def ProgramCert' {L : Language} {M : L.Model} (ℓ : Lift.{u, w} L M)
+    {iTp oTp : L.DataTp} {γ : L.Ctx} {τ : Type} {α : τ → Type}
+    (ei : τ → M.V iTp.val) (eo : (a : τ) → α a → M.V oTp.val)
+    (p : ∀{V}, Program L γ iTp oTp V)
+    (t : (a : τ) → Free ℓ.SrcOp γ (α a)) : Prop :=
+  ∀ a, CompM.Corr ℓ.simSpec (eo a) (p.denote (ei a)) (t a)
+
 end Freigen.Ast

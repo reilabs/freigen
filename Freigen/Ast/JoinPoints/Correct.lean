@@ -33,4 +33,11 @@ theorem ProgramCert.joinPoints {M : L.Model} {ℓ : Lift.{u, w} L M}
     ProgramCert ℓ r (Program.joinPoints p) t :=
   fun i => (h i).of_eutt (Program.joinPoints_eutt hp i)
 
+theorem ProgramCert'.joinPoints {M : L.Model} {ℓ : Lift.{u, w} L M}
+    {τ : Type} {α : τ → Type} {ei : τ → M.V iT.val} {eo : (a : τ) → α a → M.V oT.val}
+    {p : ∀ {V : L.Tp → Type}, Program L γ iT oT V} {t : (a : τ) → Free ℓ.SrcOp γ (α a)}
+    (hp : Program.Wf p) (h : ProgramCert' ℓ ei eo p t) :
+    ProgramCert' ℓ ei eo (Program.joinPoints p) t :=
+  fun a => (h a).of_eutt (Program.joinPoints_eutt hp (ei a))
+
 end Freigen.Ast

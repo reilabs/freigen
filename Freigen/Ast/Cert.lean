@@ -121,6 +121,11 @@ def ProgCert {γ : L.Ctx} {γ' : Γ'} {iT oT : L.DataTp} {β : M.V iT.val → Ty
     (t : (i : M.V iT.val) → Free F γ' (β i)) : Prop :=
   ∀ i, Corr spec (eo i) (Prod.snd <$> Program.denote'.go i h p) (t i)
 
+def ProgCert' {γ : L.Ctx} {γ' : Γ'} {iT oT : L.DataTp} {τ : Type} {β : τ → Type} (h : Heap L M)
+    (p : Program L γ iT oT M.V) (ei : τ → M.V iT.val) (eo : (a : τ) → β a → M.V oT.val)
+    (t : (a : τ) → Free F γ' (β a)) : Prop :=
+  ∀ a, Corr spec (eo a) (Prod.snd <$> Program.denote'.go (ei a) h p) (t a)
+
 variable {spec} {γ : L.Ctx} {γ' : Γ'} {o : L.Tp} {h : Heap L M} {α : Type}
 
 theorem ContCert.mono {β β' : Type} {R : M.V o → α → Prop} {S : β' → β}
@@ -232,6 +237,14 @@ theorem match_tail {ts : List L.Tp} {v : M.V (.sum ts)} {bs : Branches L M.V γ 
     {s : Free F γ' α} (hb : ExprCert spec h (bs.select v) R s) :
     ExprCert spec h (.match v bs fun r => .ret r) R s := by
   simpa using «match» hb fun _ _ hR => ret hR
+
+theorem match_val {ts : List L.Tp} {out : L.Tp} {α' : Type} {Ri : M.V out → α' → Prop}
+    {v : M.V (.sum ts)} {bs : Branches L M.V γ out ts} {a : α'}
+    (hb : ExprCert spec h (bs.select v) Ri (pure a : Free F γ' α'))
+    {k : M.V out → Expr L M.V γ o} {tk : α' → Free F γ' α}
+    (hk : ∀ r b, Ri r b → ExprCert spec h (k r) R (tk b)) :
+    ExprCert spec h (.match v bs k) R (tk a) := by
+  simpa using «match» hb hk
 
 /-- A branch on a decidable proposition, computed by a builtin. Each branch is
 certified under its side of the condition, so the source's proofs about it
@@ -446,5 +459,42 @@ theorem ProgramCert.of_progCert {ℓ : Lift.{u, w} L M} {iT oT : L.DataTp}
     ProgramCert ℓ r p t := fun i => by
   rw [Program.denote_eq]
   exact hp i
+
+namespace ProgCert'
+
+variable {iT oT : L.DataTp} {τ : Type} {β : τ → Type}
+  {ei : τ → M.V iT.val} {eo : (a : τ) → β a → M.V oT.val}
+  {t : (a : τ) → Free F γ' (β a)}
+
+theorem main {body : M.V iT.val → Expr L M.V γ oT.val}
+    (hb : ∀ v a, v = ei a → ExprCert spec h (body v) (fun r b => r = eo a b) (t a)) :
+    ProgCert' spec h (.main body) ei eo t := by
+  intro a
+  rw [Program.denote'_go_main]
+  exact (hb (ei a) a rfl).corr
+
+theorem define {δ : L.Ctx} {δ' : Γ'} {inp out : L.Tp} {αi : Type} {αo : αi → Type}
+    {Ri : M.V inp → αi → Prop} {Ro : (y : αi) → M.V out → αo y → Prop}
+    {body : M.V (.fn inp out) → M.V inp → Expr L M.V δ out}
+    {src : (y : αi) → Free F δ' (αo y)}
+    (hb : ∀ r x y, Ri x y → ExprCert spec h (body r x) (Ro y) (src y))
+    {k : M.V (.fn inp out) → Program L γ iT oT M.V}
+    (hk : ∀ h' r, h ≤ h' → FnCert (γ := δ) spec h' r Ri Ro src →
+      ProgCert' spec h' (k r) ei eo t) :
+    ProgCert' spec h (.define body k) ei eo t := by
+  intro a
+  rw [Program.denote'_go_define]
+  have hle := Heap.le_alloc h fun f x => body f x
+  exact hk _ _ hle ⟨_, Program.lookup_define .., fun x y hxy => (hb _ x y hxy).mono hle⟩ a
+
+end ProgCert'
+
+theorem ProgramCert'.of_progCert' {ℓ : Lift.{u, w} L M} {iT oT : L.DataTp}
+    {τ : Type} {α : τ → Type} {ei : τ → M.V iT.val} {eo : (a : τ) → α a → M.V oT.val}
+    {p : ∀ {V}, Program L γ iT oT V} {t : (a : τ) → Free ℓ.SrcOp γ (α a)}
+    (hp : ProgCert' ℓ.simSpec (Heap.empty L M) p ei eo t) :
+    ProgramCert' ℓ ei eo p t := fun a => by
+  rw [Program.denote_eq]
+  exact hp a
 
 end Freigen.Ast
