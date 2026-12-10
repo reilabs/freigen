@@ -16,7 +16,7 @@ scoped infix :50 " ⟹ₚ " => IxPoly
 
 variable { I : Type ui } { O : Type uo}
 
-@[implicit_reducible] def Obj (F : I ⟹ₚ O) (X : I → Type w): O → Type _ :=
+abbrev Obj (F : I ⟹ₚ O) (X : I → Type w): O → Type _ :=
   fun o => Σ (p : F.Tag o), (a : F.Field o p) → X (F.Elem o p a)
 
 instance {I O} : CoeFun (I ⟹ₚ O) (fun _ => (X : I → Type w) → O → Type _) where

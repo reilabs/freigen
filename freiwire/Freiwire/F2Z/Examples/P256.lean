@@ -44,7 +44,7 @@ namespace Projective.Lazy
   rename_i x2 hx2 hx3 _ hcurve
   simp_all [Modular.Lazy.MulZModSpec,
     Modular.Lazy.AssertMulEqZModSpec, Modular.Lazy.evalZMod, Modular.Lazy.ofElem, Modular.Lazy.add,
-    Modular.Lazy.sub, Modular.Lazy.scale, base, Aux.curveB_intVal_eval]
+    Modular.Lazy.sub, Modular.Lazy.scale, Aux.curveB_intVal_eval]
   unfold OnCurveZModSpec
   dsimp
   linear_combination hcurve

@@ -149,7 +149,7 @@ theorem interpHint_eq (valuation : WF.Valuation) (body : Hint α) :
     cases scope with
     | constraint => trivial
     | hint =>
-      cases e with
+      cases e using Eff.casesHint with
       | fail out msg =>
         dsimp [motive]
         simp only [WF.interpHint, Free.interp_bind]
@@ -429,7 +429,7 @@ private theorem hintInterp_witgen (body : Hint α) :
     cases scope with
     | constraint => trivial
     | hint =>
-      cases e with
+      cases e using Eff.casesHint with
       | fail out msg =>
         dsimp [motive]
         simp only [WF.interpHint, Semantics.Witgen.runAt,

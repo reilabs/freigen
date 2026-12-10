@@ -48,7 +48,7 @@ namespace CSBuilder
 def fresh : StateM CSBuilder (LC Bool) := do
   modifyGet (fun s => ({ s.nextWit }, { s with nextWit := s.nextWit + 1 }))
 
-@[implicit_reducible] def NoMonad : Type → Type u := fun _ => PUnit
+def NoMonad : Type → Type u := fun _ => PUnit
 
 instance : Monad NoMonad where
   pure _ := PUnit.unit
@@ -132,7 +132,7 @@ theorem run'_extends {a : Circuit α} {s : CSBuilder} :
     | hint => trivial
     | constraint =>
       intro s
-      cases e with
+      cases e using Eff.casesConstraint with
       | assertR1C a b c =>
           simp [runAt, handler]
           apply Extends.trans (s₂ := {

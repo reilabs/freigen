@@ -48,11 +48,42 @@ inductive HintEff where
 
 end Eff
 
-@[implicit_reducible] def Eff : Eff.Scope → Type _
+def Eff : Eff.Scope → Type _
 | .constraint => Eff.ConstraintEff
 | .hint => Eff.HintEff
 
 namespace Eff
+
+@[match_pattern, reducible] def assertR1C (a b c : LC ℤ) : Eff .constraint :=
+  ConstraintEff.assertR1C a b c
+
+@[match_pattern, reducible] def f2z (a : LC Bool) : Eff .constraint :=
+  ConstraintEff.f2z a
+
+@[match_pattern, reducible] def hint (argTps : List WitnessSide)
+    (args : HList WitnessSide.denoteW argTps) (n : Nat) : Eff .constraint :=
+  ConstraintEff.hint argTps args n
+
+@[match_pattern, reducible] def fail (α : Type) (msg : String) : Eff .hint :=
+  HintEff.fail α msg
+
+/-- Case analysis on a constraint effect, in terms of the constructors above. -/
+@[elab_as_elim] def casesConstraint {motive : Eff .constraint → Sort _} (e : Eff .constraint)
+    (assertR1C : ∀ a b c, motive (assertR1C a b c))
+    (f2z : ∀ a, motive (f2z a))
+    (hint : ∀ argTps args n, motive (hint argTps args n)) :
+    motive e :=
+  match e with
+  | .assertR1C a b c => assertR1C a b c
+  | .f2z a => f2z a
+  | .hint argTps args n => hint argTps args n
+
+/-- Case analysis on a hint effect, in terms of the constructors above. -/
+@[elab_as_elim] def casesHint {motive : Eff .hint → Sort _} (e : Eff .hint)
+    (fail : ∀ α msg, motive (fail α msg)) :
+    motive e :=
+  match e with
+  | .fail α msg => fail α msg
 
 instance : Freigen.Eff.Spec (Γ := Eff.Scope) Eff where
   output := fun

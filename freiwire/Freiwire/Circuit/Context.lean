@@ -53,7 +53,7 @@ class Context (P : Nat) where
   [certLogic : CertLogic Cert]
   [certSubsingleton : ∀ A, Subsingleton (Cert A)]
 
-attribute [implicit_reducible]
+attribute [instance_reducible]
   Context.addGroupW
   Context.moduleW
   Context.certLogic

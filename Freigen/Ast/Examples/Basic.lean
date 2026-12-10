@@ -70,7 +70,7 @@ abbrev Tag : Scope → Type
 
 /-- The test language has no base types or primitives, so its model is
 trivial. -/
-@[implicit_reducible] def model : language.Model where
+def model : language.Model where
   denote := nofun
   prim := nofun
 

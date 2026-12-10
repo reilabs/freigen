@@ -303,7 +303,7 @@ private theorem interp_runAt {a : Circuit α} {s sf : Semantics.CSBuilder}
     | hint => trivial
     | constraint =>
       intro s sf wit Q hext hsat hwp
-      cases e with
+      cases e using Eff.casesConstraint with
       | assertR1C a b c =>
           simp [Semantics.CSBuilder.runAt, Semantics.CSBuilder.handler,
             interp, handler] at hext hwp ⊢

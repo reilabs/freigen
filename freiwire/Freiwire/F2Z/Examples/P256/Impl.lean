@@ -28,12 +28,14 @@ def baseModulus : Nat :=
 def scalarModulus : Nat :=
   0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551
 
-@[implicit_reducible] def base : Params 256 where
+def base : Params 256 where
   modulus := baseModulus
   bitsPositive := by omega
   positive := by native_decide
   fits := by native_decide
   lowerHalf := by native_decide
+
+theorem base_modulus : base.modulus = baseModulus := rfl
 
 def scalar : Params 256 where
   modulus := scalarModulus

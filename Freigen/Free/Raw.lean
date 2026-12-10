@@ -3,7 +3,7 @@ import Freigen.Eff
 
 namespace Freigen
 
-@[implicit_reducible] def RawFree
+abbrev RawFree
     {Γ : Type c} (E : Γ → Type u) [Eff.Spec.{_, u, v} E]
     (γ : Γ) (α : Type v) : Type _ :=
   IxPoly.W (Eff.Step Γ E) (γ, α)
@@ -44,9 +44,10 @@ private theorem bind_pure_law
   induction x with
   | mk i p children ih =>
     cases p
-    · simp [bind, IxPoly.W.roll, Eff.Step.ret]
-      ext field
-      cases field
+    · simp only [bind, IxPoly.W.roll, Eff.Step.ret]
+      congr 1
+      funext field
+      nomatch field
     · simp only [bind]
       congr 2
       ext field

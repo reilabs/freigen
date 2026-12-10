@@ -37,7 +37,7 @@ def NodeTag.elem {Γ : Type c} {T : Γ → Type u} {γ} [s : Spec T] {α : Type 
   | Sum.inl _ => (γ, α)
   | Sum.inr ⟨o, _⟩ => (s.blockCtx γ e o, s.blockOutputs γ e o)
 
-@[implicit_reducible] def NoEff {Γ : Type c} : Γ → Type u := fun _ => PEmpty
+def NoEff {Γ : Type c} : Γ → Type u := fun _ => PEmpty
 
 instance {Γ : Type c} : Spec (@NoEff Γ) where
   output := nofun
@@ -46,9 +46,17 @@ instance {Γ : Type c} : Spec (@NoEff Γ) where
   blockInputs := nofun
   blockOutputs := nofun
 
-@[implicit_reducible] def Sum {Γ : Type c} (T₁ T₂ : Γ → Type u) : Γ → Type u := fun γ => T₁ γ ⊕ T₂ γ
+def Sum {Γ : Type c} (T₁ T₂ : Γ → Type u) : Γ → Type u := fun γ => T₁ γ ⊕ T₂ γ
 
 infixr:65 " ⊕ₑ " => Sum
+
+@[match_pattern, reducible] def Sum.inl {Γ : Type c} {T₁ T₂ : Γ → Type u} {γ : Γ} (e : T₁ γ) :
+    (T₁ ⊕ₑ T₂) γ :=
+  _root_.Sum.inl e
+
+@[match_pattern, reducible] def Sum.inr {Γ : Type c} {T₁ T₂ : Γ → Type u} {γ : Γ} (e : T₂ γ) :
+    (T₁ ⊕ₑ T₂) γ :=
+  _root_.Sum.inr e
 
 instance sumInst {Γ : Type c} {T₁ T₂ : Γ → Type u}
     [Spec T₁] [Spec T₂] : Spec (T₁ ⊕ₑ T₂) where
@@ -99,14 +107,14 @@ def Has.out {Γ} {α β : Γ → Type u} {γ : Γ} [Spec α] [Spec β] [r: Has �
   | Has.inr _, Sum.inl _ => none
   | Has.inr _, Sum.inr a => Has.out a
 
-@[implicit_reducible] def Step (Γ : Type c) (T : Γ → Type u) [Spec T] :
+def Step (Γ : Type c) (T : Γ → Type u) [Spec T] :
     IxPoly.Endo (Γ × Type v) where
   Tag := fun i => NodeTag Γ T i.1 i.2
   Field := fun _ n => n.fields
   Elem := fun _ n p => n.elem p
 
 structure TauCarrier : Type v
-@[implicit_reducible] def Tau {Γ : Type c} : Γ → Type v := fun _ => TauCarrier
+def Tau {Γ : Type c} : Γ → Type v := fun _ => TauCarrier
 
 instance tauSpec {Γ : Type c} : Spec (Tau (Γ := Γ)) where
   output := fun _ _ => PUnit
@@ -116,7 +124,7 @@ instance tauSpec {Γ : Type c} : Spec (Tau (Γ := Γ)) where
   blockOutputs := nofun
 
 structure FailCarrier : Type v
-@[implicit_reducible] def Fail {Γ : Type c} : Γ → Type v := fun _ => FailCarrier
+def Fail {Γ : Type c} : Γ → Type v := fun _ => FailCarrier
 
 instance failSpec {Γ : Type c} : Spec (Fail (Γ := Γ)) where
   output := fun _ _ => PEmpty
@@ -132,8 +140,8 @@ def op {Γ E α Y} {γ : Γ} [s: Spec E] (e : E γ)
     (blocks : (t : s.blockTag γ e) → s.blockInputs γ e t → Y (s.blockCtx γ e t, s.blockOutputs γ e t))
     (k : (o : s.output γ e) → Y (γ, α)) : Step Γ E Y (γ, α) :=
   ⟨.op e, fun
-    | Sum.inl o => k o
-    | Sum.inr ⟨t, i⟩ => blocks t i
+    | _root_.Sum.inl o => k o
+    | _root_.Sum.inr ⟨t, i⟩ => blocks t i
   ⟩
 
 def Has.lowerBlockTag
@@ -272,14 +280,6 @@ theorem map_ret
   ext a; cases a
 
 
-
--- @[simp]
--- theorem map_fail {E} {Y Z : Type _ → Type _} {f : (α : Type _) → Y α → Z α} {α : Type _}:
---     IxPoly.map (F := Step E) f α (Step.fail) = Step.fail := by
---   simp only [IxPoly.map, fail]
---   congr 1
---   ext a; cases a
-
 @[simp]
 theorem map_op
     {Γ : Type c} {E : Γ → Type u} [h : Spec E]
@@ -330,10 +330,27 @@ theorem map_tau
     {γ : Γ} {α : Type v} {x : Y (γ, α)} :
     IxPoly.map (F := Step Γ E) f (γ, α) (Step.tau x) =
       Step.tau (f (γ, α) x) := by
-  simp only [tau, map_hasOp]
+  unfold tau
+  rw [map_hasOp (F := Tau) f (TauCarrier.mk : Tau γ)]
   congr 1
-  ext a
-  cases a
+  funext t
+  nomatch t
+
+@[simp]
+theorem map_fail
+    {Γ : Type c} {E : Γ → Type u}
+    [Spec E] [Has Fail E]
+    {Y : Γ × Type v → Type w} {Z : Γ × Type v → Type z}
+    {f : (i : Γ × Type v) → Y i → Z i}
+    {γ : Γ} {α : Type v} :
+    IxPoly.map (F := Step Γ E) f (γ, α) Step.fail = Step.fail := by
+  unfold fail
+  rw [map_hasOp (F := Fail) f (FailCarrier.mk : Fail γ)]
+  congr 1
+  · funext t
+    nomatch t
+  · funext o
+    nomatch o
 
 end Step
 
