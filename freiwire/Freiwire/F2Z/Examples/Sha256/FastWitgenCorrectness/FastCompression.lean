@@ -102,12 +102,12 @@ theorem ScheduleArrayRel.push (h : ScheduleArrayRel schedule count values)
       subst i
       rw [getElem!_pos (values.set count next hcount) count (by omega)]
       rw [Vector.getElem_set]
-      simp only [ite_eq_left rfl]
+      simp only []
       exact hvalue
 
 def BlockArrayRel (blocks : Array UInt32) (block : Nat)
     (values : Vector (BitVec 32) 16) : Prop :=
-  ∀ i (hi : i < 16), blocks[block * 16 + i]!.toBitVec = values[i]!
+  ∀ i (_hi : i < 16), blocks[block * 16 + i]!.toBitVec = values[i]!
 
 theorem initialScheduleRange_rel (blocks : Array UInt32) (block start len : Nat)
     (hbound : start + len ≤ 16) (hblock : BlockArrayRel blocks block mv)
@@ -150,7 +150,7 @@ theorem initialScheduleWords_rel (blocks : Array UInt32) (block : Nat)
   simpa using
     (initialScheduleRange_rel blocks block 0 16 (by omega) hblock
       (schedule := Array.mkEmpty 64) (values := default)
-      (by constructor <;> simp [ScheduleArrayRel]))
+      (by constructor <;> simp []))
 
 def WorkingState.toRoundState (working : WorkingState) :
     RoundState (BitVec 32) :=
@@ -222,7 +222,7 @@ theorem UInt32.toNat_eq_of_toBitVec_eq {x : UInt32} {value : BitVec 32}
 theorem UInt64.toUInt32_toBitVec (x : UInt64) :
     x.toUInt32.toBitVec = BitVec.ofNat 32 x.toNat := by
   rw [BitVec.toNat_eq]
-  simp [UInt64.toNat_toUInt32]
+  simp []
 
 def fastScheduleWide (schedule : Array UInt32) (i : Nat) : UInt64 :=
   schedule[i - 16]!.toUInt64 +
@@ -545,7 +545,7 @@ theorem finishCompression_hash (state : HashState) (working : WorkingState)
     exact finishBV_get state.toVector working.toRoundState ⟨i, hi⟩]
   interval_cases i <;>
     simp [finishCompression, HashState.toVector, WorkingState.toRoundState,
-      roundVector, UInt64.toUInt32_toBitVec, uint64Sum2_toNat]
+      roundVector]
 
 theorem finishCompression_refines (state : HashState) (working : WorkingState)
     (hbuilder : BuilderRefines builder witState.bools.toList) :

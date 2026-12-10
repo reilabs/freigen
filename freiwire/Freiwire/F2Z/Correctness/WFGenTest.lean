@@ -23,7 +23,7 @@ theorem fromWord_wfgen_test :
       (left right : Vector (LC ℤ) n) =>
       (∀ i : Fin n, LCEq leftVal.int rightVal.int left[i] right[i])
   all_goals wfgen'
-  all_goals grind
+  grind
 
 example :
     GadgetSpec

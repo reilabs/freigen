@@ -8,7 +8,7 @@ package freiwire where
   allowNonModules := true
 
 require freigen from ".."
-require "leanprover-community" / "mathlib"
+require "leanprover-community" / "mathlib" @ git "v4.37.0-rc2"
 
 @[default_target]
 lean_lib Freiwire where

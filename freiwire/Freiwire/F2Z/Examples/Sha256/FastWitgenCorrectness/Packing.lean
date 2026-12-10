@@ -39,7 +39,7 @@ theorem uint64PrefixBits_eq_natBits (x : UInt64) (width : Nat) :
   intro i hi1 hi2
   have hi : i < width := by simpa using hi1
   rw [uint64PrefixBits_getElem x width i hi]
-  simp [uint64PrefixBits, natBits, BitVec.getLsbD,
+  simp [natBits, BitVec.getLsbD,
     UInt64.toNat_toBitVec]
 
 theorem uint64CleanAbove_of_lt (x : UInt64) {width : Nat}
@@ -140,7 +140,7 @@ theorem uint64PrefixBits_completed_full (pending value : UInt64)
     rw [uint64PrefixBits_getElem _ _ _ (by omega)]
 
 theorem uint64_completed_clean (pending value : UInt64) (p width : Nat)
-    (hp : p < 64) (htotal : p + width < 64)
+    (hp : p < 64) (_htotal : p + width < 64)
     (hpending : UInt64CleanAbove pending p)
     (hvalue : UInt64CleanAbove value width) :
     UInt64CleanAbove (pending ||| (value <<< UInt64.ofNat p)) (p + width) := by

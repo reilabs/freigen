@@ -115,7 +115,8 @@ The macro rejects constructs that ordinary source code produces:
   The dependent form is supported, so `ite` on a decidable proposition can
   be certified as `dite` with constant branches.
 - **Destructuring / `match`**, at least on products (and on `Bool`/`Option`
-  if F2Z sources need them).
+  if F2Z sources need them). The AST has n-ary sums and `Expr.match`
+  (#31), so this is lifter work only.
 - **Join points with several arguments**, which come from `let mut` before
   a branch. The `do` elaborator gives them as curried functions: a unit
   `__r`, then one argument per mutable variable (`fun __r a b => …`, called

@@ -300,11 +300,10 @@ theorem ofElems_valid {P : P256.Projective} (hP : P.Valid ρ) :
   case vc48 => exact 3
   case vc52 => exact 2
   case vc56 => exact 1
-  all_goals first
+  all_goals try first
     | with_reducible exact hP'
     | with_reducible assumption
     | simpa using hP'
-    | skip
   rename Fin 16 => i
   fin_cases i <;>
     dsimp only [Fin.isValue, Fin.getElem_fin, Vector.getElem_mk,

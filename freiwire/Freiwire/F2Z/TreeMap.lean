@@ -42,7 +42,7 @@ private theorem getValue?_foldl_mergeStep (f : β → β → β) (k : α)
       subst pk
       have hk : getValue? k l = none := getValue?_eq_none.mpr hp
       cases getValue? k l₁ <;> simp [hk, Option.merge]
-    · simp [hpk, Option.merge]
+    · simp [Option.merge]
 
 universe w
 
@@ -169,9 +169,9 @@ private theorem get?_mergeWith [TransCmp cmp] [LawfulEqCmp cmp]
     (f : β → β → β) (t₁ t₂ : DTreeMap α (fun _ => β) cmp) (k : α) :
     get? (mergeWith (fun _ => f) t₁ t₂) k =
       Option.merge f (get? t₁ k) (get? t₂ k) := by
-  letI : Ord α := ⟨cmp⟩
-  letI : BEq α := beqOfOrd
-  letI : LawfulBEq α := inferInstance
+  let : Ord α := ⟨cmp⟩
+  let : BEq α := beqOfOrd
+  let : LawfulBEq α := inferInstance
   cases t₁ with
   | mk i₁ h₁ =>
     cases t₂ with
@@ -199,9 +199,9 @@ private theorem foldMap_mergeWith [TransCmp cmp] [LawfulEqCmp cmp]
         (fun acc k v => acc + φ k v) 0 =
       t₁.foldl (fun acc k v => acc + φ k v) 0 +
         t₂.foldl (fun acc k v => acc + φ k v) 0 := by
-  letI : Ord α := ⟨cmp⟩
-  letI : BEq α := beqOfOrd
-  letI : LawfulBEq α := inferInstance
+  let : Ord α := ⟨cmp⟩
+  let : BEq α := beqOfOrd
+  let : LawfulBEq α := inferInstance
   cases t₁ with
   | mk i₁ h₁ =>
     cases t₂ with

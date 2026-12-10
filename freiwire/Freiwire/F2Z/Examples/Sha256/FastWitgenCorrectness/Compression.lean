@@ -160,7 +160,7 @@ theorem runAt_structuredWitgen (state : Witgen.State)
     rw [Freiwire.F2Z.Vector.mapM_eq_ofFnM]
     rw [Witgen.runAt_bind, StateT.run_bind, runAt_ofFnM_fromWord]
     rw [Option.bind_eq_bind, Option.bind_some]
-    simp only [Prod.fst, Prod.snd]
+    simp only []
     rw [Witgen.runAt_bind, StateT.run_bind]
     rw [Witgen.runAt_forIn'_list]
     change StateT.run

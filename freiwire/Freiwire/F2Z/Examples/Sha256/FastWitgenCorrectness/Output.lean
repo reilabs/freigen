@@ -92,7 +92,8 @@ theorem packMessageWordLoop_refines
       change PackWordRel
         (packMessageWordLoop message base (bit + 1) remaining packed')
         message base (bit + (remaining + 1))
-      convert ih (bit := bit + 1) (packed := packed') (by omega) hpacked' using 1 <;> omega
+      convert ih (bit := bit + 1) (packed := packed') (by omega) hpacked' using 1
+      omega
 
 theorem packMessageWordLoop_final_bit
     (message : Vector Bool sha2562KBMessageBits) (base bit : Nat)
