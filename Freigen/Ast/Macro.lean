@@ -805,6 +805,7 @@ structure Ctx where
   unfoldable : Array Name
   /-- Whether the lift is the identity, over the language's own operations. -/
   identity : Bool
+  comptimeDepth : Nat := 0
 
 abbrev M := ReaderT Ctx MetaM
 
@@ -835,6 +836,53 @@ def isAtom (x : Lean.Expr) : M Bool := return (← read).atoms.contains x.consum
 
 def withAtom (x : Lean.Expr) (k : M α) : M α :=
   withReader (fun c => { c with atoms := c.atoms.push x }) k
+
+def capturedRuntimeVar (e : Lean.Expr) : M (Option Lean.Expr) := do
+  let e ← instantiateMVars e
+  let c ← read
+  for a in c.atoms do
+    if e.containsFVar a.fvarId! then return some a
+  for g in c.ghosts do
+    if e.containsFVar g.var.fvarId! then return some g.var
+  return none
+
+def checkComptimeArg (fnName paramName : Name) (arg : Lean.Expr) : M Unit := do
+  if let some v ← capturedRuntimeVar arg then
+    throwError "lift: comptime argument `{paramName}` of `{fnName}`{indentExpr arg}\n\
+      depends on runtime variable `{v}`"
+
+structure ComptimeCall where
+  fn : Name
+  comptimeArgs : Array (Name × Lean.Expr)
+  runtimeArgs : Array (Nat × Lean.Expr × Lean.Expr)
+
+def analyzeComptimeCall (c : Name) (args : Array Lean.Expr) :
+    MetaM (Option ComptimeCall) := do
+  let ci ← getConstInfo c
+  unless ci.value?.isSome do return none
+  if ← isMatcher c then return none
+  let mut ty := ci.type
+  let mut comptimeArgs := #[]
+  let mut runtimeArgs := #[]
+  for i in [:args.size] do
+    if !ty.isForall then
+      ty ← whnfR ty
+    let .forallE n d b bi := ty | return none
+    if d.consumeMData.isAppOf ``Comptime then
+      comptimeArgs := comptimeArgs.push (n, args[i]!)
+    else if bi.isExplicit then
+      runtimeArgs := runtimeArgs.push (i, d, args[i]!)
+    ty := b.instantiate1 args[i]!
+  if comptimeArgs.isEmpty then return none
+  return some { fn := c, comptimeArgs, runtimeArgs }
+
+def coreLitTp? (l : Lang) (ty : Lean.Expr) : MetaM (Option Lean.Expr) := do
+  let ty ← whnf ty
+  match ty.getAppFn.constName?, ty.getAppArgs with
+  | some ``BitVec, #[n] => return some (mkApp (l.dataC ``DataTp.int) n)
+  | some ``Bool, #[] => return some (l.dataC ``DataTp.bool)
+  | some ``PUnit, #[] => return some (l.dataC ``DataTp.unit)
+  | _, _ => return none
 
 /-- Whether source values of type `ty` are AST values themselves. -/
 def isObj (ty : Lean.Expr) : M Bool := do
@@ -1098,6 +1146,15 @@ partial def trComp (s γ o R : Lean.Expr) : M Lean.Expr := do
     -- Monadic padding: binding a return is definitionally its continuation.
     if x.isAppOfArity ``Pure.pure 4 then
       return ← trComp (mkApp as[5]! x.appArg!) γ o R
+    if let .letE n ty v b nd := x then
+      let b' := mkAppN f ((as.map (·.liftLooseBVars 0 1)).set! 4 b)
+      return ← trComp (.letE n ty v b' nd) γ o R
+    if x.isAppOfArity ``Bind.bind 6 then
+      let xAs := x.getAppArgs
+      let k' ← withLocalDeclD `y xAs[2]! fun y => do
+        mkLambdaFVars #[y] (mkAppN f (as.set! 4 (mkApp xAs[5]! y).headBeta))
+      let flat := mkAppN x.getAppFn ((xAs.set! 3 as[3]!).set! 5 k')
+      return ← trComp flat γ o R
     let as := as.set! 5 (dropDeadLets as[5]!)
     return ← trHead x (some as[5]!) (mkAppN f <| as.set! 4 ·) γ o R
   trHead s none id γ o R
@@ -1128,6 +1185,12 @@ partial def trHead (x : Lean.Expr) (cont : Option Lean.Expr) (rebuild : Lean.Exp
     (γ o R : Lean.Expr) : M Lean.Expr := do
   let x := x.consumeMData.headBeta
   let f := x.getAppFn
+  let comptimeInfo ← match f.constName? with
+    | some c => analyzeComptimeCall c x.getAppArgs
+    | none => pure none
+  if let some info := comptimeInfo then
+    for (n, a) in info.comptimeArgs do
+      checkComptimeArg info.fn n a
   if (← read).wrappers.any f.isConstOf then
     let some x' ← unfoldDefinition? x | unsupported "operation wrapper" x
     return ← trHead x' cont rebuild γ o R
@@ -1139,23 +1202,76 @@ partial def trHead (x : Lean.Expr) (cont : Option Lean.Expr) (rebuild : Lean.Exp
     | _ => true
   for e in entries do
     if let some p ← applyEntry e x rebuild cont γ o R then return p
+  if let some info := comptimeInfo then
+    let l := (← read).lang
+    for (i, ty, arg) in info.runtimeArgs do
+      if (← isObjType l ty) && !(← isAtom arg) then
+        let swap (y : Lean.Expr) := rebuild (mkAppN f (x.getAppArgs.set! i y))
+        return ← bindValue arg swap γ o R
+    let depth := (← read).comptimeDepth
+    if depth >= 64 then
+      throwError "lift: exceeded comptime specialization depth unfolding `{info.fn}`{indentExpr x}"
+    let some x' ← unfoldDefinition? x | unsupported "comptime helper" x
+    return ← withReader (fun c => { c with comptimeDepth := depth + 1 })
+      (trComp (rebuild x') γ o R)
   noMatch entries x
   if let some c := f.constName? then
     if ← isMatcher c then
+      if (← capturedRuntimeVar x).isNone then
+        if let .reduced x' ← reduceMatcher? x then
+          return ← trComp (rebuild x') γ o R
       throwError "lift: pattern matching (including destructuring) is not supported{indentExpr x}"
     throwError "lift: call to `{c}`, which is neither a listed helper nor an operation{indentExpr x}"
   unsupported "construct" x
+
+partial def bindClosedLit (v : Lean.Expr) (rebuild : Lean.Expr → Lean.Expr) (γ o R : Lean.Expr) :
+    M (Option Lean.Expr) := do
+  let v ← instantiateMVars v
+  if v.hasFVar || v.hasExprMVar then return none
+  let l := (← read).lang
+  let some tp ← coreLitTp? l (← inferType v) | return none
+  let r ← RuleInst.new ``ExprCert.lit
+  setBase r γ o R
+  r.set `tp tp
+  r.set `v v
+  r.set `t (rebuild v)
+  concludeIn r γ o R
+  setRels r
+  return some (← bindLet r v rebuild γ o R)
 
 /-- Bind the value `v` to a variable, then continue with `rebuild` applied to
 it. -/
 partial def bindValue (v : Lean.Expr) (rebuild : Lean.Expr → Lean.Expr) (γ o R : Lean.Expr) :
     M Lean.Expr := do
-  let v := v.consumeMData
-  let mut entries := (← entriesFor v.getAppFn).filter (·.isValue)
+  let v := v.consumeMData.headBeta
+  let f := v.getAppFn
+  let comptimeInfo ← match f.constName? with
+    | some c => analyzeComptimeCall c v.getAppArgs
+    | none => pure none
+  if let some info := comptimeInfo then
+    for (n, a) in info.comptimeArgs do
+      checkComptimeArg info.fn n a
+  let mut entries := (← entriesFor f).filter (·.isValue)
   if let some xs := vecLitElems? v then
     entries := entries.push (← vecLitEntry (← read).lang xs.size)
   for e in entries do
     if let some p ← applyEntry e v rebuild none γ o R then return p
+  if let some info := comptimeInfo then
+    let l := (← read).lang
+    for (i, ty, arg) in info.runtimeArgs do
+      if (← isObjType l ty) && !(← isAtom arg) then
+        let swap (y : Lean.Expr) := rebuild (mkAppN f (v.getAppArgs.set! i y))
+        return ← bindValue arg swap γ o R
+    if info.runtimeArgs.isEmpty then
+      if let some p ← bindClosedLit v rebuild γ o R then return p
+    let depth := (← read).comptimeDepth
+    if depth >= 64 then
+      throwError "lift: exceeded comptime specialization depth unfolding `{info.fn}`{indentExpr v}"
+    let some v' ← unfoldDefinition? v | unsupported "comptime helper" v
+    return ← withReader (fun c => { c with comptimeDepth := depth + 1 })
+      (bindValue v'.headBeta rebuild γ o R)
+  if (← capturedRuntimeVar v).isNone then
+    if let some p ← bindClosedLit v rebuild γ o R then return p
   noMatch entries v
   unsupported "value" v
 

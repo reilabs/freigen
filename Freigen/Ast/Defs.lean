@@ -9,6 +9,12 @@ import Std.Data.ExtHashMap.Lemmas
 
 namespace Freigen.Ast
 
+abbrev Comptime (α : Type u) : Type u := α
+
+syntax:30 "comptime " term:30 : term
+macro_rules
+  | `(comptime $ty) => `(Freigen.Ast.Comptime $ty)
+
 /-- Object-language types, over a language's base types `B`. Integers are
 `n`-bit patterns with no sign (`BitVec n`), which the operations read as they
 say. -/
