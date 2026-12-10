@@ -48,6 +48,18 @@ theorem Builtin.denote_arrGet {a : L.Tp} {xs : Array (M.V a)} {i : BitVec 32}
       some (xs[i.toNat]'h) := by
   simp [Builtin.denote, h]
 
+theorem Builtin.denote_vecGet {a : L.Tp} {n : Nat} {v : Vector (M.V a) n} {i : BitVec 32}
+    (h : i.toNat < n) :
+    Builtin.denote M (.vecGet (a := a) n) (h![v, i] : HList M.V [.vec n a, .int 32]) =
+      some (v[i.toNat]'h) := by
+  simp [Builtin.denote, h]
+
+theorem Builtin.denote_vecSet {a : L.Tp} {n : Nat} {v : Vector (M.V a) n} {i : BitVec 32}
+    {x : M.V a} (h : i.toNat < n) :
+    Builtin.denote M (.vecSet (a := a) n)
+      (h![v, i, x] : HList M.V [.vec n a, .int 32, a]) = some (v.set i.toNat x h) := by
+  simp [Builtin.denote, h]
+
 theorem Builtin.denote_arrSet {a : L.Tp} {xs : Array (M.V a)} {i : BitVec 32} {x : M.V a}
     (h : i.toNat < xs.size) :
     Builtin.denote M (.arrSet (a := a)) (h![xs, i, x] : HList M.V [.array a, .int 32, a]) =
@@ -200,6 +212,23 @@ theorem ite_tail {c : Bool} {t e : Expr L M.V γ o} {st se : Free F γ' α}
     ExprCert spec h (.ite c t e fun v => .ret v) R (if c then st else se) := by
   simpa using ite ht he fun _ _ hR => ret hR
 
+/-- A match, by the branch its scrutinee selects. -/
+theorem «match» {ts : List L.Tp} {out : L.Tp} {α' : Type} {Ri : M.V out → α' → Prop}
+    {v : M.V (.sum ts)} {bs : Branches L M.V γ out ts} {s : Free F γ' α'}
+    (hb : ExprCert spec h (bs.select v) Ri s)
+    {k : M.V out → Expr L M.V γ o} {tk : α' → Free F γ' α}
+    (hk : ∀ r a, Ri r a → ExprCert spec h (k r) R (tk a)) :
+    ExprCert spec h (.match v bs k) R (s >>= tk) := by
+  intro h' hle β β' S K tK hK
+  rw [Expr.denote_match]
+  simp only [bind_assoc]
+  exact .tick (hb h' hle _ _ _ (cont hk hle hK))
+
+theorem match_tail {ts : List L.Tp} {v : M.V (.sum ts)} {bs : Branches L M.V γ o ts}
+    {s : Free F γ' α} (hb : ExprCert spec h (bs.select v) R s) :
+    ExprCert spec h (.match v bs fun r => .ret r) R s := by
+  simpa using «match» hb fun _ _ hR => ret hR
+
 /-- A branch on a decidable proposition, computed by a builtin. Each branch is
 certified under its side of the condition, so the source's proofs about it
 are available in both certificates. -/
@@ -326,6 +355,48 @@ theorem app_tail {inp : L.Tp} {αi : Type} {αo : αi → Type} {Ri : M.V inp �
     {x : M.V inp} {y : αi} (hxy : Ri x y) :
     ExprCert spec h (.app f x fun v => .ret v : Expr L M.V γ o) (Ro y) (src y) := by
   simpa using app hf hxy fun _ _ hR => ret hR
+
+/-- Calls to a pure definition `g`: its body returns `g y`, so the continuation is certified
+at that value, and the source's facts about it stay available. -/
+theorem appPure {inp out : L.Tp} {αi : Type} {Ri : M.V inp → αi → Prop} {g : αi → M.V out}
+    {f : M.V (.fn inp out)}
+    (hf : FnCert (γ := γ) spec h f Ri (fun y v a => v = a ∧ a = g y)
+      (fun y => (pure (g y) : Free F γ' _)))
+    {x : M.V inp} {y : αi} (hxy : Ri x y) {k : M.V out → Expr L M.V γ o} {t : Free F γ' α}
+    (hk : ExprCert spec h (k (g y)) R t) :
+    ExprCert spec h (.app f x k) R t := by
+  have := app hf hxy (tk := fun _ => t) fun v a ⟨hv, ha⟩ => by subst hv ha; exact hk
+  simpa using this
+
+/-- A constant `g ()`: a pure definition of `()`. -/
+theorem appConst {out : L.Tp} {g : Unit → M.V out} {f : M.V (.fn .unit out)}
+    (hf : FnCert (γ := γ) spec h f (fun x y => x = y) (fun y v a => v = a ∧ a = g y)
+      (fun y => (pure (g y) : Free F γ' _)))
+    {k : M.V out → Expr L M.V γ o} {t : Free F γ' α} (hk : ExprCert spec h (k (g ())) R t) :
+    ExprCert spec h (.lit .unit () fun u => .app f u k) R t :=
+  lit (appPure hf rfl hk)
+
+/-- A vector access at a natural number (`v[0]`): the index as an `int 32`
+literal, then `vecGet`. -/
+theorem vecGetNat {a : L.Tp} {n i : Nat} {hi : i < n} {v : Vector (M.V a) n}
+    (hb : Builtin.denote M (.vecGet (a := a) n)
+      (h![v, BitVec.ofNat 32 i] : HList M.V [.vec n a, .int 32]) = some (v[i]'hi))
+    {k : M.V a → Expr L M.V γ o} {t : Free F γ' α}
+    (hk : ExprCert spec h (k (v[i]'hi)) R t) :
+    ExprCert spec h (.lit (.int 32) (BitVec.ofNat 32 i) fun j =>
+      .builtin (.vecGet n) h![v, j] k) R t :=
+  lit (builtin hb hk)
+
+/-- A vector update at a natural number (`v.set 0 x`): the index as an `int 32`
+literal, then `vecSet`. -/
+theorem vecSetNat {a : L.Tp} {n i : Nat} {hi : i < n} {v : Vector (M.V a) n} {x : M.V a}
+    (hb : Builtin.denote M (.vecSet (a := a) n)
+      (h![v, BitVec.ofNat 32 i, x] : HList M.V [.vec n a, .int 32, a]) = some (v.set i x hi))
+    {k : M.V (.vec n a) → Expr L M.V γ o} {t : Free F γ' α}
+    (hk : ExprCert spec h (k (v.set i x hi)) R t) :
+    ExprCert spec h (.lit (.int 32) (BitVec.ofNat 32 i) fun j =>
+      .builtin (.vecSet n) h![v, j, x] k) R t :=
+  lit (builtin hb hk)
 
 end ExprCert
 

@@ -17,18 +17,19 @@ namespace Freigen.Ast.Examples
 /--
 info: (program
   (main main (v0 bool) (int 32)
-    (let f1 (fun (v2 unit) (let v3 (lit (int 32) 3)) (ret v3)))
-    (let v4
+    (let f1 (fn unit (int 32))
+      (fun (v2 unit) (let v3 (int 32) (lit 3)) (ret v3)))
+    (let v4 (int 32)
       (if v0
         (do
-          (let v5 (lit (int 32) 1))
-          (let v6 (op print v5))
-          (let v7 (app f1 v6))
+          (let v5 (int 32) (lit 1))
+          (let v6 unit (op print v5))
+          (let v7 (int 32) (app f1 v6))
           (ret v7))
         (do
-          (let v8 (lit (int 32) 2))
-          (let v9 (op print v8))
-          (let v10 (app f1 v9))
+          (let v8 (int 32) (lit 2))
+          (let v9 unit (op print v8))
+          (let v10 (int 32) (app f1 v9))
           (ret v10))))
     (ret v4)))
 -/
@@ -38,11 +39,11 @@ info: (program
 /--
 info: (program
   (main main (v0 bool) (int 32)
-    (let v1
+    (let v1 unit
       (if v0
-        (do (let v2 (lit (int 32) 1)) (let v3 (op print v2)) (ret v3))
-        (do (let v4 (lit (int 32) 2)) (let v5 (op print v4)) (ret v5))))
-    (let v6 (lit (int 32) 3))
+        (do (let v2 (int 32) (lit 1)) (let v3 unit (op print v2)) (ret v3))
+        (do (let v4 (int 32) (lit 2)) (let v5 unit (op print v4)) (ret v5))))
+    (let v6 (int 32) (lit 3))
     (ret v6)))
 -/
 #guard_msgs in #eval IO.println (Program.joinPoints liftedBranch.ast).pretty
@@ -52,27 +53,40 @@ info: (program
 /--
 info: (program
   (main main (v0 (int 32)) (int 32)
-    (let f1
+    (let f1 (fn unit (int 32))
       (fun (v2 unit)
-        (let v3 (op hint v0 (block body (v4) (let v5 (bvMul v4 v4)) (ret v5))))
-        (let f6 (fun (v7 unit) (ret v3)))
-        (let v8 (lit (int 32) 100))
-        (let v9 (bvULt v3 v8))
-        (let v10
+        (let v3 (int 32)
+          (op hint v0
+            (block body hint (v4 (int 32))
+              (let v5 (int 32) (bvMul v4 v4))
+              (ret v5))))
+        (let f6 (fn unit (int 32)) (fun (v7 unit) (ret v3)))
+        (let v8 (int 32) (lit 100))
+        (let v9 bool (bvULt v3 v8))
+        (let v10 (int 32)
           (if v9
-            (do (let v11 (op print v3)) (let v12 (app f6 v11)) (ret v12))
-            (do (let v13 (lit unit ())) (let v14 (app f6 v13)) (ret v14))))
+            (do
+              (let v11 unit (op print v3))
+              (let v12 (int 32) (app f6 v11))
+              (ret v12))
+            (do
+              (let v13 unit (lit ()))
+              (let v14 (int 32) (app f6 v13))
+              (ret v14))))
         (ret v10)))
-    (let v15 (lit (int 32) 0))
-    (let v16 (bvEq v0 v15))
-    (let v17
+    (let v15 (int 32) (lit 0))
+    (let v16 bool (bvEq v0 v15))
+    (let v17 (int 32)
       (if v16
         (do
-          (let v18 (lit (int 32) 0))
-          (let v19 (op print v18))
-          (let v20 (app f1 v19))
+          (let v18 (int 32) (lit 0))
+          (let v19 unit (op print v18))
+          (let v20 (int 32) (app f1 v19))
           (ret v20))
-        (do (let v21 (op print v0)) (let v22 (app f1 v21)) (ret v22))))
+        (do
+          (let v21 unit (op print v0))
+          (let v22 (int 32) (app f1 v21))
+          (ret v22))))
     (ret v17)))
 -/
 #guard_msgs in #eval IO.println liftedLog.ast.pretty
@@ -81,19 +95,21 @@ info: (program
 /--
 info: (program
   (main main (v0 (int 32)) (int 32)
-    (let v1 (lit (int 32) 0))
-    (let v2 (bvEq v0 v1))
-    (let v3
+    (let v1 (int 32) (lit 0))
+    (let v2 bool (bvEq v0 v1))
+    (let v3 unit
       (if v2
-        (do (let v4 (lit (int 32) 0)) (let v5 (op print v4)) (ret v5))
-        (do (let v6 (op print v0)) (ret v6))))
-    (let v7 (op hint v0 (block body (v8) (let v9 (bvMul v8 v8)) (ret v9))))
-    (let v10 (lit (int 32) 100))
-    (let v11 (bvULt v7 v10))
-    (let v12
+        (do (let v4 (int 32) (lit 0)) (let v5 unit (op print v4)) (ret v5))
+        (do (let v6 unit (op print v0)) (ret v6))))
+    (let v7 (int 32)
+      (op hint v0
+        (block body hint (v8 (int 32)) (let v9 (int 32) (bvMul v8 v8)) (ret v9))))
+    (let v10 (int 32) (lit 100))
+    (let v11 bool (bvULt v7 v10))
+    (let v12 unit
       (if v11
-        (do (let v13 (op print v7)) (ret v13))
-        (do (let v14 (lit unit ())) (ret v14))))
+        (do (let v13 unit (op print v7)) (ret v13))
+        (do (let v14 unit (lit ())) (ret v14))))
     (ret v7)))
 -/
 #guard_msgs in #eval IO.println (Program.joinPoints liftedLog.ast).pretty
@@ -112,37 +128,37 @@ lift_program liftedNested := srcNested ops [srcPrint]
 /--
 info: (program
   (main main (v0 (int 32)) (int 32)
-    (let f1 (fun (v2 unit) (ret v0)))
-    (let v3 (lit (int 32) 0))
-    (let v4 (bvEq v0 v3))
-    (let v5
+    (let f1 (fn unit (int 32)) (fun (v2 unit) (ret v0)))
+    (let v3 (int 32) (lit 0))
+    (let v4 bool (bvEq v0 v3))
+    (let v5 (int 32)
       (if v4
         (do
-          (let f6
+          (let f6 (fn unit (int 32))
             (fun (v7 unit)
-              (let v8 (lit (int 32) 3))
-              (let v9 (op print v8))
-              (let v10 (app f1 v9))
+              (let v8 (int 32) (lit 3))
+              (let v9 unit (op print v8))
+              (let v10 (int 32) (app f1 v9))
               (ret v10)))
-          (let v11 (lit (int 32) 1))
-          (let v12 (bvEq v0 v11))
-          (let v13
+          (let v11 (int 32) (lit 1))
+          (let v12 bool (bvEq v0 v11))
+          (let v13 (int 32)
             (if v12
               (do
-                (let v14 (lit (int 32) 1))
-                (let v15 (op print v14))
-                (let v16 (app f6 v15))
+                (let v14 (int 32) (lit 1))
+                (let v15 unit (op print v14))
+                (let v16 (int 32) (app f6 v15))
                 (ret v16))
               (do
-                (let v17 (lit (int 32) 2))
-                (let v18 (op print v17))
-                (let v19 (app f6 v18))
+                (let v17 (int 32) (lit 2))
+                (let v18 unit (op print v17))
+                (let v19 (int 32) (app f6 v18))
                 (ret v19))))
           (ret v13))
         (do
-          (let v20 (lit (int 32) 4))
-          (let v21 (op print v20))
-          (let v22 (app f1 v21))
+          (let v20 (int 32) (lit 4))
+          (let v21 unit (op print v20))
+          (let v22 (int 32) (app f1 v21))
           (ret v22))))
     (ret v5)))
 -/
@@ -152,21 +168,27 @@ info: (program
 /--
 info: (program
   (main main (v0 (int 32)) (int 32)
-    (let v1 (lit (int 32) 0))
-    (let v2 (bvEq v0 v1))
-    (let v3
+    (let v1 (int 32) (lit 0))
+    (let v2 bool (bvEq v0 v1))
+    (let v3 unit
       (if v2
         (do
-          (let v4 (lit (int 32) 1))
-          (let v5 (bvEq v0 v4))
-          (let v6
+          (let v4 (int 32) (lit 1))
+          (let v5 bool (bvEq v0 v4))
+          (let v6 unit
             (if v5
-              (do (let v7 (lit (int 32) 1)) (let v8 (op print v7)) (ret v8))
-              (do (let v9 (lit (int 32) 2)) (let v10 (op print v9)) (ret v10))))
-          (let v11 (lit (int 32) 3))
-          (let v12 (op print v11))
+              (do
+                (let v7 (int 32) (lit 1))
+                (let v8 unit (op print v7))
+                (ret v8))
+              (do
+                (let v9 (int 32) (lit 2))
+                (let v10 unit (op print v9))
+                (ret v10))))
+          (let v11 (int 32) (lit 3))
+          (let v12 unit (op print v11))
           (ret v12))
-        (do (let v13 (lit (int 32) 4)) (let v14 (op print v13)) (ret v14))))
+        (do (let v13 (int 32) (lit 4)) (let v14 unit (op print v13)) (ret v14))))
     (ret v0)))
 -/
 #guard_msgs in #eval IO.println (Program.joinPoints liftedNested.ast).pretty
@@ -198,12 +220,16 @@ end
 /--
 info: (program
   (main main (v0 bool) (int 32)
-    (let f1 (fun (v2 unit) (let v3 (lit (int 32) 3)) (ret v3)))
-    (let v4 (lit unit ()))
-    (let v5
+    (let f1 (fn unit (int 32))
+      (fun (v2 unit) (let v3 (int 32) (lit 3)) (ret v3)))
+    (let v4 unit (lit ()))
+    (let v5 (int 32)
       (if v0
-        (do (let v6 (app f1 v4)) (ret v6))
-        (do (let v7 (app f1 v4)) (let v8 (bvAdd v7 v7)) (ret v8))))
+        (do (let v6 (int 32) (app f1 v4)) (ret v6))
+        (do
+          (let v7 (int 32) (app f1 v4))
+          (let v8 (int 32) (bvAdd v7 v7))
+          (ret v8))))
     (ret v5)))
 -/
 #guard_msgs in #eval IO.println twoCalls.pretty
@@ -212,12 +238,16 @@ info: (program
 /--
 info: (program
   (main main (v0 bool) (int 32)
-    (let f1 (fun (v2 unit) (let v3 (lit (int 32) 3)) (ret v3)))
-    (let v4 (lit unit ()))
-    (let v5
+    (let f1 (fn unit (int 32))
+      (fun (v2 unit) (let v3 (int 32) (lit 3)) (ret v3)))
+    (let v4 unit (lit ()))
+    (let v5 (int 32)
       (if v0
-        (do (let v6 (app f1 v4)) (ret v6))
-        (do (let v7 (app f1 v4)) (let v8 (bvAdd v7 v7)) (ret v8))))
+        (do (let v6 (int 32) (app f1 v4)) (ret v6))
+        (do
+          (let v7 (int 32) (app f1 v4))
+          (let v8 (int 32) (bvAdd v7 v7))
+          (ret v8))))
     (ret v5)))
 -/
 #guard_msgs in #eval IO.println (Program.joinPoints twoCalls).pretty
@@ -226,12 +256,13 @@ info: (program
 /--
 info: (program
   (main main (v0 bool) (int 32)
-    (let f1 (fun (v2 unit) (let v3 (lit (int 32) 3)) (ret v3)))
-    (let v4 (lit unit ()))
-    (let v5
+    (let f1 (fn unit (int 32))
+      (fun (v2 unit) (let v3 (int 32) (lit 3)) (ret v3)))
+    (let v4 unit (lit ()))
+    (let v5 (int 32)
       (if v0
-        (do (let v6 (app f1 v4)) (ret v6))
-        (do (let v7 (lit (int 32) 4)) (ret v7))))
+        (do (let v6 (int 32) (app f1 v4)) (ret v6))
+        (do (let v7 (int 32) (lit 4)) (ret v7))))
     (ret v5)))
 -/
 #guard_msgs in #eval IO.println earlyReturn.pretty
@@ -240,12 +271,13 @@ info: (program
 /--
 info: (program
   (main main (v0 bool) (int 32)
-    (let f1 (fun (v2 unit) (let v3 (lit (int 32) 3)) (ret v3)))
-    (let v4 (lit unit ()))
-    (let v5
+    (let f1 (fn unit (int 32))
+      (fun (v2 unit) (let v3 (int 32) (lit 3)) (ret v3)))
+    (let v4 unit (lit ()))
+    (let v5 (int 32)
       (if v0
-        (do (let v6 (app f1 v4)) (ret v6))
-        (do (let v7 (lit (int 32) 4)) (ret v7))))
+        (do (let v6 (int 32) (app f1 v4)) (ret v6))
+        (do (let v7 (int 32) (lit 4)) (ret v7))))
     (ret v5)))
 -/
 #guard_msgs in #eval IO.println (Program.joinPoints earlyReturn).pretty

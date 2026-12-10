@@ -198,6 +198,21 @@ theorem ok_congr {γ : L.Ctx} {o : L.Tp} {Δ : WfCtx L (PVar V) (PVar V')}
       rw [(hc hcnd).free_eq, iht (a := none) hc hJ hnone', ihe (a := none) hc hJ hnone',
         iht (a := some ℓ) hc hJ ha, ihe (a := some ℓ) hc hJ ha,
         ihk _ _ (a := some ℓ) (fresh hc hJ) (hJs hJ) ha, isRet_eq hk hc]
+  | @«match» _ _ _ _ _ _ _ bsA bsB _ _ hv _ hk ihb ihk =>
+    intro n J a hc hJ ha
+    have hbs : ∀ {a : Option Nat}, (∀ ℓ, a = some ℓ → ℓ ∈ J) →
+        okBranches n J a bsA = okBranches n J a bsB := fun ha =>
+      Bool.eq_iff_iff.mpr <| by
+        rw [okBranches_eq_true, okBranches_eq_true]
+        exact forall_congr' fun i => by rw [ihb i _ _ (fresh hc hJ) (hJs hJ) ha]
+    cases a with
+    | none =>
+      simp only [ok]
+      rw [(hc hv).free_eq, hbs hnone', ihk _ _ (a := none) (fresh hc hJ) (hJs hJ) hnone']
+    | some ℓ =>
+      simp only [ok]
+      rw [(hc hv).free_eq, hbs hnone', hbs ha, ihk _ _ (a := some ℓ) (fresh hc hJ) (hJs hJ) ha,
+        isRet_eq hk hc]
   | loop hi _ _ ihb ihk =>
     intro n J a hc hJ ha
     simp only [ok]
@@ -541,6 +556,47 @@ theorem tr_jp {γ : L.Ctx} {o : L.Tp} {Δw : WfCtx L V (PVar V)} {e₁ : Expr L 
           exact .sync (.ite hc₂ (iht hdt hg .normal hot) (ihe hde hg .normal hoe)
             fun r₁ r₂ => ihk r₁ (.inl r₂) (hdk _ _) (hg.var r₁ r₂).succ ((ModeRel.jump hjm hℓ).cons _)
               (ok_inst hdk hg.diag hg.lt (fun _ h => by cases h; exact hℓ) hok' r₂))
+  | @«match» _ _ Δw ts out v₁ vC bs₁ bsC k₁ kC hv _ hk ihb ihk =>
+    intro o' n J Δd Δ tm rm hd hg hm hok
+    cases hd with
+    | «match» _ hdb hdk =>
+      have hbr : ∀ {o'' : L.Tp} {tm' : Mode V _ out o''} {rm' : RMode V _ out o''},
+          ModeRel J Δw tm' rm' → okBranches n J tm'.act bsC = true →
+          ∀ i x₁ x₂, JP (⟨ts[i], x₁, x₂⟩ :: Δ) rm' (bs₁.get i x₁)
+            ((trBranches n J tm' bsC).get i x₂) := by
+        intro _ _ _ hm' hob i x₁ x₂
+        rw [trBranches_get]
+        exact ihb i x₁ (.inl x₂) (hdb i _ _) (hg.var x₁ x₂).succ (hm'.cons _)
+          (ok_inst (hdb i) hg.diag hg.lt hm'.act ((okBranches_eq_true _).mp hob i) x₂)
+      cases hm with
+      | normal =>
+        simp only [ok, Mode.act, Bool.and_eq_true] at hok
+        obtain ⟨⟨hfv, hob⟩, hok'⟩ := hok
+        obtain ⟨v₂, rfl, hv₂⟩ := hg.free hv hfv
+        simp only [tr]
+        exact .sync (.match hv₂ (hbr .normal hob)
+          fun r₁ r₂ => ihk r₁ (.inl r₂) (hdk _ _) (hg.var r₁ r₂).succ .normal
+            (ok_inst hdk hg.diag hg.lt hnone hok' r₂))
+      | jump hjm hℓ =>
+        simp only [ok, Mode.act] at hok
+        simp only [tr]
+        by_cases hr : isRet n kC = true
+        · rw [ite_eq_left hr] at hok ⊢
+          simp only [Bool.and_eq_true] at hok
+          obtain ⟨hfv, hob⟩ := hok
+          obtain ⟨v₂, rfl, hv₂⟩ := hg.free hv hfv
+          obtain ⟨e, hk₁⟩ := isRet_ret hg hk hdk hr
+          cases e
+          have hk₁' : k₁ = fun r => .ret r := hk₁
+          subst hk₁'
+          exact .sync (.matchJump hv₂ (hbr (.jump hjm hℓ) hob))
+        · rw [ite_eq_right hr] at hok ⊢
+          simp only [Bool.and_eq_true] at hok
+          obtain ⟨⟨hfv, hob⟩, hok'⟩ := hok
+          obtain ⟨v₂, rfl, hv₂⟩ := hg.free hv hfv
+          exact .sync (.match hv₂ (hbr .normal hob)
+            fun r₁ r₂ => ihk r₁ (.inl r₂) (hdk _ _) (hg.var r₁ r₂).succ ((ModeRel.jump hjm hℓ).cons _)
+              (ok_inst hdk hg.diag hg.lt (fun _ h => by cases h; exact hℓ) hok' r₂))
   | loop hi _ _ ihb ihk =>
     intro o' n J Δd Δ tm rm hd hg hm hok
     cases hd with
@@ -574,7 +630,11 @@ theorem freeArgs_nil : ∀ {ts : List L.Tp} (a : HList (PVar V) ts), freeArgs []
 /-- With no join point in scope, everything can be translated normally. -/
 theorem ok_nil {γ : L.Ctx} {o : L.Tp} (e : Expr L (PVar V) γ o) (n : Nat) :
     ok n [] none e = true := by
-  induction e generalizing n with
+  induction e using Expr.rec (motive_2 := fun _ _ _ bs => ∀ n, okBranches n [] none bs = true)
+    generalizing n with
+  | nil => rfl
+  | cons _ _ ihb ihbs => simp only [okBranches, ihb, ihbs, Bool.and_self]
+  | «match» v _ _ ihbs ihk => rcases v with _ | _ <;> simp [ok, JoinPoints.free, ihbs, ihk]
   | ret x => rcases x with _ | _ <;> rfl
   | lit _ _ _ ih => exact ih _ _
   | builtin _ args _ ih => simp only [ok, freeArgs_nil, ih, Bool.and_self]

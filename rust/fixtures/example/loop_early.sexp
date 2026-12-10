@@ -1,0 +1,40 @@
+(program
+  (main main (v0 (int 32)) (int 32)
+    (let v1 (int 32) (lit 0))
+    (let v2 (int 32) (lit 0))
+    (let v3 bool (bvULt v2 v0))
+    (let v4 (int 32)
+      (if v3
+        (do
+          (let v5 (prod (int 32) (int 32)) (pair v2 v1))
+          (let v6 (prod (int 32) (int 32))
+            (loop v5
+              (fun (v7 (prod (int 32) (int 32)))
+                (let v8 (int 32) (fst v7))
+                (let v9 (int 32) (snd v7))
+                (let v10 (int 32) (lit 3))
+                (let v11 bool (bvEq v8 v10))
+                (let v12 (prod (int 32) bool)
+                  (if v11
+                    (do
+                      (let v13 bool (lit false))
+                      (let v14 (prod (int 32) bool) (pair v9 v13))
+                      (ret v14))
+                    (do
+                      (let v15 (int 32) (bvAdd v9 v8))
+                      (let v16 bool (lit true))
+                      (let v17 (prod (int 32) bool) (pair v15 v16))
+                      (ret v17))))
+                (let v18 (int 32) (fst v12))
+                (let v19 bool (snd v12))
+                (let v20 (int 32) (lit 1))
+                (let v21 (int 32) (bvAdd v8 v20))
+                (let v22 bool (bvULt v21 v0))
+                (let v23 bool (and v19 v22))
+                (let v24 (prod (int 32) (int 32)) (pair v21 v18))
+                (let v25 (prod (prod (int 32) (int 32)) bool) (pair v24 v23))
+                (ret v25))))
+          (let v26 (int 32) (snd v6))
+          (ret v26))
+        (ret v1)))
+    (ret v4)))

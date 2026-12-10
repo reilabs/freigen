@@ -21,11 +21,39 @@ inductive Tp (B : Type)
 | vec (n : Nat) (tp : Tp B)
 | unit
 | prod (fst : Tp B) (snd : Tp B)
+/-- Tagged unions: a value of one of the types, with its index. -/
+| sum (ts : List (Tp B))
 | fn (inp : Tp B) (out : Tp B)
-deriving DecidableEq
+
+mutual
+def Tp.beq {B : Type} [DecidableEq B] : Tp B → Tp B → Bool
+| .base a, .base b => a = b
+| .int n, .int m => n = m
+| .bool, .bool | .unit, .unit => true
+| .array a, .array b => a.beq b
+| .vec n a, .vec m b => n = m && a.beq b
+| .prod a₁ a₂, .prod b₁ b₂ | .fn a₁ a₂, .fn b₁ b₂ => a₁.beq b₁ && a₂.beq b₂
+| .sum as, .sum bs => Tp.beqList as bs
+| _, _ => false
+
+def Tp.beqList {B : Type} [DecidableEq B] : List (Tp B) → List (Tp B) → Bool
+| [], [] => true
+| a :: as, b :: bs => a.beq b && Tp.beqList as bs
+| _, _ => false
+end
+
+theorem Tp.beq_iff {B : Type} [DecidableEq B] (x y : Tp B) : x.beq y = true ↔ x = y := by
+  induction x using Tp.rec (motive_2 := fun xs => ∀ ys, Tp.beqList (B := B) xs ys = true ↔ xs = ys)
+    generalizing y with
+  | nil | cons => rename_i ys; cases ys <;> simp_all [Tp.beqList]
+  | _ => cases y <;> simp_all [Tp.beq]
+
+instance {B : Type} [DecidableEq B] : DecidableEq (Tp B) :=
+  fun a b => decidable_of_iff _ (Tp.beq_iff a b)
 
 @[implicit_reducible] def FnRef : Type := Nat
 
+mutual
 /-- Denotation of types, given a denotation `D` of the base types. -/
 abbrev Tp.denote {B : Type} (D : B → Type) : Tp B → Type
 | .base b => D b
@@ -35,12 +63,31 @@ abbrev Tp.denote {B : Type} (D : B → Type) : Tp B → Type
 | .vec n tp => Vector (Tp.denote D tp) n
 | .unit => Unit
 | .prod l r => Tp.denote D l × Tp.denote D r
+| .sum ts => Σ i : Fin ts.length, Tp.denoteAt D ts i
 | .fn _ _ => FnRef
+
+/-- Denotation of a sum's `i`-th component. It is `Tp.denote D ts[i]`, but
+recursing on the list keeps `Tp.denote` structural, so that it computes. -/
+abbrev Tp.denoteAt {B : Type} (D : B → Type) : (ts : List (Tp B)) → Fin ts.length → Type
+| t :: _, ⟨0, _⟩ => Tp.denote D t
+| _ :: ts, ⟨i + 1, h⟩ => Tp.denoteAt D ts ⟨i, Nat.lt_of_succ_lt_succ h⟩
+end
+
+theorem Tp.denoteAt_eq {B : Type} {D : B → Type} :
+    {ts : List (Tp B)} → {i : Fin ts.length} → Tp.denoteAt D ts i = Tp.denote D ts[i]
+| _ :: _, ⟨0, _⟩ => rfl
+| _ :: ts, ⟨i + 1, h⟩ => @Tp.denoteAt_eq _ _ ts ⟨i, Nat.lt_of_succ_lt_succ h⟩
+
+/-- The `i`-th injection into a sum. -/
+def Tp.inj {B : Type} {D : B → Type} (ts : List (Tp B)) (i : Fin ts.length)
+    (v : Tp.denote D ts[i]) : Tp.denote D (.sum ts) :=
+  ⟨i, Tp.denoteAt_eq ▸ v⟩
 
 /-- Literal values: core values only, since base types have no syntactic
 values (their literals are primitives). -/
 abbrev Tp.Lit {B : Type} (tp : Tp B) : Type := Tp.denote (fun _ => Empty) tp
 
+mutual
 /-- A literal, as a value of any denotation. -/
 @[reducible] def Tp.embed {B : Type} {D : B → Type} : (tp : Tp B) → tp.Lit → Tp.denote D tp
 | .base _, v => nomatch v
@@ -50,7 +97,15 @@ abbrev Tp.Lit {B : Type} (tp : Tp B) : Type := Tp.denote (fun _ => Empty) tp
 | .vec _ tp, v => v.map (Tp.embed tp)
 | .unit, v => v
 | .prod a b, v => (Tp.embed a v.1, Tp.embed b v.2)
+| .sum ts, ⟨i, v⟩ => ⟨i, Tp.embedAt ts i v⟩
 | .fn _ _, v => v
+
+@[reducible] def Tp.embedAt {B : Type} {D : B → Type} :
+    (ts : List (Tp B)) → (i : Fin ts.length) → Tp.denoteAt (fun _ => Empty) ts i →
+      Tp.denoteAt D ts i
+| t :: _, ⟨0, _⟩, v => Tp.embed t v
+| _ :: ts, ⟨i + 1, h⟩, v => Tp.embedAt ts ⟨i, Nat.lt_of_succ_lt_succ h⟩ v
+end
 
 /-- Types without functions anywhere in them. -/
 inductive Tp.FnFree {B : Type} : Tp B → Prop
@@ -61,6 +116,7 @@ inductive Tp.FnFree {B : Type} : Tp B → Prop
 | array {tp} : FnFree tp → FnFree (.array tp)
 | vec {n tp} : FnFree tp → FnFree (.vec n tp)
 | prod {fst snd} : FnFree fst → FnFree snd → FnFree (.prod fst snd)
+| sum {tps} : (∀ tp ∈ tps, FnFree tp) → FnFree (.sum tps)
 
 /-- Data types: types without functions. Functions are closures, referred to
 by heap references, which are the evaluator's own: only data crosses effect
@@ -79,6 +135,10 @@ abbrev DataTp.vec (n : Nat) (tp : DataTp B) : DataTp B :=
   ⟨.vec n tp.val, .vec tp.property⟩
 abbrev DataTp.prod (fst snd : DataTp B) : DataTp B :=
   ⟨.prod fst.val snd.val, .prod fst.property snd.property⟩
+abbrev DataTp.sum (ts : List (DataTp B)) : DataTp B :=
+  ⟨.sum (ts.map Subtype.val), .sum fun _ h => by
+    obtain ⟨t, _, rfl⟩ := List.mem_map.mp h
+    exact t.property⟩
 end
 
 /-- A language: the vocabulary of ASTs. Its contexts, base types, primitives,
@@ -197,6 +257,9 @@ inductive Builtin (L : Language) : List L.Tp → L.Tp → Type
 | fst {a b} : Builtin L [.prod a b] a
 | snd {a b} : Builtin L [.prod a b] b
 
+/-- The `i`-th injection into a sum. -/
+| inj {ts} (i : Fin ts.length) : Builtin L [ts[i]] (.sum ts)
+
 | arrEmpty {a} : Builtin L [] (.array a)
 | arrPush {a} : Builtin L [.array a, a] (.array a)
 | arrGet {a} : Builtin L [.array a, .int 32] a
@@ -205,13 +268,13 @@ inductive Builtin (L : Language) : List L.Tp → L.Tp → Type
 
 /-- A vector of its `n` arguments. -/
 | vecLit {a} (n : Nat) : Builtin L (List.replicate n a) (.vec n a)
-/-- The element at a static index, which cannot be out of bounds. -/
-| vecGet {a} (n i : Nat) (h : i < n) : Builtin L [.vec n a] a
+| vecGet {a} (n : Nat) : Builtin L [.vec n a, .int 32] a
+| vecSet {a} (n : Nat) : Builtin L [.vec n a, .int 32, a] (.vec n a)
 
 | prim {inp out} : L.Prim inp out → Builtin L (inp.map Subtype.val) out.val
 
 /-- Semantics of builtins in a model. `none` means the evaluator fails
-(out-of-bounds array access, a checked operation that rejects
+(out-of-bounds array or vector access, a checked operation that rejects
 (`IntSemantics.eval`), or a failing primitive). Lean's division and remainder
 by zero give `0` and the dividend respectively; array lengths wrap modulo
 `2^32`. -/
@@ -233,6 +296,7 @@ def Builtin.denote {L : Language} (M : L.Model) {inp : List L.Tp} {out : L.Tp} :
 | .pair, h![x, y] => some (x, y)
 | .fst, h![p] => some p.1
 | .snd, h![p] => some p.2
+| .inj i, h![x] => some (Tp.inj _ i x)
 | .arrEmpty, h![] => some #[]
 | .arrPush, h![xs, x] => some (xs.push x)
 | .arrGet, h![xs, i] => xs[i.toNat]?
@@ -240,9 +304,11 @@ def Builtin.denote {L : Language} (M : L.Model) {inp : List L.Tp} {out : L.Tp} :
     if h : i.toNat < xs.size then some (xs.set i.toNat x h) else none
 | .arrLen, h![xs] => some (BitVec.ofNat 32 xs.size)
 | .vecLit n, xs => some ⟨(HList.elems n xs).toArray, by simp [HList.length_elems]⟩
-| .vecGet _ i h, h![v] => some v[i]
+| .vecGet _, h![v, i] => v[i.toNat]?
+| .vecSet n, h![v, i, x] => if h : i.toNat < n then some (v.set i.toNat x h) else none
 | .prim p, args => M.prim p args
 
+mutual
 inductive Expr
     (L : Language) (Var : L.Tp → Type) :
     (γ : L.Ctx) → L.Tp → Type where
@@ -258,6 +324,9 @@ inductive Expr
     (Var out → Expr L Var γ outK) → Expr L Var γ outK
 | ite {γ out outK} : (c : Var .bool) → (t e : Expr L Var γ out) →
     (Var out → Expr L Var γ outK) → Expr L Var γ outK
+/-- Runs the branch of the sum's component on it. -/
+| match {γ ts out outK} : (s : Var (.sum ts)) → Branches L Var γ out ts →
+    (Var out → Expr L Var γ outK) → Expr L Var γ outK
 | loop {γ c outK} :
     (body : Var c → Expr L Var γ (Tp.prod c .bool)) →
     (init : Var c) →
@@ -269,6 +338,30 @@ inductive Expr
       Expr L Var (L.blockCtx γ e b) (L.blockOutputs γ e b)) →
     (Var (L.output γ e) → Expr L Var γ outK) →
     Expr L Var γ outK
+
+/-- The branches of a match, one per component of the sum, in order. An
+`HList` of them, which Lean does not allow as a nested occurrence, since its
+element type mentions the constructor's `γ` and `out`. -/
+inductive Branches
+    (L : Language) (Var : L.Tp → Type) :
+    (γ : L.Ctx) → L.Tp → List L.Tp → Type where
+| nil {γ out} : Branches L Var γ out []
+| cons {γ out t ts} : (Var t → Expr L Var γ out) → Branches L Var γ out ts →
+    Branches L Var γ out (t :: ts)
+end
+
+/-- The `i`-th branch. -/
+def Branches.get {L : Language} {Var : L.Tp → Type} {γ : L.Ctx} {out : L.Tp} :
+    {ts : List L.Tp} → Branches L Var γ out ts → (i : Fin ts.length) → Var ts[i] →
+      Expr L Var γ out
+| _ :: _, .cons b _, ⟨0, _⟩ => b
+| _ :: _, .cons _ bs, ⟨i + 1, h⟩ => bs.get ⟨i, Nat.lt_of_succ_lt_succ h⟩
+
+/-- The branch of a value's component, applied to it. -/
+def Branches.select {L : Language} {M : L.Model} {γ : L.Ctx} {out : L.Tp} :
+    {ts : List L.Tp} → Branches L M.V γ out ts → M.V (.sum ts) → Expr L M.V γ out
+| _ :: _, .cons b _, ⟨⟨0, _⟩, x⟩ => b x
+| _ :: _, .cons _ bs, ⟨⟨i + 1, h⟩, x⟩ => bs.select ⟨⟨i, Nat.lt_of_succ_lt_succ h⟩, x⟩
 
 inductive Program
     (L : Language)
@@ -373,6 +466,8 @@ def Expr.denoteCo {L : Language} {M : L.Model} :
     | none => Eff.Step.fail
     | some f => Eff.Step.tau (EvalState.cont s (f x) fun s' r => EvalState.cont s' (k' r) k)
   | .ite c t e k' => Eff.Step.tau (EvalState.cont s (if c then t else e) fun s' r => EvalState.cont s' (k' r) k)
+  | .match v bs k' =>
+    Eff.Step.tau (EvalState.cont s (bs.select v) fun s' r => EvalState.cont s' (k' r) k)
   | .loop body init k' =>
     -- `true` means "keep going"
     Eff.Step.tau (EvalState.cont s (body init) fun s' r => match r with

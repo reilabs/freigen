@@ -38,11 +38,13 @@ Keep the two files in sync.
   error on the others. No special lowerings on either side.
 - **No hints in the blake2s program.** It uses only witness-integer ops, so it is
   field-agnostic: bn254 and Goldilocks alike.
-- **Closures.** The local Freigen passes, on another branch, remove local
-  closures before printing. Printed programs call only `define`d functions.
-- **`op_sig` is a hand-written copy** in `freiwire` of the Lean language
-  definition. The fixture tests catch drift. Generating it from Lean can come
-  later.
+- **Closures.** freiwire's `Lift.emit`, the printer for mavros, runs the
+  join-point pass (`Program.joinPoints`) first, so printed programs have no
+  local closures and call only `define`d functions.
+- **Types are printed, not inferred.** Lean prints the type of every variable
+  at its binder and the context of every block, so the Rust side needs only
+  the language's syntax, not a copy of its signatures. The Rust parser assumes
+  well-formed input and checks only the shape of the text.
 - **The interpreter.** The `freigen-ast` interpreter is in scope, but as its own
   milestone (M5). Nothing else waits for it.
 
@@ -87,52 +89,55 @@ Moved to M1: the print header `; freigen-sexp v1 <commit>`.
 `rust/` is a Cargo workspace.
 
 **`freigen-ast`** (generic):
-- **The `Language` trait.** It has associated types `Base`, `BaseLit`, `Prim`,
-  `Ctx`, `Op`, `Block`.
-  - Parsing hooks: `parse_base`, `parse_base_lit`, `parse_prim` (the head of
-    `(prim v…)`), `parse_ctx`, `parse_op`.
-  - Typing hooks: `prim_sig`, and `op_sig` returning `OpSig { input, output,
-    blocks: Vec<BlockSig { tag, name, ctx, input, output }> }` in printing order.
-  - Printing hooks for the same things.
+- **The `Language` trait.** A tag type with associated types `Ctx`, `BaseTp`,
+  `Op`; each is read and printed through a trait on itself, so types can be
+  shared between languages. Lean's primitives and operations are both `Op`
+  here, printed `(op form args… blocks…)`. Blocks are identified by position
+  (Lean prints an operation's blocks in a fixed order) and keep their printed
+  name.
+  - Contexts, base types and operations are forms, `name` or `(name params…)`, read
+    with a core `Reader` (a cursor over the children: `atom`, `number`, `eat`,
+    `unknown`, `fail`, with errors at the child) and printed with a `Writer`
+    (`atom`, `param`).
+  - `Syntax` (`Ctx`, `BaseTp`): `parse`, `print`.
+  - `OpSyntax<L>` (`Op`): `parse` and `print`, given the context.
+  - `Infallible` stands for no base types.
   - The core builtins (`bv…`, `ule`, `sle`, `arith`, `cmp`, `cast`, `sext`,
-    `bnot`, … `vecGetAt`) are fixed in the core, as in Lean's `Ast.Builtin`. Primitives, ops and base types are injected by the language.
+    `bnot`, … `vecGet`) are fixed in the core, as in Lean's `Ast.Builtin`. Ops and base types are injected by the language.
 - **The syntax tree.** It is flat and has the same shape as the printed form.
   - `Program { vars: VarTable, defines, main, header }`, where the var table maps
     each `VarId` to its name and type.
   - `Stmts { lets, ret }` and `Let { var, rhs, span }`.
-  - `Rhs` is `Lit | Builtin(b, args) | App(FnId, arg) | If | Loop { init, param,
-    body } | Op { op, input, blocks }`.
-- **What a parsed `Program` guarantees**, all checked once in the library:
-  - every use is bound and in scope;
-  - every variable is typed;
-  - builtins, primitives and ops agree with their signatures;
-  - `if` conditions are `bool`;
-  - loop bodies return `(prod c bool)`;
-  - op blocks match `op_sig`;
-  - contexts are respected;
-  - `App` always targets a `define`, and no other value has a function type.
-
-  Errors carry the line, column and Freigen variable name.
+  - `Rhs` is `Lit | Builtin(b, args) | Lam | App(f, arg) | If | Loop { init,
+    param, body } | Op { op, args, blocks }`, with each block's name and
+    context. Builtins carry no types: widths and element types are in the
+    variable table.
+- **Parsing** reads the text's shape and resolves names; it does not check
+  scoping or types, since Lean only prints well-typed programs. Errors carry
+  the line, column and Freigen variable name.
 - **`print`,** byte-identical to the Lean printer.
-- **Small footprint:** `thiserror` only, and `#![forbid(unsafe_code)]`.
+- **Small footprint:** `thiserror` and `num-bigint` only, and `#![forbid(unsafe_code)]`.
 - **Prior art:** the pre-rewrite `rust/` crate, deleted in `91256cb`, for the
   parsing and error code. It used an older format.
 
 **`freiwire`:**
-- `Base { Field, Wire, WInt(u32) }` (pure integers are the core's `Int(n)`).
-- `Prim { FAdd, FSub, FMul, FDiv, FNeg, FInv, FEq, FLit, WAdd, WSub, WNeg, WScale }`.
-- `Ctx { Constraint, Hint }` and `Block { Body }`.
-- `Op { AssertR1C, RangeCheck, AssertSpread, Hint{ins,outs}, IntOp(op, n),
-  IntOpC(op, n), IntCast(n, m), IntSExt(n, m), IntConst(n), AssertIntEq(n) }`.
+- `BaseTp { Field, Wire, WInt(u32) }` (pure integers are the core's `Int(n)`).
+- `Ctx { Constraint, Hint }`.
+- `Op { FAdd, FSub, FMul, FDiv, FNeg, FInv, FEq, FLit, WAdd, WSub, WNeg, WScale,
+  WOne, AssertR1C, RangeCheck, AssertSpread, Hint{ins,outs}, IntOp(op, n),
+  IntOpC(op, n), IntCast(n, m), IntSExt(n, m), IntConst(n), AssertIntEq(n) }`:
+  Lean's primitives and operations.
 - `parse(&str) -> Result<Program, Error>`.
 - Each variant's documentation states its meaning, copied from the Lean
   definitions, for example "`UAdd n`: rejected if `a + b ≥ 2^n`".
 
 **Fixtures:**
-- `lake exe freigen-fixtures` writes every printed example to `rust/fixtures/*.sexp`.
-- CI checks that the committed copies match regenerated output.
-- `cargo test`: every fixture parses, type-checks and prints back to identical
-  bytes.
+- `rust/fixtures/example`: the printed programs of `Freigen/Ast/Examples`;
+  `rust/fixtures/freiwire`: circuits for backends, printed by
+  `Freiwire/Circuit/Examples/Gadgets.lean` (`x³ + 5x`, a select, a byte sum,
+  `x⁸` in a loop) and `Freiwire/Circuit/Examples/Blake2s.lean` (`blake2s_32`,
+  with `G` and the compression function as defines). Both are copied from `#guard_msgs` outputs.
+- `cargo test`: every fixture parses and prints back to identical bytes.
 
 Done when: the v0 examples (Div, Loop) round-trip, and the crates are published
 on a branch that mavros can pin.
@@ -144,14 +149,21 @@ Witness integers, their ops, `int n` and base-type literals landed in M0. Left:
 1. **Integer literals in DSL sources.** `(k : BitVec n)` lifts already; check
    that constants reach witness ops cleanly (`intOpC`, `intConst`), and add
    helpers `wrappingAdd`, `rotr` returning certified results.
-2. **Vectors:** `vecSet` (static index), and `vecGetAt`/`vecSetAt` with an
-   `int 32` index and a bound proof.
-3. **`freiwire` updated** with each new construct, and the fixtures
-   (`add_xor`, `rot`, `wide_mul`, a `wint` counted loop) round-tripping in Rust.
+2. **Vectors** (done): `vecGet` and `vecSet` take an `int 32` index; a fixed
+   index lifts to a literal, then the builtin.
+3. **`freiwire` updated** with each new construct, and the fixtures in
+   `rust/fixtures/freiwire` round-tripping in Rust.
 
 Done when: the build is green and the fixtures print and round-trip.
 
 ### M3. Blake2s in the DSL
+
+**Status.** `blake2s_32` is done for `N = 32` (`srcBlake2s32` in
+`Freiwire/Circuit/Examples/Blake2s.lean`, fixture
+`rust/fixtures/freiwire/blake2s_32.sexp`): one block, not generic in `N`. It
+matches Python's `hashlib.blake2s` on 50 inputs, checked by a throwaway
+evaluator of the fixture outside the repo. The Lean evaluation below is not
+done.
 
 **Program shape.** Write it generic in `N`; the first fixture is `N = 32`.
 1. Pack the bytes into 16 little-endian `wint 32` words per block (`bvCast 8 32`,
@@ -166,8 +178,8 @@ Done when: the build is green and the fixtures print and round-trip.
 4. Unpack into 32 bytes (`uShr`, then `bvCast 32 8`).
 
 **Ops.** The program uses witness-integer ops, and on pure values only ops
-mavros supports (shared and checked ones, not Lean's `bv…`); mavros reports an
-error on anything else.
+mavros supports (checked, comparison, cast and bitwise ones; of Lean's `bv…`,
+only the loop counter's `bvAdd`); mavros reports an error on anything else.
 
 **Gaps in the lifting macro**, found by earlier probes: helpers with `Nat`
 parameters, `for` over vectors, `++`/`replicate`, structures. Work around them:

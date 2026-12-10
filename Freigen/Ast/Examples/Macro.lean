@@ -27,8 +27,8 @@ example : @liftedDoubleTwice.ast = @doubleTwice := rfl
 /--
 info: (program
   (main main (v0 (int 32)) (int 32)
-    (let v1 (bvMul v0 v0))
-    (let v2 (bvAdd v0 v1))
+    (let v1 (int 32) (bvMul v0 v0))
+    (let v2 (int 32) (bvAdd v0 v1))
     (ret v2)))
 -/
 #guard_msgs in #eval IO.println liftedPoly.ast.pretty
@@ -36,18 +36,19 @@ info: (program
 /--
 info: (program
   (main main (v0 bool) (int 32)
-    (let f1 (fun (v2 unit) (let v3 (lit (int 32) 3)) (ret v3)))
-    (let v4
+    (let f1 (fn unit (int 32))
+      (fun (v2 unit) (let v3 (int 32) (lit 3)) (ret v3)))
+    (let v4 (int 32)
       (if v0
         (do
-          (let v5 (lit (int 32) 1))
-          (let v6 (op print v5))
-          (let v7 (app f1 v6))
+          (let v5 (int 32) (lit 1))
+          (let v6 unit (op print v5))
+          (let v7 (int 32) (app f1 v6))
           (ret v7))
         (do
-          (let v8 (lit (int 32) 2))
-          (let v9 (op print v8))
-          (let v10 (app f1 v9))
+          (let v8 (int 32) (lit 2))
+          (let v9 unit (op print v8))
+          (let v10 (int 32) (app f1 v9))
           (ret v10))))
     (ret v4)))
 -/
@@ -56,17 +57,21 @@ info: (program
 /--
 info: (program
   (main main (v0 (int 32)) (int 32)
-    (let v1 (op hint v0 (block body (v2) (let v3 (bvMul v2 v2)) (ret v3))))
+    (let v1 (int 32)
+      (op hint v0
+        (block body hint (v2 (int 32)) (let v3 (int 32) (bvMul v2 v2)) (ret v3))))
     (ret v1)))
 -/
 #guard_msgs in #eval IO.println liftedHintSquare.ast.pretty
 
 /--
 info: (program
-  (define f0 main (v1 (int 32)) (int 32) (let v2 (bvAdd v1 v1)) (ret v2))
+  (define f0 main (v1 (int 32)) (int 32)
+    (let v2 (int 32) (bvAdd v1 v1))
+    (ret v2))
   (main main (v3 (int 32)) (int 32)
-    (let v4 (app f0 v3))
-    (let v5 (app f0 v4))
+    (let v4 (int 32) (app f0 v3))
+    (let v5 (int 32) (app f0 v4))
     (ret v5)))
 -/
 #guard_msgs in #eval IO.println liftedDoubleTwice.ast.pretty
@@ -85,11 +90,13 @@ lift_program liftedMax := srcMax
 /--
 info: (program
   (main main (v0 (prod (int 32) (int 32))) (int 32)
-    (let v1 (fst v0))
-    (let v2 (snd v0))
-    (let v3 (bvULt v1 v2))
-    (let v4
-      (if v3 (do (let v5 (snd v0)) (ret v5)) (do (let v6 (fst v0)) (ret v6))))
+    (let v1 (int 32) (fst v0))
+    (let v2 (int 32) (snd v0))
+    (let v3 bool (bvULt v1 v2))
+    (let v4 (int 32)
+      (if v3
+        (do (let v5 (int 32) (snd v0)) (ret v5))
+        (do (let v6 (int 32) (fst v0)) (ret v6))))
     (ret v4)))
 -/
 #guard_msgs in #eval IO.println liftedMax.ast.pretty
@@ -111,17 +118,17 @@ lift_program liftedChain := srcChain using [srcInc, srcIncTwice]
 /--
 info: (program
   (define f0 main (v1 (int 32)) (int 32)
-    (let v2 (lit (int 32) 1))
-    (let v3 (bvAdd v1 v2))
+    (let v2 (int 32) (lit 1))
+    (let v3 (int 32) (bvAdd v1 v2))
     (ret v3))
   (define f4 main (v5 (int 32)) (int 32)
-    (let v6 (app f0 v5))
-    (let v7 (app f0 v6))
+    (let v6 (int 32) (app f0 v5))
+    (let v7 (int 32) (app f0 v6))
     (ret v7))
   (main main (v8 (int 32)) (int 32)
-    (let v9 (app f4 v8))
-    (let v10 (app f0 v9))
-    (let v11 (bvMul v9 v10))
+    (let v9 (int 32) (app f4 v8))
+    (let v10 (int 32) (app f0 v9))
+    (let v11 (int 32) (bvMul v9 v10))
     (ret v11)))
 -/
 #guard_msgs in #eval IO.println liftedChain.ast.pretty
@@ -138,27 +145,40 @@ lift_program liftedLog := srcLog ops [srcPrint, srcHint]
 /--
 info: (program
   (main main (v0 (int 32)) (int 32)
-    (let f1
+    (let f1 (fn unit (int 32))
       (fun (v2 unit)
-        (let v3 (op hint v0 (block body (v4) (let v5 (bvMul v4 v4)) (ret v5))))
-        (let f6 (fun (v7 unit) (ret v3)))
-        (let v8 (lit (int 32) 100))
-        (let v9 (bvULt v3 v8))
-        (let v10
+        (let v3 (int 32)
+          (op hint v0
+            (block body hint (v4 (int 32))
+              (let v5 (int 32) (bvMul v4 v4))
+              (ret v5))))
+        (let f6 (fn unit (int 32)) (fun (v7 unit) (ret v3)))
+        (let v8 (int 32) (lit 100))
+        (let v9 bool (bvULt v3 v8))
+        (let v10 (int 32)
           (if v9
-            (do (let v11 (op print v3)) (let v12 (app f6 v11)) (ret v12))
-            (do (let v13 (lit unit ())) (let v14 (app f6 v13)) (ret v14))))
+            (do
+              (let v11 unit (op print v3))
+              (let v12 (int 32) (app f6 v11))
+              (ret v12))
+            (do
+              (let v13 unit (lit ()))
+              (let v14 (int 32) (app f6 v13))
+              (ret v14))))
         (ret v10)))
-    (let v15 (lit (int 32) 0))
-    (let v16 (bvEq v0 v15))
-    (let v17
+    (let v15 (int 32) (lit 0))
+    (let v16 bool (bvEq v0 v15))
+    (let v17 (int 32)
       (if v16
         (do
-          (let v18 (lit (int 32) 0))
-          (let v19 (op print v18))
-          (let v20 (app f1 v19))
+          (let v18 (int 32) (lit 0))
+          (let v19 unit (op print v18))
+          (let v20 (int 32) (app f1 v19))
           (ret v20))
-        (do (let v21 (op print v0)) (let v22 (app f1 v21)) (ret v22))))
+        (do
+          (let v21 unit (op print v0))
+          (let v22 (int 32) (app f1 v21))
+          (ret v22))))
     (ret v17)))
 -/
 #guard_msgs in #eval IO.println liftedLog.ast.pretty
@@ -174,17 +194,17 @@ lift_program liftedReadPair := srcReadPair ops [srcInput]
 /--
 info: (program
   (main main (v0 unit) (prod (int 32) bool)
-    (let v1 (lit unit ()))
-    (let v2 (op input v1))
-    (let v3 (lit unit ()))
-    (let v4 (op input v3))
-    (let v5 (bvAdd v2 v4))
-    (let v6 (bvEq v2 v4))
-    (let v7 (lit (int 32) 0))
-    (let v8 (bvEq v4 v7))
-    (let v9 (not v8))
-    (let v10 (and v6 v9))
-    (let v11 (pair v5 v10))
+    (let v1 unit (lit ()))
+    (let v2 (int 32) (op input v1))
+    (let v3 unit (lit ()))
+    (let v4 (int 32) (op input v3))
+    (let v5 (int 32) (bvAdd v2 v4))
+    (let v6 bool (bvEq v2 v4))
+    (let v7 (int 32) (lit 0))
+    (let v8 bool (bvEq v4 v7))
+    (let v9 bool (not v8))
+    (let v10 bool (and v6 v9))
+    (let v11 (prod (int 32) bool) (pair v5 v10))
     (ret v11)))
 -/
 #guard_msgs in #eval IO.println liftedReadPair.ast.pretty
@@ -197,9 +217,9 @@ lift_program liftedSquares := srcSquares
 /--
 info: (program
   (main main (v0 (int 32)) (int 32)
-    (let v1 (bvMul v0 v0))
-    (let v2 (bvMul v0 v0))
-    (let v3 (bvAdd v1 v2))
+    (let v1 (int 32) (bvMul v0 v0))
+    (let v2 (int 32) (bvMul v0 v0))
+    (let v3 (int 32) (bvAdd v1 v2))
     (ret v3)))
 -/
 #guard_msgs in #eval IO.println liftedSquares.ast.pretty
@@ -213,11 +233,11 @@ lift_program liftedIteBind := srcIteBind
 /--
 info: (program
   (main main (v0 bool) (int 32)
-    (let v1
+    (let v1 (int 32)
       (if v0
-        (do (let v2 (lit (int 32) 1)) (ret v2))
-        (do (let v3 (lit (int 32) 2)) (ret v3))))
-    (let v4 (bvAdd v1 v1))
+        (do (let v2 (int 32) (lit 1)) (ret v2))
+        (do (let v3 (int 32) (lit 2)) (ret v3))))
+    (let v4 (int 32) (bvAdd v1 v1))
     (ret v4)))
 -/
 #guard_msgs in #eval IO.println liftedIteBind.ast.pretty
@@ -230,12 +250,12 @@ lift_program liftedEta := srcEta using [srcInc]
 /--
 info: (program
   (define f0 main (v1 (int 32)) (int 32)
-    (let v2 (lit (int 32) 1))
-    (let v3 (bvAdd v1 v2))
+    (let v2 (int 32) (lit 1))
+    (let v3 (int 32) (bvAdd v1 v2))
     (ret v3))
   (main main (v4 (int 32)) (int 32)
-    (let v5 (app f0 v4))
-    (let v6 (app f0 v5))
+    (let v5 (int 32) (app f0 v4))
+    (let v6 (int 32) (app f0 v5))
     (ret v6)))
 -/
 #guard_msgs in #eval IO.println liftedEta.ast.pretty
@@ -248,10 +268,10 @@ lift_program liftedFlags := srcFlags
 /--
 info: (program
   (main main (v0 bool) (prod bool unit)
-    (let v1 (lit bool true))
-    (let v2 (and v0 v1))
-    (let v3 (lit unit ()))
-    (let v4 (pair v2 v3))
+    (let v1 bool (lit true))
+    (let v2 bool (and v0 v1))
+    (let v3 unit (lit ()))
+    (let v4 (prod bool unit) (pair v2 v3))
     (ret v4)))
 -/
 #guard_msgs in #eval IO.println liftedFlags.ast.pretty
@@ -265,9 +285,9 @@ lift_program liftedArr := srcArr
 /--
 info: (program
   (main main (v0 (int 32)) (int 32)
-    (let v1 (arrEmpty (int 32)))
-    (let v2 (arrPush v1 v0))
-    (let v3 (arrLen v2))
+    (let v1 (array (int 32)) (arrEmpty))
+    (let v2 (array (int 32)) (arrPush v1 v0))
+    (let v3 (int 32) (arrLen v2))
     (ret v3)))
 -/
 #guard_msgs in #eval IO.println liftedArr.ast.pretty
@@ -282,20 +302,23 @@ lift_program liftedGet := srcGet
 /--
 info: (program
   (main main (v0 (prod (array (int 32)) (int 32))) (int 32)
-    (let v1 (snd v0))
-    (let v2 (fst v0))
-    (let v3 (arrLen v2))
-    (let v4 (bvULt v1 v3))
-    (let v5
+    (let v1 (int 32) (snd v0))
+    (let v2 (array (int 32)) (fst v0))
+    (let v3 (int 32) (arrLen v2))
+    (let v4 bool (bvULt v1 v3))
+    (let v5 (int 32)
       (if v4
-        (do (let v6 (fst v0)) (let v7 (arrGet v6 v1)) (ret v7))
-        (do (let v8 (lit (int 32) 0)) (ret v8))))
+        (do
+          (let v6 (array (int 32)) (fst v0))
+          (let v7 (int 32) (arrGet v6 v1))
+          (ret v7))
+        (do (let v8 (int 32) (lit 0)) (ret v8))))
     (ret v5)))
 -/
 #guard_msgs in #eval IO.println liftedGet.ast.pretty
 
-/-- Vectors: a fixed-length input, read at static indices, and literals of any
-length, the empty one included. -/
+/-- Vectors: a fixed-length input, read at natural-number indices (an `int 32`
+literal each), and literals of any length, the empty one included. -/
 def srcVec (v : Vector (BitVec 32) 3) : Src .main (Vector (BitVec 32) 5 × Vector (BitVec 32) 0) :=
   pure (#v[v[2], v[1], v[0], v[0] + v[1], 7], #v[])
 
@@ -304,19 +327,78 @@ lift_program liftedVec := srcVec
 /--
 info: (program
   (main main (v0 (vec 3 (int 32))) (prod (vec 5 (int 32)) (vec 0 (int 32)))
-    (let v1 (vecGet 2 v0))
-    (let v2 (vecGet 1 v0))
-    (let v3 (vecGet 0 v0))
-    (let v4 (vecGet 0 v0))
-    (let v5 (vecGet 1 v0))
-    (let v6 (bvAdd v4 v5))
-    (let v7 (lit (int 32) 7))
-    (let v8 (vecLit v1 v2 v3 v6 v7))
-    (let v9 (vecLit (int 32)))
-    (let v10 (pair v8 v9))
-    (ret v10)))
+    (let v1 (int 32) (lit 2))
+    (let v2 (int 32) (vecGet v0 v1))
+    (let v3 (int 32) (lit 1))
+    (let v4 (int 32) (vecGet v0 v3))
+    (let v5 (int 32) (lit 0))
+    (let v6 (int 32) (vecGet v0 v5))
+    (let v7 (int 32) (lit 0))
+    (let v8 (int 32) (vecGet v0 v7))
+    (let v9 (int 32) (lit 1))
+    (let v10 (int 32) (vecGet v0 v9))
+    (let v11 (int 32) (bvAdd v8 v10))
+    (let v12 (int 32) (lit 7))
+    (let v13 (vec 5 (int 32)) (vecLit v2 v4 v6 v11 v12))
+    (let v14 (vec 0 (int 32)) (vecLit))
+    (let v15 (prod (vec 5 (int 32)) (vec 0 (int 32))) (pair v13 v14))
+    (ret v15)))
 -/
 #guard_msgs in #eval IO.println liftedVec.ast.pretty
+
+/-- A vector read at a runtime index, behind a bounds check. -/
+def srcVecAt (p : Vector (BitVec 32) 4 × BitVec 32) : Src .main (BitVec 32) :=
+  if h : p.2 < 4 then pure (p.1[p.2.toNat]'(by have := BitVec.lt_def.mp h; simpa using this))
+  else pure 0
+
+lift_program liftedVecAt := srcVecAt
+
+/--
+info: (program
+  (main main (v0 (prod (vec 4 (int 32)) (int 32))) (int 32)
+    (let v1 (int 32) (snd v0))
+    (let v2 (int 32) (lit 4))
+    (let v3 bool (bvULt v1 v2))
+    (let v4 (int 32)
+      (if v3
+        (do
+          (let v5 (vec 4 (int 32)) (fst v0))
+          (let v6 (int 32) (vecGet v5 v1))
+          (ret v6))
+        (do (let v7 (int 32) (lit 0)) (ret v7))))
+    (ret v4)))
+-/
+#guard_msgs in #eval IO.println liftedVecAt.ast.pretty
+
+/-- Vector updates, at a natural number and at a runtime index behind a bounds
+check. -/
+def srcVecSet (p : Vector (BitVec 32) 4 × BitVec 32) : Src .main (Vector (BitVec 32) 4) :=
+  let v := p.1.set 0 p.2
+  if h : p.2 < 4 then pure (v.set p.2.toNat 9 (by have := BitVec.lt_def.mp h; simpa using this))
+  else pure v
+
+lift_program liftedVecSet := srcVecSet
+
+/--
+info: (program
+  (main main (v0 (prod (vec 4 (int 32)) (int 32))) (vec 4 (int 32))
+    (let v1 (vec 4 (int 32)) (fst v0))
+    (let v2 (int 32) (snd v0))
+    (let v3 (int 32) (lit 0))
+    (let v4 (vec 4 (int 32)) (vecSet v1 v3 v2))
+    (let v5 (int 32) (snd v0))
+    (let v6 (int 32) (lit 4))
+    (let v7 bool (bvULt v5 v6))
+    (let v8 (vec 4 (int 32))
+      (if v7
+        (do
+          (let v9 (int 32) (lit 9))
+          (let v10 (vec 4 (int 32)) (vecSet v4 v5 v9))
+          (ret v10))
+        (ret v4)))
+    (ret v8)))
+-/
+#guard_msgs in #eval IO.println liftedVecSet.ast.pretty
 
 /-- Updating behind a bounds check. -/
 def srcSet (p : Array (BitVec 32) × BitVec 32) : Src .main (Array (BitVec 32)) :=
@@ -327,18 +409,18 @@ lift_program liftedSet := srcSet
 /--
 info: (program
   (main main (v0 (prod (array (int 32)) (int 32))) (array (int 32))
-    (let v1 (snd v0))
-    (let v2 (fst v0))
-    (let v3 (arrLen v2))
-    (let v4 (bvULt v1 v3))
-    (let v5
+    (let v1 (int 32) (snd v0))
+    (let v2 (array (int 32)) (fst v0))
+    (let v3 (int 32) (arrLen v2))
+    (let v4 bool (bvULt v1 v3))
+    (let v5 (array (int 32))
       (if v4
         (do
-          (let v6 (fst v0))
-          (let v7 (lit (int 32) 7))
-          (let v8 (arrSet v6 v1 v7))
+          (let v6 (array (int 32)) (fst v0))
+          (let v7 (int 32) (lit 7))
+          (let v8 (array (int 32)) (arrSet v6 v1 v7))
           (ret v8))
-        (do (let v9 (fst v0)) (ret v9))))
+        (do (let v9 (array (int 32)) (fst v0)) (ret v9))))
     (ret v5)))
 -/
 #guard_msgs in #eval IO.println liftedSet.ast.pretty
@@ -354,13 +436,13 @@ lift_program liftedLast := srcLast
 /--
 info: (program
   (main main (v0 (int 32)) (int 32)
-    (let v1 (arrEmpty (int 32)))
-    (let v2 (arrPush v1 v0))
-    (let v3 (lit (int 32) 1))
-    (let v4 (bvAdd v0 v3))
-    (let v5 (arrPush v2 v4))
-    (let v6 (lit (int 32) 1))
-    (let v7 (arrGet v5 v6))
+    (let v1 (array (int 32)) (arrEmpty))
+    (let v2 (array (int 32)) (arrPush v1 v0))
+    (let v3 (int 32) (lit 1))
+    (let v4 (int 32) (bvAdd v0 v3))
+    (let v5 (array (int 32)) (arrPush v2 v4))
+    (let v6 (int 32) (lit 1))
+    (let v7 (int 32) (arrGet v5 v6))
     (ret v7)))
 -/
 #guard_msgs in #eval IO.println liftedLast.ast.pretty
@@ -460,22 +542,22 @@ lift_program liftedSigned := srcSigned
 /--
 info: (program
   (main main (v0 (prod (int 8) (int 8))) (int 8)
-    (let v1 (fst v0))
-    (let v2 (snd v0))
-    (let v3 (bvSDiv v1 v2))
-    (let v4 (bvNeg v3))
-    (let v5 (fst v0))
-    (let v6 (snd v0))
-    (let v7 (bvSRem v5 v6))
-    (let v8 (fst v0))
-    (let v9 (snd v0))
-    (let v10 (bvSMod v8 v9))
-    (let v11 (bvMul v7 v10))
-    (let v12 (bvAdd v4 v11))
-    (let v13 (fst v0))
-    (let v14 (snd v0))
-    (let v15 (bvSShr v13 v14))
-    (let v16 (bvAdd v12 v15))
+    (let v1 (int 8) (fst v0))
+    (let v2 (int 8) (snd v0))
+    (let v3 (int 8) (bvSDiv v1 v2))
+    (let v4 (int 8) (bvNeg v3))
+    (let v5 (int 8) (fst v0))
+    (let v6 (int 8) (snd v0))
+    (let v7 (int 8) (bvSRem v5 v6))
+    (let v8 (int 8) (fst v0))
+    (let v9 (int 8) (snd v0))
+    (let v10 (int 8) (bvSMod v8 v9))
+    (let v11 (int 8) (bvMul v7 v10))
+    (let v12 (int 8) (bvAdd v4 v11))
+    (let v13 (int 8) (fst v0))
+    (let v14 (int 8) (snd v0))
+    (let v15 (int 8) (bvSShr v13 v14))
+    (let v16 (int 8) (bvAdd v12 v15))
     (ret v16)))
 -/
 #guard_msgs in #eval IO.println (liftedSigned.ast (V := fun _ => String)).pretty
@@ -485,17 +567,17 @@ lift_program liftedBits := srcBits
 /--
 info: (program
   (main main (v0 (prod (int 8) (int 8))) (int 8)
-    (let v1 (fst v0))
-    (let v2 (snd v0))
-    (let v3 (bvShl v1 v2))
-    (let v4 (fst v0))
-    (let v5 (snd v0))
-    (let v6 (bvSub v4 v5))
-    (let v7 (bvXor v3 v6))
-    (let v8 (fst v0))
-    (let v9 (bvCast 4 v8))
-    (let v10 (bvSExt 8 v9))
-    (let v11 (bvOr v7 v10))
+    (let v1 (int 8) (fst v0))
+    (let v2 (int 8) (snd v0))
+    (let v3 (int 8) (bvShl v1 v2))
+    (let v4 (int 8) (fst v0))
+    (let v5 (int 8) (snd v0))
+    (let v6 (int 8) (bvSub v4 v5))
+    (let v7 (int 8) (bvXor v3 v6))
+    (let v8 (int 8) (fst v0))
+    (let v9 (int 4) (bvCast v8))
+    (let v10 (int 8) (bvSExt v9))
+    (let v11 (int 8) (bvOr v7 v10))
     (ret v11)))
 -/
 #guard_msgs in #eval IO.println (liftedBits.ast (V := fun _ => String)).pretty
@@ -508,23 +590,23 @@ lift_program liftedCompare := srcCompare
 /--
 info: (program
   (main main (v0 (prod (int 300) (int 300))) (prod bool (int 300))
-    (let v1 (fst v0))
-    (let v2 (snd v0))
-    (let v3 (bvULe v1 v2))
-    (let v4 (fst v0))
-    (let v5 (snd v0))
-    (let v6 (bvSLt v4 v5))
-    (let v7 (and v3 v6))
-    (let v8 (fst v0))
-    (let v9 (snd v0))
-    (let v10 (bvUDiv v8 v9))
-    (let v11 (fst v0))
-    (let v12 (snd v0))
-    (let v13 (bvUMod v11 v12))
-    (let v14 (fst v0))
-    (let v15 (bvMul v13 v14))
-    (let v16 (bvAdd v10 v15))
-    (let v17 (pair v7 v16))
+    (let v1 (int 300) (fst v0))
+    (let v2 (int 300) (snd v0))
+    (let v3 bool (bvULe v1 v2))
+    (let v4 (int 300) (fst v0))
+    (let v5 (int 300) (snd v0))
+    (let v6 bool (bvSLt v4 v5))
+    (let v7 bool (and v3 v6))
+    (let v8 (int 300) (fst v0))
+    (let v9 (int 300) (snd v0))
+    (let v10 (int 300) (bvUDiv v8 v9))
+    (let v11 (int 300) (fst v0))
+    (let v12 (int 300) (snd v0))
+    (let v13 (int 300) (bvUMod v11 v12))
+    (let v14 (int 300) (fst v0))
+    (let v15 (int 300) (bvMul v13 v14))
+    (let v16 (int 300) (bvAdd v10 v15))
+    (let v17 (prod bool (int 300)) (pair v7 v16))
     (ret v17)))
 -/
 #guard_msgs in #eval IO.println (liftedCompare.ast (V := fun _ => String)).pretty
@@ -554,24 +636,25 @@ lift_program liftedChecked := srcChecked
 /--
 info: (program
   (main main (v0 (prod (int 8) (int 8))) (int 16)
-    (let v1 (fst v0))
-    (let v2 (bvCast 16 v1))
-    (let v3 (fst v0))
-    (let v4 (snd v0))
-    (let v5 (bvNot v4))
-    (let v6 (bvULe v3 v5))
-    (let v7
+    (let v1 (int 8) (fst v0))
+    (let v2 (int 16) (bvCast v1))
+    (let v3 (int 8) (fst v0))
+    (let v4 (int 8) (snd v0))
+    (let v5 (int 8) (bvNot v4))
+    (let v6 bool (bvULe v3 v5))
+    (let v7 (int 16)
       (if v6
         (do
-          (let v8 (snd v0))
-          (let v9 (uAdd v3 v8))
-          (let v10 (bvSExt 16 v9))
-          (let v11 (bvXor v10 v2))
+          (let v8 (int 8) (snd v0))
+          (let v9 (int 8) (uAdd v3 v8))
+          (let v10 (int 16) (bvSExt v9))
+          (let v11 (int 16) (bvXor v10 v2))
           (ret v11))
         (do
-          (let v12 (snd v0))
-          (let v13 (bvSLt v3 v12))
-          (let v14 (if v13 (ret v2) (do (let v15 (lit (int 16) 0)) (ret v15))))
+          (let v12 (int 8) (snd v0))
+          (let v13 bool (bvSLt v3 v12))
+          (let v14 (int 16)
+            (if v13 (ret v2) (do (let v15 (int 16) (lit 0)) (ret v15))))
           (ret v14))))
     (ret v7)))
 -/
@@ -592,39 +675,34 @@ lift_program liftedSumBv := srcSumBv
 /--
 info: (program
   (main main (v0 (int 16)) (int 16)
-    (let v1 (lit (int 16) 0))
-    (let v2 (lit (int 16) 0))
-    (let f3
-      (fun (v4 (prod (int 16) (int 16)))
-        (let v5 (fst v4))
-        (let v6 (snd v4))
-        (let v7 (bvAdd v6 v5))
-        (let v8 (lit bool true))
-        (let v9 (pair v7 v8))
-        (ret v9)))
-    (let v10 (bvULt v2 v0))
-    (let v11
-      (if v10
+    (let v1 (int 16) (lit 0))
+    (let v2 (int 16) (lit 0))
+    (let v3 bool (bvULt v2 v0))
+    (let v4 (int 16)
+      (if v3
         (do
-          (let v12 (pair v2 v1))
-          (let v13
-            (loop v12
-              (fun (v14 (prod (int 16) (int 16)))
-                (let v15 (fst v14))
-                (let v16 (app f3 v14))
-                (let v17 (fst v16))
-                (let v18 (snd v16))
-                (let v19 (lit (int 16) 1))
-                (let v20 (bvAdd v15 v19))
-                (let v21 (bvULt v20 v0))
-                (let v22 (and v18 v21))
-                (let v23 (pair v20 v17))
-                (let v24 (pair v23 v22))
-                (ret v24))))
-          (let v25 (snd v13))
-          (ret v25))
+          (let v5 (prod (int 16) (int 16)) (pair v2 v1))
+          (let v6 (prod (int 16) (int 16))
+            (loop v5
+              (fun (v7 (prod (int 16) (int 16)))
+                (let v8 (int 16) (fst v7))
+                (let v9 (int 16) (snd v7))
+                (let v10 (int 16) (bvAdd v9 v8))
+                (let v11 bool (lit true))
+                (let v12 (prod (int 16) bool) (pair v10 v11))
+                (let v13 (int 16) (fst v12))
+                (let v14 bool (snd v12))
+                (let v15 (int 16) (lit 1))
+                (let v16 (int 16) (bvAdd v8 v15))
+                (let v17 bool (bvULt v16 v0))
+                (let v18 bool (and v14 v17))
+                (let v19 (prod (int 16) (int 16)) (pair v16 v13))
+                (let v20 (prod (prod (int 16) (int 16)) bool) (pair v19 v18))
+                (ret v20))))
+          (let v21 (int 16) (snd v6))
+          (ret v21))
         (ret v1)))
-    (ret v11)))
+    (ret v4)))
 -/
 #guard_msgs in #eval IO.println (liftedSumBv.ast (V := fun _ => String)).pretty
 

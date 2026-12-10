@@ -22,18 +22,21 @@ def Expr.bind {a b : L.Tp} : Expr L V γ a → (V a → Expr L V γ b) → Expr 
   | .lam f k', k => .lam f fun x => (k' x).bind k
   | .app f x k', k => .app f x fun r => (k' r).bind k
   | .ite c t e k', k => .ite c t e fun r => (k' r).bind k
+  | .match v bs k', k => .match v bs fun r => (k' r).bind k
   | .loop body i k', k => .loop body i fun r => (k' r).bind k
   | .op e i bl k', k => .op e i bl fun r => (k' r).bind k
 
 theorem Expr.bind_assoc {a b c : L.Tp} (e : Expr L V γ a) (f : V a → Expr L V γ b)
     (g : V b → Expr L V γ c) : (e.bind f).bind g = e.bind fun y => (f y).bind g := by
-  induction e with
+  induction e using Expr.rec (motive_2 := fun _ _ _ _ => True) with
+  | nil | cons => trivial
   | ret v => rfl
   | lit tp v k ih => simp only [Expr.bind, ih]
   | builtin bi args k ih => simp only [Expr.bind, ih]
   | lam f' k ihb ih => simp only [Expr.bind, ih]
   | app f' x k ih => simp only [Expr.bind, ih]
   | ite c t e k iht ihe ih => simp only [Expr.bind, ih]
+  | «match» v bs k _ ih => simp only [Expr.bind, ih]
   | loop body i k ihb ih => simp only [Expr.bind, ih]
   | op e i bl k ihb ih => simp only [Expr.bind, ih]
 
@@ -109,6 +112,9 @@ private theorem step_same {γ : L.Ctx} {R : Type} {t : L.Tp} (s : Heap L M) (e :
   | ite c t e k =>
     rw [run_ite, run_ite]
     exact sync (.of (.same fun _ _ => .same hK))
+  | «match» v bs k =>
+    rw [run_match, run_match]
+    exact sync (.of (.same fun _ _ => .same hK))
   | loop body i k =>
     rw [run_loop, run_loop]
     refine sync (.of (.same fun s' r => ?_))
@@ -151,6 +157,9 @@ theorem step {i : L.Ctx × Type} {st₁ st₂ : EvalState L M i} (h : BR st₁ s
         exact sync (.of (.same fun _ _ => .bind hK))
     | ite c t e k' =>
       rw [Expr.bind, run_ite, run_ite]
+      exact sync (.of (.same fun _ _ => .bind hK))
+    | «match» v bs k' =>
+      rw [Expr.bind, run_match, run_match]
       exact sync (.of (.same fun _ _ => .bind hK))
     | loop body i k' =>
       rw [Expr.bind, run_loop, run_loop]

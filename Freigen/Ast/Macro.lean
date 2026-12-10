@@ -27,7 +27,10 @@ language's base types, are registered with `@[lift_rule ℓ]` and
 `@[lift_base ℓ]`. A rule's
 source pattern is read off its conclusion: `src >>= tk` for an operation
 followed by code, `src` alone in tail position, `tk v` for a value `v`.
-Helpers and the entry point take one argument.
+Helpers and the entry point take one argument. A helper may also be a pure definition (not a
+computation), of one argument or none (a constant): it becomes a definition returning its
+value, defined in the entry point's context, and its uses are values, certified at the
+definition's value so the source's facts about it stay available.
 
 Source values of object types are AST values. Values of other types
 (proofs of `Prop`s, values paired with proofs) are represented by their
@@ -366,6 +369,14 @@ partial def asFree (ty : Lean.Expr) : MetaM (Lean.Expr × Lean.Expr × Lean.Expr
   | some ty => asFree ty
   | none => throwError "lift: expected a `Free` computation, got{indentExpr ty}"
 
+/-- The monad `Free E γ` of a computation type. -/
+partial def freeMonad (ty : Lean.Expr) : MetaM Lean.Expr := do
+  let ty ← whnfCore ty
+  if ty.isAppOfArity ``Free 5 then return ty.appFn!
+  match ← unfoldDefinition? ty with
+  | some ty => freeMonad ty
+  | none => throwError "lift: expected a `Free` computation, got{indentExpr ty}"
+
 def isFree (ty : Lean.Expr) : MetaM Bool := do
   try discard <| asFree ty; return true catch _ => return false
 
@@ -611,13 +622,38 @@ def dataEntries (l : Lang) : Term.TermElabM (Array Entry) := do
     ← biEntry l (← `(fun {α : Type} (xs : Array α) (i : BitVec 32) (x : α) (h : i.toNat < xs.size) =>
         xs.set i.toNat x h))
       (← `(fun (L : Language) (a : L.Tp) => @Builtin.arrSet L a)),
-    ← biEntry l (← `(fun {α : Type} {n : Nat} (v : Vector α n) (i : Nat) (h : i < n) => v[i]'h))
-      (← `(fun (L : Language) (a : L.Tp) (n i : Nat) (h : i < n) => @Builtin.vecGet L a n i h))]
+    ← biEntry l (← `(fun {α : Type} {n : Nat} (v : Vector α n) (i : BitVec 32) (h : i.toNat < n) =>
+        v[i.toNat]'h))
+      (← `(fun (L : Language) (a : L.Tp) (n : Nat) => @Builtin.vecGet L a n)),
+    ← biEntry l (← `(fun {α : Type} {n : Nat} (v : Vector α n) (i : BitVec 32) (x : α)
+        (h : i.toNat < n) => v.set i.toNat x h))
+      (← `(fun (L : Language) (a : L.Tp) (n : Nat) => @Builtin.vecSet L a n))]
+
+/-- Vector accesses and updates at a natural number (`v[0]`, `v.set 0 x`): the
+index as an `int 32` literal, then `vecGet` or `vecSet` (`ExprCert.vecGetNat`,
+`ExprCert.vecSetNat`). -/
+def vecNatEntries (l : Lang) : Term.TermElabM (Array Entry) := do
+  let get ← elabEntryTerm (← `(fun {α : Type} {n : Nat} (v : Vector α n) (i : Nat) (h : i < n) =>
+    v[i]'h))
+  let set ← elabEntryTerm (← `(fun {α : Type} {n : Nat} (v : Vector α n) (i : Nat) (x : α)
+    (h : i < n) => v.set i x h))
+  let getE ← lambdaTelescope get fun xs _ => do
+    let arg (j : Nat) := argFn l xs fun ys _ => return ys[j]!
+    return { pattern := get, isValue := true, rule := ``ExprCert.vecGetNat
+             args := [(`a, ← arg 0), (`n, ← arg 1), (`v, ← arg 2), (`i, ← arg 3),
+               (`hi, ← arg 4)] : Entry }
+  let setE ← lambdaTelescope set fun xs _ => do
+    let arg (j : Nat) := argFn l xs fun ys _ => return ys[j]!
+    return { pattern := set, isValue := true, rule := ``ExprCert.vecSetNat
+             args := [(`a, ← arg 0), (`n, ← arg 1), (`v, ← arg 2), (`i, ← arg 3),
+               (`x, ← arg 4), (`hi, ← arg 5)] : Entry }
+  return #[getE, setE]
 
 /-- The built-in entries for literals and builtins. Builtins and literal types
 are written as functions of the language. -/
 def staticEntries (l : Lang) : Term.TermElabM (Array Entry) :=
-  return (← litsEntries l) ++ (← bvsEntries l) ++ (← checkedEntries l) ++ (← dataEntries l)
+  return (← litsEntries l) ++ (← bvsEntries l) ++ (← checkedEntries l) ++ (← dataEntries l) ++
+    (← vecNatEntries l)
 
 /-- The elements of a vector literal `#v[x₁, …, xₖ]`, if `v` is one. -/
 def vecLitElems? (v : Lean.Expr) : Option (Array Lean.Expr) := do
@@ -712,6 +748,22 @@ def callEntry (l : Lang) (key inp out αo Ro : Lean.Expr) : MetaM Entry := do
              rule := ``ExprCert.app, tailRule := ``ExprCert.app_tail
              args := (`out, ← const out) :: common, tailArgs := common }
 
+/-- Calls to a pure definition `key` of one argument, or uses of a constant `key`: values,
+certified at the definition's value (`ExprCert.appPure`, `ExprCert.appConst`). -/
+def pureEntry (l : Lang) (key inp out : Lean.Expr) (isConst : Bool) : MetaM Entry := do
+  if isConst then
+    let g ← withLocalDeclD `u (mkConst ``Unit) fun u => mkLambdaFVars #[u] key
+    return { pattern := key, isValue := true, rule := ``ExprCert.appConst
+             args := [(`out, out), (`g, g)] }
+  let .forallE n τ _ _ ← whnfR (← inferType key) | throwError "lift: not a function{indentExpr key}"
+  withLocalDeclD n τ fun x => do
+    let xs := #[x]
+    let const (v : Lean.Expr) := argFn l xs fun _ _ => return v
+    return { pattern := ← mkLambdaFVars xs (mkApp key x), isValue := true
+             rule := ``ExprCert.appPure
+             args := [(`inp, ← const inp), (`out, ← const out), (`g, ← const key),
+               (`y, ← argFn l xs fun ys _ => return ys[0]!)] }
+
 
 /-! ## Traversal state -/
 
@@ -719,6 +771,9 @@ def callEntry (l : Lang) (key inp out αo Ro : Lean.Expr) : MetaM Entry := do
 structure FnInfo where
   src : Lean.Expr
   cert : Lean.Expr
+  /-- For a pure definition: the definition at its parameters, and whether it is a
+  constant. Its source is `fun y => pure (key y)`. -/
+  pureDef : Option (Lean.Expr × Bool) := none
 
 /-- A source variable with no AST variable of its own (a proof, a
 value paired with a proof): the atom representing it, and a proof that the registered
@@ -760,14 +815,18 @@ synonyms, but never user definitions of values. -/
 def matchDefEq (a b : Lean.Expr) : M Bool := do
   let allowed := (← read).unfoldable
   let ok (n : Name) : CoreM Bool := do
+    let env ← getEnv
+    if env.isProjectionFn n || (← getReducibilityStatus n) == .reducible then return true
+    -- The listed constants, instances and type synonyms (`Circuit P`) are seen through,
+    -- with what is in their namespaces: auxiliary definitions (`f.match_1`, an instance's
+    -- `_aux` methods) and a DSL's operations (`Circuit.intCast`). Values are not, and
+    -- neither are datatypes' namespaces: their definitions (`Array.getInternal`, `Nat.pow`)
+    -- would let a failing match unfold arbitrarily far.
     let mut n := n
     while !n.isAnonymous do
-      let env ← getEnv
-      if allowed.contains n || isInstanceCore env n || env.isProjectionFn n then return true
-      -- Type synonyms (`Circuit P`) are seen through; values are not.
-      if let some ci := env.find? n then
+      if allowed.contains n || isInstanceCore env n then return true
+      if let some (.defnInfo ci) := env.find? n then
         if ci.type.getForallBody.isSort then return true
-      if (← getReducibilityStatus n) == .reducible then return true
       n := n.getPrefix
     return false
   withCanUnfoldPred (fun _ ci => ok ci.name) (isDefEq a b)
@@ -791,6 +850,10 @@ def withHeap (h' hle : Lean.Expr) (k : M α) : M α := do
 def entriesFor (f : Lean.Expr) : M (Array Entry) := do
   let c ← read
   let calls ← c.fns.filterMapM fun i => do
+    if let some (key, isConst) := i.pureDef then
+      unless key.getAppFn == f do return none
+      let as := (← instantiateMVars (← inferType i.cert)).getAppArgs
+      return some (← pureEntry c.lang key as[8]! as[9]! isConst)
     if i.src.getAppFn == f then
       let ty ← instantiateMVars (← inferType i.cert)
       unless ty.isAppOfArity ``FnCert 17 do return none
@@ -946,7 +1009,8 @@ a checked operation answers). -/
 def builtinSucceeds (ty : Lean.Expr) : MetaM Lean.Expr := do
   if ← withConfig (fun c => { c with zetaDelta := true }) (isDefEq ty.appFn!.appArg! ty.appArg!) then
     return ← mkEqRefl ty.appArg!
-  for n in [``Builtin.denote_arrGet, ``Builtin.denote_arrSet, ``Builtin.denote_arith] do
+  for n in [``Builtin.denote_arrGet, ``Builtin.denote_vecGet, ``Builtin.denote_arrSet,
+      ``Builtin.denote_vecSet, ``Builtin.denote_arith] do
     let saved ← saveState
     let c ← mkConstWithFreshMVarLevels n
     let (args, _, concl) ← forallMetaTelescopeReducing (← inferType c)
@@ -1154,7 +1218,11 @@ partial def bindLet (r : RuleInst) (x : Lean.Expr) (rebuild : Lean.Expr → Lean
     let e := (← instantiateMVars (← inferType p)).getArg! 11
     unless ← isDefEq k (.lam kn dom (e.abstract #[y]) .default) do
       throwError "lift: internal error, cannot close the continuation of `{r.name}`"
-    r.set `hk (← mkLetFVars #[y] p)
+    -- `p` certifies the continuation `k` was just closed with, so its type is the premise's
+    -- up to how types are spelled (`(model P).V t` in rules, the source's types here).
+    -- Unifying the two would walk the whole rest of the AST at every `let`: depth and time
+    -- linear in the rest of the body. The kernel checks the certificate.
+    (← r.arg `hk).mvarId!.assign (← mkLetFVars #[y] p)
   r.finish
 
 /-- A branch on a decidable proposition `if h : p then … else …`. Its
@@ -1372,9 +1440,18 @@ partial def leaf (ty : Lean.Expr) (unfold : Lean.Expr → Lean.Expr) : M Lean.Ex
     return ← trComp (unfold as[13]!) as[6]! as[8]! as[12]!
   if ty.isAppOfArity ``FnCert 17 then
     let src := ty.appArg!
-    let some i := (← read).fns.find? (·.src == src) |
+    -- A pure definition's source is stated by the rule (`fun y => pure (g y)`), up to how
+    -- its types are spelled.
+    let some i ← (← read).fns.findM? fun i =>
+        return i.src == src || (i.pureDef.isSome && (← isDefEq i.src src)) |
       throwError "lift: no function certificate for{indentExpr src}"
     return i.cert
+  let tyB := (← instantiateMVars ty).headBeta
+  if tyB.isAppOfArity ``And 2 then
+    let p ← leaf tyB.appFn!.appArg! unfold
+    let q ← leaf (← instantiateMVars tyB.appArg!) unfold
+    return mkApp4 (mkConst ``And.intro) (← instantiateMVars tyB.appFn!.appArg!)
+      (← instantiateMVars tyB.appArg!) p q
   if ty.isAppOfArity ``Eq 3 then
     let lhs ← instantiateMVars ty.appFn!.appArg!
     -- An AST value to choose (`?x = erase a`) is the erasure's representative.
@@ -1468,6 +1545,40 @@ def sourceFn (c : Name) (F : Option Lean.Expr) :
   return (mkAppN (mkConst c) args, ← instantiateMVars τ, ← instantiateMVars γ,
     ← instantiateMVars σ, val.beta args)
 
+/-- A pure source definition `c`, a constant or a function of one argument, instantiated at
+its parameters: the term, its input type (`Unit` for a constant), its result type, its body
+as a function of the argument, and whether it is a constant. `none` for a computation. -/
+def pureSourceFn (c : Name) :
+    MetaM (Option (Lean.Expr × Lean.Expr × Lean.Expr × Lean.Expr × Bool)) := do
+  let ci ← getConstInfo c
+  unless ci.levelParams.isEmpty do throwError "lift: `{c}` is universe polymorphic"
+  let mut ty := ci.type
+  let mut ps := #[]
+  repeat
+    let .forallE n d b bi ← whnfR ty | break
+    if bi.isExplicit then break
+    let m ← mkFreshExprMVar d (userName := n)
+    ps := ps.push m
+    ty := b.instantiate1 m
+  let fnTy ← whnfR ty
+  if let .forallE n τ σ _ := fnTy then
+    if ← withLocalDeclD n τ fun x => isFree (σ.instantiate1 x) then return none
+  else if ← isFree fnTy then return none
+  let (τ, σ, isConst) ← match fnTy with
+    | .forallE _ τ σ _ =>
+      if σ.hasLooseBVars then
+        throwError "lift: the result type of `{c}` depends on its argument"
+      pure (τ, σ, false)
+    | _ => pure (mkConst ``Unit, fnTy, true)
+  if σ.isForall then throwError "lift: `{c}` must take at most one argument"
+  if ps.any (fun p => p.hasExprMVar) && !ps.isEmpty then
+    throwError "lift: cannot determine the parameters of the pure definition `{c}`"
+  let some val := ci.value? | throwError "lift: `{c}` has no definition"
+  let key := mkConst c
+  let val ← if isConst then withLocalDeclD `u τ fun u => mkLambdaFVars #[u] val
+    else pure val
+  return some (key, τ, σ, val, isConst)
+
 /-- The context of a source: the same as the AST's. -/
 def astCtx (γs : Lean.Expr) : M Lean.Expr := do
   let ctxTy := mkApp (mkConst ``Language.Ctx) (← read).lang.L
@@ -1519,6 +1630,7 @@ partial def trProgram (p : ProgCtx) : List Name → M Lean.Expr
       (rename := defNames p.val))
     r.finish
   | c :: cs => do
+    if let some d ← pureSourceFn c then return ← trPure p c d cs
     let ctx ← read
     let l := ctx.lang
     let (src, τ, γs, σ, val) ← sourceFn c (if ctx.identity then none else some ctx.F)
@@ -1546,6 +1658,57 @@ partial def trProgram (p : ProgCtx) : List Name → M Lean.Expr
       withLocalDeclD `hc certTy fun hc => do
         let rest ← withHeap h' hle <|
           withReader (fun x => { x with fns := x.fns.push { src, cert := hc } })
+            (trProgram p cs)
+        mkLambdaFVars #[h', ref, hle, hc] rest
+    r.set `hk hk
+    r.finish
+where
+  /-- A pure definition, as a definition returning its value: `fun y => pure (g y)`, with
+  results related to `g y` itself, so its calls are values (`ExprCert.appPure`). It is
+  defined in the entry point's context. -/
+  trPure (p : ProgCtx) (c : Name) :
+      Lean.Expr × Lean.Expr × Lean.Expr × Lean.Expr × Bool → List Name → M Lean.Expr
+  | (key, τ, σ, val, isConst), cs => do
+    let ctx ← read
+    let l := ctx.lang
+    unless ← isObjType l σ do
+      throwError "lift: the pure definition `{c}` must return an object type{indentExpr σ}"
+    let (inp, Ri) ← relFor l τ
+    let out ← reflectTp l σ
+    let g (y : Lean.Expr) := if isConst then key else mkApp key y
+    let m ← freeMonad (← forallTelescope (← inferType p.entry) fun _ b => pure b)
+    let (src, Ro) ← withLocalDeclD `y τ fun y => do
+      let src ← mkLambdaFVars #[y] (← mkAppOptM ``Pure.pure #[m, none, σ, g y])
+      let Ro ← withLocalDeclD `v (l.val out) fun v => withLocalDeclD `a σ fun a => do
+        mkLambdaFVars #[y, v, a] (mkAnd (← mkEq v a) (← mkEq a (g y)))
+      return (src, Ro)
+    -- The body is the definition's, at the argument.
+    let unfold (t : Lean.Expr) : Lean.Expr := t.replace fun e =>
+      if isConst then (if e == key then some (val.beta #[mkConst ``Unit.unit]) else none)
+      else if e.isApp && e.appFn! == key then some (val.beta #[e.appArg!]) else none
+    let fnTp := mkApp2 (l.tpC ``Tp.fn) inp out
+    let r ← RuleInst.new ``ProgCert.define
+    setProgBase r p
+    r.set `δ p.γ
+    r.set `δ' p.γ
+    r.set `inp inp
+    r.set `out out
+    r.set `Ri Ri
+    r.set `Ro Ro
+    r.set `src src
+    r.set `hb (← premise (← instantiateMVars (← inferType (← r.arg `hb))) unfold
+      (rename := defNames val))
+    let hk ←
+      withLocalDeclD `h' (mkApp2 (mkConst ``Heap) l.L l.model) fun h' =>
+      withLocalDeclD (.mkSimple (match c with | .str _ s => s | .num _ n => toString n | .anonymous => "")) (l.val fnTp) fun ref => do
+      withLocalDeclD `hle (← mkAppM ``LE.le #[ctx.heap, h']) fun hle => do
+      let certTy ← mkAppOptM ``FnCert #[l.L, l.model, ctx.Γ', ctx.F, none, ctx.sim,
+        p.γ, p.γ, inp, out, τ, ← withLocalDeclD `y τ fun y => mkLambdaFVars #[y] σ, h', ref,
+        Ri, Ro, src]
+      withLocalDeclD `hc certTy fun hc => do
+        let rest ← withHeap h' hle <|
+          withReader (fun x =>
+              { x with fns := x.fns.push { src, cert := hc, pureDef := some (key, isConst) } })
             (trProgram p cs)
         mkLambdaFVars #[h', ref, hle, hc] rest
     r.set `hk hk

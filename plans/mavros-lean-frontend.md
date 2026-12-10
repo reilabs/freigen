@@ -25,10 +25,11 @@ preimage.
 **Freigen** is a Lean 4 circuit DSL. A circuit is written and certified in Lean,
 then lifted to a small first-order AST and printed as an S-expression. Freigen
 also ships the Rust crates that read that file:
-- `freigen-ast`: the generic reader, syntax tree and type checker;
+- `freigen-ast`: the generic reader, printer and syntax tree;
 - `freiwire`: the circuit language.
 
-Mavros depends on `freiwire` and gets a fully checked `Program`. Mavros'
+Mavros depends on `freiwire` and gets a `Program`, well typed because Lean
+printed it. Mavros'
 job is to lower that `Program` to HLSSA, as its whole input in place of a Noir
 package, and then:
 - build the R1CS;
@@ -51,7 +52,7 @@ interop with Noir code.
 
 ## Fixed design decisions
 
-1. **Freigen owns the format.** Parsing, scoping, typing and printing live in
+1. **Freigen owns the format.** Parsing and printing live in
    Freigen's `freigen-ast` and `freiwire` crates (Freigen repo, `rust/`).
    - Mavros adds a git dependency on `freiwire` at a pinned revision, and
      never sees text.
@@ -72,6 +73,10 @@ interop with Noir code.
      (`bv…`, which wrap and divide by zero to `0`) and the field inverse
      `fInv`. The lowering reports an error naming any op it does not support.
      There are no special lowerings on either side.
+   - The exception is `bvAdd`: counted loops increment their counter with it
+     (it never wraps there), so v1 lowers it as a wrapping add. Programs
+     otherwise use only the checked, comparison, cast and bitwise ops on pure
+     values.
 4. **Separate import pipeline,** with no `WitnessTypeInference` and no
    `UntaintControlFlow`.
    - Types already say what is a witness (`WInt`, `Wire`) and what is pure (`Int`,
@@ -83,64 +88,77 @@ interop with Noir code.
 
 ## What `freiwire` gives you
 
-Freigen milestone M1 delivers the crates; the sketch is what to expect. The
-vocabulary below is final as of Freigen M0 and is what Freigen's Lean printer
-emits today.
+The crates are in the Freigen repo under `rust/` (`rust/freigen-ast`,
+`rust/freiwire`); the authoritative API is theirs. In short:
 
 ```rust
-// freigen-ast: generic over the language L.
-pub enum Tp<L> { Base(L::Base), Int(u32), Bool, Unit, Array(Box<Tp<L>>),
+// freigen-ast: generic over the language L (freiwire::Freiwire).
+pub enum Tp<L> { Base(L::BaseTp), Int(u32), Bool, Unit, Array(Box<Tp<L>>),
                  Vec(u32, Box<Tp<L>>), Prod(Box<Tp<L>>, Box<Tp<L>>), Fn(..) }
+pub enum Val { Int(BigUint), Bool(bool), Unit, Array(Vec<Val>), Vec(Vec<Val>),
+               Pair(Box<Val>, Box<Val>) }
 pub enum IntOp { UAdd, SAdd, USub, SSub, UMul, SMul, UDiv, SDiv, URem, SRem,
                  And, Or, Xor, Shl, UShr, SShr }              // int-semantics' IntOp
 pub enum CmpOp { Eq, ULt, SLt }                               // int-semantics' CmpOp
 pub enum BvOp { Add, Sub, Mul, UDiv, UMod, SDiv, SRem, SMod, Shl, UShr, SShr } // Lean's, total
-pub enum Builtin<L> {
-    Arith(IntOp, u32), Cmp(CmpOp, u32), Cast(u32, u32), SExt(u32, u32), Not(u32),
-    Bv(BvOp, u32), BvNeg(u32), BvULe(u32), BvSLe(u32),   // need not be lowered
+pub enum Builtin {                         // no widths: they are in the variable table
+    Arith(IntOp), Cmp(CmpOp), Cast, SExt, Not,
+    Bv(BvOp), BvNeg, BvULe, BvSLe,         // Lean's total ops; only `Bv(Add)` is needed (below)
     BoolNot, BoolAnd, BoolOr, BoolEq, Pair, Fst, Snd,
-    VecLit(u32), VecGet(u32),                                 // static index
     ArrEmpty, ArrPush, ArrGet, ArrSet, ArrLen,                // not in v1
-    Prim(L::Prim),
+    VecLit, VecGet, VecSet,                                   // Int(32) index
 }
-pub struct Program<L> { pub vars: VarTable<L>,   // VarId -> { name: "v12", tp }
+pub struct Program<L> { pub header: Header,      // the text's leading comment lines
+                        pub vars: VarTable<L>,   // VarId -> VarInfo { name: "v12", tp }
                         pub defines: Vec<Define<L>>,   // FnId = index, in order
-                        pub main: Main<L>, pub header: Header }
-pub struct Define<L> { pub var: VarId, pub ctx: L::Ctx, pub param: VarId, pub out: Tp<L>, pub body: Stmts<L> }
-pub struct Main<L>   { pub ctx: L::Ctx, pub param: VarId, pub out: Tp<L>, pub body: Stmts<L> }
+                        pub main: Main<L> }
+pub struct Define<L> { pub var: VarId, pub ctx: L::Ctx, pub param: VarId, pub out: Tp<L>,
+                       pub body: Stmts<L>, pub span: Span }
+pub struct Main<L>   { pub ctx: L::Ctx, pub param: VarId, pub out: Tp<L>,
+                       pub body: Stmts<L>, pub span: Span }
 pub struct Stmts<L>  { pub lets: Vec<Let<L>>, pub ret: VarId }
 pub struct Let<L>    { pub var: VarId, pub rhs: Rhs<L>, pub span: Span }
 pub enum Rhs<L> {
-    Lit(Val<L>),
-    Builtin(Builtin<L>, Vec<VarId>),
-    App(FnId, VarId),                    // always a call to a define
+    Lit(Val),                            // of the bound variable's type
+    Builtin(Builtin, Vec<VarId>),
+    Lam { param: VarId, body: Stmts<L> },          // never in freiwire fixtures
+    App(VarId, VarId),                   // a call of a function-typed variable
     If(VarId, Stmts<L>, Stmts<L>),
     Loop { init: VarId, param: VarId, body: Stmts<L> },
-    Op { op: L::Op, input: VarId, blocks: Vec<BlockBody<L>> },
+    Op { op: L::Op, args: Vec<VarId>, blocks: Vec<BlockBody<L>> },
 }
+pub struct BlockBody<L> { pub name: String, pub ctx: L::Ctx, pub param: VarId, pub body: Stmts<L> }
 
 // freiwire: the circuit language.
-pub enum Base { Field, Wire, WInt(u32) }
-pub enum Prim { FAdd, FSub, FMul, FDiv, FNeg, FInv, FEq, FLit(BigUint),
-                WAdd, WSub, WNeg, WScale }
+pub enum BaseTp { Field, Wire, WInt(u32) }
 pub enum Ctx  { Constraint, Hint }
-pub enum Op {
+pub enum Op {                            // field and wire primitives are ops too
+    FAdd, FSub, FMul, FDiv, FNeg, FInv, FEq, FLit(BigUint),
+    WAdd, WSub, WNeg, WScale, WOne,
     AssertR1C, RangeCheck(u32), AssertSpread(u32), Hint { ins: u32, outs: u32 },
     IntOp(IntOp, u32), IntOpC(IntOp, u32), IntCast(u32, u32), IntSExt(u32, u32),
     IntConst(u32), AssertIntEq(u32),
 }
-pub fn parse(src: &str) -> Result<freigen_ast::Program<Circuit>, freigen_ast::Error>;
+pub type Program = freigen_ast::Program<Freiwire>;
+pub fn parse(src: &str) -> Result<Program, freigen_ast::Error>;
 ```
 
-### Guaranteed by `parse`, so the lowering need not check
+### What the lowering may assume
 
-- Every variable is bound once, in scope, and has a type in `vars`.
-- Builtins, primitives and ops agree with their signatures. `If` conditions are
-  `Bool`. A loop body returns `Prod(state, Bool)`. Op blocks match their
-  signatures.
-- `App` targets a `define`, and no value has a `Fn` type.
+`parse` checks only the shape of the text (and that every name used is
+bound somewhere). Everything else holds because Lean prints only well-typed
+programs, and holds for every fixture printed through freiwire's `Lift.emit`:
+
+- Every variable is bound once, before its uses, and has a type in `vars`.
+  Widths and element types come from there: `Builtin::Cast` produces the
+  bound variable's type, `Arith` works at its operands' width.
+- Builtins and ops agree with their signatures. `If` conditions are `Bool`. A
+  loop body returns `Prod(state, Bool)`. Op blocks match their signatures.
+- There are no `Lam`s, and every `App` calls a `define`'s variable (`f12`).
+  No value other than a define has a `Fn` type.
 - Every function and block takes **one** parameter. Several arguments arrive as
-  nested `Prod`s, taken apart with `fst` and `snd`.
+  nested `Prod`s, taken apart with `fst` and `snd`. A define with no argument
+  takes `Unit` and is called on `(lit ())`.
 
 ### Core meaning
 
@@ -152,37 +170,42 @@ pure value is a witness-generation failure, as in mavros.
 | `Int(n)` | `(int n)` | a pure `n`-bit pattern, no sign | `Int(n)` |
 | `Bool`, `Unit` | `bool`, `unit` | as usual (`Unit` is the empty tuple) | `Type::bool()`, empty tuple |
 | `Prod`, `Vec(n, t)` | `(prod a b)`, `(vec n t)` | pair, fixed-length array | `Tuple`, `Array` |
-| `Arith(op, n)` | `(uAdd a b)` … `(sShr a b)`, `(uShl a b)` for `Shl`, `(bvAnd a b)`, `(bvOr a b)`, `(bvXor a b)` | the binary op; width from the operands | `BinaryArithOp` (`Shl` is `UShl`) |
-| `Cmp(op, n)` | `(bvEq a b)`, `(bvULt a b)`, `(bvSLt a b)` | comparison, never rejects | `Cmp` |
-| `Cast(n, m)` | `(bvCast m a)` | low `m` bits, zero-extended | `Cast` to `Int(m)` |
-| `SExt(n, m)` | `(bvSExt m a)` | low `m` bits, sign-extended | `SExt { from_bits: n, to_bits: m }` |
-| `Not(n)` | `(bvNot a)` | bitwise complement | `Not` |
-| `Bv(op, n)`, `BvNeg`, `BvULe`, `BvSLe` | `(bvAdd a b)` … `(bvSShr a b)`, `(bvNeg a)`, `(bvULe a b)`, `(bvSLe a b)` | Lean's `BitVec` operations (total: wrapping, `x / 0 = 0`, `x % 0 = x`, `0` past the width) | not needed: may reject |
+| `Arith(op)` | `(uAdd a b)` … `(sShr a b)`, `(uShl a b)` for `Shl`, `(bvAnd a b)`, `(bvOr a b)`, `(bvXor a b)` | the checked binary op | `BinaryArithOp` (`Shl` is `UShl`) |
+| `Cmp(op)` | `(bvEq a b)`, `(bvULt a b)`, `(bvSLt a b)` | comparison, never rejects | `Cmp` |
+| `Cast` | `(bvCast a)` | low bits, zero-extended, to the bound type | `Cast` |
+| `SExt` | `(bvSExt a)` | low bits, sign-extended, to the bound type | `SExt` |
+| `Not` | `(bvNot a)` | bitwise complement | `Not` |
+| `Bv(Add)` | `(bvAdd a b)` | wrapping add | wrapping add (see below) |
+| other `Bv`, `BvNeg`, `BvULe`, `BvSLe` | `(bvSub a b)` … `(bvSShr a b)`, `(bvNeg a)`, `(bvULe a b)`, `(bvSLe a b)` | Lean's `BitVec` operations (total: wrapping, `x / 0 = 0`, `x % 0 = x`, `0` past the width) | not needed: may reject |
 | `BoolNot` … `BoolEq` | `not and or bEq` | `Bool` ops | ops on `Int(1)` |
 | `Pair`, `Fst`, `Snd` | `pair fst snd` | build or project a pair | `MkTuple`, `TupleProj` |
-| `VecLit`, `VecGet(i)` | `(vecLit …)`, `(vecGet i v)` | array literal, static index | `MkSeq`, `ArrayGet` with const index |
-| `Lit(v)` | `(lit tp v)`, integers as unsigned decimal | a constant | constant |
-| `App(f, x)` | `(app f x)` | a call | `Call` |
-| `If(c, t, e)` | `(if c t e)` | the branch result is the `Let`'s value | `JmpIf` + join |
+| `VecLit`, `VecGet`, `VecSet` | `(vecLit …)`, `(vecGet v i)`, `(vecSet v i x)` | array literal; read or update at an `Int(32)` index, rejecting one out of bounds | `MkSeq`, `ArrayGet`, `ArraySet` |
+| `Lit(v)` | `(lit v)`: integers as unsigned decimal, `true`, `()`, `(pair a b)`, `(vec …)` | a constant of the bound type | constant |
+| `App(f, x)` | `(app f x)` | a call of the define `f` | `Call` |
+| `If(c, t, e)` | `(if c t e)`, each branch `(do … (ret x))` or `(ret x)` | the branch result is the `Let`'s value | `JmpIf` + join |
 | `Loop { init, param, body }` | `(loop v (fun (s tp) …))` | a do-while loop (see below) | header block + back-edge |
 
-Not yet emitted (Freigen M2): `vecSet` (static update) and `vecGetAt`/`vecSetAt`
-(an `Int(32)` index, in bounds by construction), which blake2s needs.
+Every `let` prints its type: `(let v5 (int 32) (bvXor v3 v4))`.
+
+A fixed index (`v[0]`, `v.set 0 x` in the source) is an `Int(32)` literal
+followed by `vecGet` or `vecSet`.
 
 `Loop { init, param, body }`:
 - the body runs at least once, starting from `init`;
 - it returns `(next, keep_going)`;
 - the loop's value is the last `next`.
 
-A counted loop `for i in lo..<hi` over an `(int n)` counter arrives as
+A counted loop `for i in lo...<hi` over an `(int n)` counter arrives as
 `If(lo bvULt hi, Loop …, init)`. The counter increment is a `bvAdd` that never
-wraps (it is below `hi`).
+wraps (it is below `hi`). This is the one Lean `bv…` op v1 must lower.
 
 ### Circuit-language meaning
 
 The authoritative version is in each variant's documentation in
 `freiwire`; the Lean source is `freiwire/Freiwire/Circuit/Defs.lean` and
-`freiwire/Freiwire/Circuit/Lift.lean`.
+`freiwire/Freiwire/Circuit/Lift.lean`. Every op prints as `(op <name> args…
+blocks…)`. Constraint ops take one argument, a tuple; field and wire
+primitives take their arguments in order.
 
 | Construct | Printed | Input → output | Meaning | HLSSA |
 |---|---|---|---|---|
@@ -190,31 +213,32 @@ The authoritative version is in each variant's documentation in
 | `Wire` | `wire` | | witness field element | `WitnessOf(Field)` |
 | `Field` | `field` | | pure field element | `Field` |
 | `IntOp(op, n)` | `(op (uAdd n) p)`, `(op (uShl n) p)`, `(op (bvXor n) p)` … | `Prod(WInt n, WInt n)` → `WInt n` | `eval op`; a rejection leaves the constraints unsatisfiable | `BinaryArithOp` on witnesses |
-| `IntOpC(op, n)` | `(op (uAdd n pure) p)` … | `Prod(WInt n, Int n)` → `WInt n` | the same, right operand known | `BinaryArithOp` with a pure right operand (or cast it to a witness) |
+| `IntOpC(op, n)` | `(op (uShr n pure) p)` … | `Prod(WInt n, Int n)` → `WInt n` | the same, right operand known | `BinaryArithOp` with a pure right operand (or cast it to a witness) |
 | `IntCast(n, m)` | `(op (bvCast n m) a)` | `WInt n` → `WInt m` | low `m` bits, zero-extended | `Cast` to `Int(m)` on a witness |
 | `IntSExt(n, m)` | `(op (bvSExt n m) a)` | `WInt n` → `WInt m` | low `m` bits, sign-extended | `SExt` on a witness |
 | `IntConst(n)` | `(op (toWitness n) c)` | `Int n` → `WInt n` | a known value as a witness | `Cast` to `WitnessOf` |
 | `AssertIntEq(n)` | `(op (assertEq n) p)` | `Prod(WInt n, WInt n)` → `Unit` | equal | `AssertCmp Eq` |
-| `FAdd FSub FMul` | `(fAdd a b)` … | `Field` | field arithmetic | `BinaryArithOp` on `Field` |
-| `FDiv` | `(fDiv a b)` | `Field` | `a / b`; rejects `b = 0` | division on `Field` (guarded as in `LowerPureGuards`) |
-| `FNeg` | `(fNeg a)` | `Field` | `-a` | `0 - a` |
-| `FInv` | `(fInv a)` | `Field` | `a⁻¹`, `0⁻¹ = 0` (Freigen's own) | not needed: may reject |
-| `FEq` | `(fEq a b)` | `Field, Field → Bool` | equality | `Cmp Eq` on `Field` |
-| `FLit(c)` | `(fLit c)` | `→ Field` | the element `c mod p` | field constant |
-| `WAdd WSub WNeg` | `(wAdd a b)` … | `Wire` | linear combinations | ops on `WitnessOf(Field)` |
-| `WScale` | `(wScale c w)` | `Field, Wire → Wire` | `c · w` | `Mul(c, w)` |
+| `FAdd FSub FMul` | `(op fAdd a b)` … | `Field, Field → Field` | field arithmetic | `BinaryArithOp` on `Field` |
+| `FDiv` | `(op fDiv a b)` | `Field, Field → Field` | `a / b`; rejects `b = 0` | division on `Field` (guarded as in `LowerPureGuards`) |
+| `FNeg` | `(op fNeg a)` | `Field → Field` | `-a` | `0 - a` |
+| `FInv` | `(op fInv a)` | `Field → Field` | `a⁻¹`, `0⁻¹ = 0` (Freigen's own) | not needed: may reject |
+| `FEq` | `(op fEq a b)` | `Field, Field → Bool` | equality | `Cmp Eq` on `Field` |
+| `FLit(c)` | `(op (fLit c))` | `→ Field` | the element `c mod p` | field constant |
+| `WAdd WSub WNeg` | `(op wAdd a b)` … | `Wire` | linear combinations | ops on `WitnessOf(Field)` |
+| `WScale` | `(op wScale c w)` | `Field, Wire → Wire` | `c · w` | `Mul(c, w)` |
+| `WOne` | `(op wOne)` | `→ Wire` | the constant wire `1` | field constant `1` as a witness |
 | `AssertR1C` | `(op assertR1C p)` | `Prod(Wire, Prod(Wire, Wire))` → `Unit` | `a·b = c` | `AssertR1C` |
 | `RangeCheck(n)` | `(op (rangeCheck n) w)` | `Wire` → `Unit` | `< 2^n` | `Rangecheck` |
 | `AssertSpread(n)` | `(op (assertSpread n) p)` | `Prod(Wire, Wire)` → `Unit` | spread of `n` bits | `Lookup Spread` |
-| `Hint { ins, outs }` | `(op (hint n m) ws (block body (x) …))` | `Vec(n, Wire)` → `Vec(m, Wire)` | runs its `body` block in ctx `hint` on the field values | `ValueOf` on the inputs, pure body, `WriteWitness` per result |
+| `Hint { ins, outs }` | `(op (hint n m) ws (block body hint (x (vec n field)) …))` | `Vec(n, Wire)` → `Vec(m, Wire)` | runs its `body` block in ctx `hint` on the field values | `ValueOf` on the inputs, pure body, `WriteWitness` per result |
 
 A witness integer's range is the compiler's business: Lean assumes every
 `WInt n` holds an `n`-bit value, so main's `WInt` parameters must be
 range-checked by the entry point (they are, by `PrepareEntryPoint`), and every
 op's result is in range by mavros' lowering.
 
-v1 needs the `WInt`, `Int`, `Bool`, `Prod`, `Vec` parts. The wire, field and
-hint parts are supported by Freigen but can wait on the mavros side.
+v1 needs the `WInt`, `Int`, `Bool`, `Unit`, `Prod`, `Vec` parts. The wire,
+field and hint parts are supported by Freigen but can wait on the mavros side.
 
 **Main:**
 - Main has a single input. Mavros lowers it as one private parameter named
@@ -224,61 +248,89 @@ hint parts are supported by Freigen but can wait on the mavros side.
 ### What the printed form looks like
 
 Only for reading fixtures and debug dumps. The lowering never parses. These are
-real outputs of Freigen's printer (`freiwire/Freiwire/Circuit/Examples/Int.lean`); the
-`; freigen-sexp v1 <commit>` header line is not emitted yet (Freigen M1).
+the first two defines of `rust/fixtures/freiwire/blake2s_32.sexp`: the
+wrapping add, and `(x ^ y)` rotated right by `r`, given `l = 32 - r`. The
+`; freigen-sexp v1 <commit>` header line is not emitted yet.
 
 ```
 (program
-  (main constraint (v0 (prod (wint 32) (wint 32))) (wint 32)
-    (let v1 (fst v0))
-    (let v2 (op (Cast 32 33) v1))
-    (let v3 (snd v0))
-    (let v4 (op (Cast 32 33) v3))
-    (let v5 (pair v2 v4))
-    (let v6 (op (UAdd 33) v5))
-    (let v7 (op (Cast 33 32) v6))
-    (let v8 (fst v0))
-    (let v9 (pair v8 v7))
-    (let v10 (op (Xor 32) v9))
-    (ret v10)))
-```
-
-```
-(program
-  (main constraint (v0 (wint 32)) (wint 32)
-    (let v1 (lit (int 32) 7))
-    (let v2 (pair v0 v1))
-    (let v3 (op (UShr 32 pure) v2))
-    (let v4 (lit (int 32) 25))
-    (let v5 (pair v0 v4))
-    (let v6 (op (UShl 32 pure) v5))
-    (let v7 (pair v3 v6))
-    (let v8 (op (Or 32) v7))
-    (let v9 (lit (int 32) 1779033703))
-    (let v10 (op (ToWitness 32) v9))
-    (let v11 (pair v8 v10))
-    (let v12 (op (AssertEq 32) v11))
-    (let v13 (op (SExt 32 32) v8))
-    (ret v13)))
+  (define f0 constraint (v1 (prod (wint 32) (wint 32))) (wint 32)
+    (let v2 (wint 32) (fst v1))
+    (let v3 (wint 33) (op (bvCast 32 33) v2))
+    (let v4 (wint 32) (snd v1))
+    (let v5 (wint 33) (op (bvCast 32 33) v4))
+    (let v6 (prod (wint 33) (wint 33)) (pair v3 v5))
+    (let v7 (wint 33) (op (uAdd 33) v6))
+    (let v8 (wint 32) (op (bvCast 33 32) v7))
+    (ret v8))
+  (define f9 constraint (v10 (prod (prod (wint 32) (wint 32)) (prod (int 32) (int 32)))) (wint 32)
+    (let v11 (prod (wint 32) (wint 32)) (fst v10))
+    (let v12 (wint 32) (fst v11))
+    (let v13 (prod (wint 32) (wint 32)) (fst v10))
+    (let v14 (wint 32) (snd v13))
+    (let v15 (prod (wint 32) (wint 32)) (pair v12 v14))
+    (let v16 (wint 32) (op (bvXor 32) v15))
+    (let v17 (prod (int 32) (int 32)) (snd v10))
+    (let v18 (int 32) (fst v17))
+    (let v19 (prod (wint 32) (int 32)) (pair v16 v18))
+    (let v20 (wint 32) (op (uShr 32 pure) v19))
+    (let v21 (prod (int 32) (int 32)) (snd v10))
+    (let v22 (int 32) (snd v21))
+    (let v23 (prod (wint 32) (int 32)) (pair v16 v22))
+    (let v24 (wint 32) (op (uShl 32 pure) v23))
+    (let v25 (prod (wint 32) (wint 32)) (pair v20 v24))
+    (let v26 (wint 32) (op (bvOr 32) v25))
+    (ret v26))
+  …
 ```
 
 ### The blake2s program
 
-- `main` takes one `Vec(32, WInt 8)` (private by the convention above) and returns
-  `Vec(32, WInt 8)`.
-- Bytes are packed into little-endian `WInt 32` words with `IntCast`, `IntOpC Shl`
-  and `IntOp Or`; padding and `t` are constants.
-- It starts from `h = IV ^ param`, with constants via `IntConst` (`toWitness`).
-- The wrapping add is `bvCast 32 33`, `uAdd 33`, `bvCast 33 32`; `rotr k` is
-  `uShr 32 pure k` combined by `bvOr` with `uShl 32 pure (32-k)` (`uShl` wraps,
-  rejecting only amounts ≥ 32).
-- It runs `ceil(N/64)` compressions, each with 10 rounds (an `Int(32)` loop) of 8
-  calls to a `G` define.
-  - `v[16]` is indexed with literals.
-  - Message words are chosen by `SIGMA[r][j]` through `vecGetAt`.
-- It unpacks the words into bytes (`IntOpC UShr`, `IntCast 32 8`).
-- The fixture is N = 32: one compression, generated generically in N on the
-  Freigen side, so other lengths are just another file.
+`rust/fixtures/freiwire/blake2s_32.sexp`, printed from
+`freiwire/Freiwire/Circuit/Examples/Blake2s.lean` (`srcBlake2s32`), is the
+goal's program: unkeyed BLAKE2s-256 of a 32-byte input.
+
+- `main` takes `(vec 32 (wint 8))` and returns the digest, `(vec 32 (wint 8))`.
+- It packs the input into 8 little-endian words (a `pack4` define:
+  `bvCast 8 32`, `uShl 32 pure`, `bvOr`); words 8–15 of the block are a zero
+  `toWitness` constant.
+- `h` is the IV with the parameter block `0x01010020` in word 0, all
+  `toWitness` constants.
+- It calls the compression function (a define) once, with `t = 32` (an
+  `int 64`) and `f = true`, and unpacks the 8 result words into bytes (an `unpack4`
+  define: `uShr 32 pure`, `bvCast 32 8`).
+
+The compression function `F` (RFC 7693, 3.2) is a define of its own:
+
+- It takes `((vec 8 (wint 32)) × (vec 16 (wint 32))) × ((int 64) × bool)`:
+  the chaining value `h`, the message block `m`, the byte offset `t` and the
+  last-block flag `f`. It returns the new `(vec 8 (wint 32))`.
+- The defines it calls:
+  - the wrapping add (`bvCast 32 33`, `uAdd 33`, `bvCast 33 32`);
+  - the xor-rotate: `bvXor`, then `uShr 32 pure r` and `uShl 32 pure l`
+    combined by `bvOr`, with `G` passing `l = 32 - r` as a literal;
+  - `G`, on four words and two message words;
+  - a three-way xor;
+  - `sigma`: a define taking `unit` and returning the
+    `(vec 10 (vec 16 (int 32)))` permutation table. It is called on a `unit`
+    literal: `(let v1 unit (lit ()))`, then `(app f99 v1)`.
+- The IV words are `toWitness` constants. `t` is mixed into words 12 and 13 on
+  pure values (`bvCast`, `uShr` on `int 64`, `bvXor`). Word 14 comes from an
+  `if` on the `bool` flag.
+- The 10 rounds are a counted `Int(32)` loop. Each picks `sigma[r]` with
+  `vecGet` at the counter, reads the message words through it, and updates
+  `v` with literal-index `vecGet`/`vecSet` around 8 calls to `G`.
+- Pure ops used: `bvCast`, `bvXor`, `uShr`, `bvULt`, and the counter's `bvAdd`.
+
+`blake2s_32.sexp` was checked against Python's `hashlib.blake2s` on 50
+inputs (all zeros, `00 01 … 1f`, and random ones) with a throwaway evaluator
+outside the repo. Freigen has no evaluator of its own yet (M5). Known answers
+for `Prover.toml`:
+
+| `input` (hex) | `return` (hex) |
+|---|---|
+| `00` × 32 | `320b5ea99e653bc2b593db4130d10a4efd3a0b4cc2e1a6672b678d71dfbd33ad` |
+| `000102…1f` | `05825607d7fdf2d82ef4c3c8c2aea961ad98d60edff7d018983e21204c0d93d1` |
 
 ## Where to hook into mavros (main at 5d395df)
 
@@ -329,11 +381,11 @@ One match over `Rhs` and `Op`:
 | `App` | `Call` |
 | ops and types | per the tables above |
 
-- Lowering-specific rejections only: `Hint`, `Array`, and wire/field constructs if
-  they are left for later. Report them with the
-  Freigen variable name in `vars`.
-- Until `freiwire` is published, build against a local checkout or a stub
-  with the same types. The sketch above is the shape to expect.
+- Lowering-specific rejections only: `Hint`, `Array`, `Lam`, the `bv…` ops
+  other than `bvAdd`, and wire/field constructs if they are left for later.
+  Report them with the Freigen variable name in `vars`.
+- Depend on `freiwire` by git at a pinned revision of the Freigen repo
+  (`rust/freiwire`).
 
 ### L2. Import pipeline
 
@@ -374,14 +426,19 @@ and Goldilocks, on the VM and WASM, with the AD check, and is added to
 
 | Fixture | What it does | Cases |
 |---|---|---|
-| `add_xor` | the first printed program above: `a ^ ((a + b) mod 2^32)` | a correct `return`, and a wrong one that must fail |
-| `rot` | the second printed program above: a rotation by known amounts checked against a constant | the input `0x6A09E667` rotated left by 7 passes; any other input fails |
-| `wide_mul` | `(op (uMul 300) (pair v0 v0))` on one `WInt 300`, to exercise limbs | an overflowing square must fail witness generation |
+| `add_xor` | `a ^ ((a + b) mod 2^32)` | a correct `return`, and a wrong one that must fail |
+| `rot` | a rotation by known amounts checked against a constant | the input `0x6A09E667` rotated left by 7 passes; any other input fails |
+| `wide_mul` | `(op (uMul 300) …)` on one `WInt 300`, to exercise limbs | an overflowing square must fail witness generation |
 | `counted_loop` | an `Int(32)` counted loop doubling a `WInt 32` via `bvCast`/`uAdd`, to exercise `If`/`Loop` | — |
 
-`add_xor`, `rot` and `wide_mul` are printed by Freigen today
-(`freiwire/Freiwire/Circuit/Examples/Int.lean`); `counted_loop` is hand-written until
-Freigen prints one over witness integers.
+Sources:
+- `add_xor`, `rot` and `wide_mul` are the `#guard_msgs` outputs in
+  `freiwire/Freiwire/Circuit/Examples/Int.lean`, not exported to
+  `rust/fixtures`. Copy them from there.
+- `counted_loop` is hand-written until Freigen prints one over witness
+  integers.
+- The other freiwire fixtures (`cube`, `select`, `is_zero`, `byte_sum`,
+  `pow8`) use wires, field ops and hints, and can wait with those parts.
 
 **To confirm while doing L1–L4:**
 - Whether `PrepareEntryPoint` accepts main parameters already typed
@@ -396,13 +453,13 @@ Freigen prints one over witness integers.
   and run the stock `make_struct_access_static` → `monomorphize` path, as
   `tests/bigints` does. This is a stopgap, not the target design.
 
-Done when: all three fixtures pass on both fields, on both lanes.
+Done when: all four fixtures pass on both fields, on both lanes.
 
 ### L5. Blake2s
 
-- Pin the `freiwire` revision that carries Freigen's `blake2s_32.sexp`.
-- Run it with known-answer vectors (RFC 7693 plus fixed 32-byte preimages) on
-  bn254 and Goldilocks.
+- Pin the `freiwire` revision that carries `blake2s_32.sexp`.
+- Run it with the known answers above, plus a wrong `return` that must fail,
+  on bn254 and Goldilocks. `hashlib.blake2s(input).digest()` gives more.
 
 Done when: the known-answer tests pass and **D2** is reported. D2 is:
 - the row counts on both fields, against the Noir `noir_tests/blake2s` baseline

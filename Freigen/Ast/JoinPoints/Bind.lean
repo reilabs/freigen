@@ -39,7 +39,8 @@ theorem tr_bind {γ : L.Ctx} {o : L.Tp} (e : Expr L (PVar V) γ o) :
     ∀ {o₁ o₂ τ : L.Tp} (n : Nat) (J : List Nat) (ℓ : Nat) (κ₀ : V τ → Expr L V γ o₁)
       (κ : V o₁ → Expr L V γ o₂),
       tr n J (.jump (o := o) ℓ fun y => (κ₀ y).bind κ) e = (tr n J (.jump ℓ κ₀) e).bind κ := by
-  induction e with
+  induction e using Expr.rec (motive_2 := fun _ _ _ _ => True) with
+  | nil | cons => trivial
   | ret x => intro _ _ _ n J ℓ κ₀ κ; rfl
   | lit tp v k ih =>
     intro _ _ _ n J ℓ κ₀ κ
@@ -100,6 +101,19 @@ theorem tr_bind {γ : L.Ctx} {o : L.Tp} (e : Expr L (PVar V) γ o) :
     · rw [ite_eq_right hr, ite_eq_right hr, var_bind]
       congr 1
       funext c'
+      simp only [Expr.bind]
+      congr 1
+      funext r
+      exact ihk _ _ _ _ _ _
+  | «match» v bs k _ ihk =>
+    intro _ _ _ n J ℓ κ₀ κ
+    simp only [tr]
+    by_cases hr : isRet n k = true
+    · rw [ite_eq_left hr, ite_eq_left hr, var_bind]
+      rfl
+    · rw [ite_eq_right hr, ite_eq_right hr, var_bind]
+      congr 1
+      funext v'
       simp only [Expr.bind]
       congr 1
       funext r

@@ -1,6 +1,7 @@
 import Freiwire.Circuit.Defs
 import Freigen.Ast.Macro
 import Freigen.Ast.Print
+import Freigen.Ast.JoinPoints
 
 open Freigen
 
@@ -56,7 +57,8 @@ abbrev DataTp.wint (n : Nat) : DataTp := .base (.wint n)
 
 /-- Circuit primitives: field arithmetic, and linear combinations of wires.
 `fInv` is the inverse in `ZMod P`, with `0⁻¹ = 0`. `fDiv` is division, which
-fails on a zero divisor. `fLit n` is the field element `n`. -/
+fails on a zero divisor. `fLit n` is the field element `n`. `wOne` is the
+constant wire `1`. -/
 inductive Prim : List DataTp → DataTp → Type
 | fAdd : Prim [.field, .field] .field
 | fSub : Prim [.field, .field] .field
@@ -70,6 +72,7 @@ inductive Prim : List DataTp → DataTp → Type
 | wSub : Prim [.wire, .wire] .wire
 | wNeg : Prim [.wire] .wire
 | wScale : Prim [.field, .wire] .wire
+| wOne : Prim [] .wire
 
 open IntSemantics in
 /-- Constraint operations. The integer ones are the checked operations on
@@ -190,19 +193,20 @@ private def opList (name : String) (ns : List Nat) : Sexp :=
 
 instance : Language.Print language where
   baseSexp := Base.sexp
-  primSexp := fun p args => match p with
-    | .fAdd => .list (.atom "fAdd" :: args)
-    | .fSub => .list (.atom "fSub" :: args)
-    | .fMul => .list (.atom "fMul" :: args)
-    | .fDiv => .list (.atom "fDiv" :: args)
-    | .fNeg => .list (.atom "fNeg" :: args)
-    | .fInv => .list (.atom "fInv" :: args)
-    | .fEq => .list (.atom "fEq" :: args)
+  primSexp
+    | .fAdd => .atom "fAdd"
+    | .fSub => .atom "fSub"
+    | .fMul => .atom "fMul"
+    | .fDiv => .atom "fDiv"
+    | .fNeg => .atom "fNeg"
+    | .fInv => .atom "fInv"
+    | .fEq => .atom "fEq"
     | .fLit n => .list [.atom "fLit", .atom (toString n)]
-    | .wAdd => .list (.atom "wAdd" :: args)
-    | .wSub => .list (.atom "wSub" :: args)
-    | .wNeg => .list (.atom "wNeg" :: args)
-    | .wScale => .list (.atom "wScale" :: args)
+    | .wAdd => .atom "wAdd"
+    | .wSub => .atom "wSub"
+    | .wNeg => .atom "wNeg"
+    | .wScale => .atom "wScale"
+    | .wOne => .atom "wOne"
   ctxName
     | .constraint => "constraint"
     | .hint => "hint"
@@ -256,6 +260,7 @@ def model : language.Model where
     | .wSub, h![a, b] => some (a - b)
     | .wNeg, h![a] => some (-a)
     | .wScale, h![c, w] => some (c • w)
+    | .wOne, h![] => some (1 : ctx.W)
 
 /-- How source types are represented, indexed by their AST type and the
 source type. -/
@@ -704,6 +709,14 @@ variable, so they have rules of their own. -/
     ExprCert (simSpec P) h (.builtin (.prim (.fLit 1)) h![] k) R (tk (1 : ZMod P)) :=
   ExprCert.builtin (by simp only [Builtin.denote, model, Nat.cast_one]) hk
 
+/-- Casts of natural numbers, as `1` elaborates in `1 - x`. -/
+@[lift_rule lift] theorem fNatCast {n : Nat}
+    {k : (model P).V (.base .field) → Expr language (model P).V γ o}
+    {tk : (model P).V (.base .field) → Free (Circuit.Eff P ctx) γ α}
+    (hk : ExprCert (simSpec P) h (k (n : ZMod P)) R (tk (n : ZMod P))) :
+    ExprCert (simSpec P) h (.builtin (.prim (.fLit n)) h![] k) R (tk (n : ZMod P)) :=
+  ExprCert.builtin rfl hk
+
 /-- Equality of field elements. -/
 @[lift_rule lift] theorem fEq {a b : ZMod P}
     {k : (model P).V .bool → Expr language (model P).V γ o}
@@ -733,6 +746,14 @@ variable, so they have rules of their own. -/
     ExprCert (simSpec P) h (.builtin (.prim .wNeg) h![a] k) R (tk (-a)) :=
   ExprCert.builtin rfl hk
 
+/-- The constant wire. -/
+@[lift_rule lift] theorem wOne
+    {k : (model P).V (.base .wire) → Expr language (model P).V γ o}
+    {tk : (model P).V (.base .wire) → Free (Circuit.Eff P ctx) γ α}
+    (hk : ExprCert (simSpec P) h (k (1 : ctx.W)) R (tk (1 : ctx.W))) :
+    ExprCert (simSpec P) h (.builtin (.prim .wOne) h![] k) R (tk (1 : ctx.W)) :=
+  ExprCert.builtin rfl hk
+
 @[lift_rule lift] theorem wScale {c : ZMod P} {w : ctx.W}
     {k : (model P).V (.base .wire) → Expr language (model P).V γ o}
     {tk : (model P).V (.base .wire) → Free (Circuit.Eff P ctx) γ α}
@@ -740,8 +761,27 @@ variable, so they have rules of their own. -/
     ExprCert (simSpec P) h (.builtin (.prim .wScale) h![c, w] k) R (tk (c • w)) :=
   ExprCert.builtin rfl hk
 
+/-- Scaling by a natural number: `n • w` is `(n : ZMod P) • w`, with the
+field element as a literal. -/
+@[lift_rule lift] theorem wNSMul {n : Nat} {w : ctx.W}
+    {k : (model P).V (.base .wire) → Expr language (model P).V γ o}
+    {tk : (model P).V (.base .wire) → Free (Circuit.Eff P ctx) γ α}
+    (hk : ExprCert (simSpec P) h (k (n • w)) R (tk (n • w))) :
+    ExprCert (simSpec P) h
+      (.builtin (.prim (.fLit n)) h![] fun c => .builtin (.prim .wScale) h![c, w] k)
+      R (tk (n • w)) :=
+  ExprCert.builtin rfl (ExprCert.builtin (by
+    show some ((n : ZMod P) • w) = some (n • w)
+    rw [Nat.cast_smul_eq_nsmul]) hk)
+
 end Prims
 
 end Rules
+
+/-- A lifted program as handed to mavros: join points eliminated (`Program.joinPoints`), then
+printed. A branch followed by more code prints as the branch and then the code, not as a local
+function called at the end of each arm. -/
+def emit {γ i o} (p : ∀ {V : language.Tp → Type}, Program language γ i o V) : String :=
+  (Program.joinPoints p).pretty
 
 end Freiwire.Circuit.Lift
