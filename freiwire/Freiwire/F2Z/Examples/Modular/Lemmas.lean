@@ -82,7 +82,7 @@ theorem add_valid {x y : Rep p} (hx : x.Valid ρ) (hy : y.Valid ρ) :
   rcases hy with ⟨hy0, hylt⟩
   constructor
   · simpa [add, Rep.Valid] using add_nonneg hx0 hy0
-  · simp only [add, Rep.Valid, LC.eval_add]
+  · simp only [add, LC.eval_add]
     push_cast
     ring_nf
     nlinarith
@@ -92,11 +92,10 @@ theorem sub_valid {x y : Rep p} (hx : x.Valid ρ) (hy : y.Valid ρ) :
   rcases hx with ⟨hx0, hxlt⟩
   rcases hy with ⟨hy0, hylt⟩
   constructor
-  · simp only [sub, Rep.Valid, LC.eval_sub, LC.eval_add,
+  · simp only [sub, LC.eval_sub, LC.eval_add,
       LC.eval_ofConst]
-    push_cast
     omega
-  · simp only [sub, Rep.Valid, LC.eval_sub, LC.eval_add,
+  · simp only [sub, LC.eval_sub, LC.eval_add,
       LC.eval_ofConst]
     push_cast
     ring_nf
@@ -106,9 +105,9 @@ theorem scale_valid {x : Rep p} (hx : x.Valid ρ) {k : Nat} (hk : 0 < k) :
     (scale p k x).Valid ρ := by
   rcases hx with ⟨hx0, hxlt⟩
   constructor
-  · simp only [scale, Rep.Valid, LC.eval_nsmul, nsmul_eq_mul]
+  · simp only [scale, LC.eval_nsmul, nsmul_eq_mul]
     positivity
-  · simp only [scale, Rep.Valid, LC.eval_nsmul, nsmul_eq_mul]
+  · simp only [scale, LC.eval_nsmul, nsmul_eq_mul]
     push_cast
     ring_nf
     have hk0 : (0 : Int) < k := by exact_mod_cast hk
@@ -147,7 +146,7 @@ namespace Aux
 
 def quotientBits (totalWidth n low high : Nat) :
     Vector Bool totalWidth :=
-  Vector.ofFn fun i => if hi : i.val < n then
+  Vector.ofFn fun i => if _hi : i.val < n then
     low.testBit i.val
   else
     high.testBit (i.val - n)

@@ -50,29 +50,59 @@ that calls itself cannot be certified.
   proved by well-founded induction that mirrors the source's termination
   argument. The induction hypothesis certifies recursive calls on smaller
   arguments, so AST termination follows from the same argument.
-- Macro support: recognize the recursion scheme Lean compiled the source to
-  (structural / `WellFounded.fix`) without unfolding it, and emit a
-  self-referencing AST definition.
+- Macro support for recursion through the equation compiler (pattern
+  matching, `termination_by`): emit a self-referencing AST definition, and
+  prove the function certificate by `f.induct` (functional induction) with
+  motive `fun y => ∀ x, Ri x y → ExprCert … (src y)`. Each case rewrites
+  `src` by `f.eq_def` and walks the body as today; at a recursive call,
+  `app` takes that call's induction hypothesis. `f.induct` carries Lean's
+  own termination proof, so the macro never derives a measure.
+  - Both are generated for structural and well-founded recursion alike
+    (checked on v4.37), and keep the body as written: recursive calls to `f`
+    itself and `have` bindings. So the macro never needs to recognize the
+    compiled form: `Nat.brecOn` for structural recursion, or an
+    `@[irreducible]` `f` defined through `f._unary` and `WellFounded.fix`
+    over packed arguments for well-founded recursion.
+  - Open point: `f.induct` gives one case per control path, with the branch
+    conditions as hypotheses, while the walk follows the term (`ite`
+    certifies both branches). Each case must first simplify the body by its
+    branch conditions. Spike this first.
+  - Structural recursion on non-`Nat` arguments (lists, trees, nested or
+    mutual types) gets `f.induct` too; it is blocked only on representing
+    the argument in the AST.
+- Recursors written directly (`Nat.rec`, `List.rec`, `Nat.fold`,
+  `List.foldr`, …) have no `f.induct`: `f` is not recursive to Lean. Certify
+  them by shape lemmas, one per recursor and proved by its own induction, as
+  `forIn'` does for counted loops. Only the recursors F2Z sources use.
+- Out of scope: `partial def` (opaque, nothing to prove against) and
+  `partial_fixpoint` (needs a `CCPO`, which `Free` cannot have without a
+  divergence element; certificates would then only give partial
+  correctness, whereas `Corr` proves termination). Sources that loop until a
+  condition holds take explicit fuel instead.
 - Tests pin that recursion stays symbolic in the emitted AST.
 
 ## 2. Loops
 
 `for h : i in lo...<hi` with a `BitVec n` counter and step 1
-lifts to `Expr.forRange` (`Ast/Loop.lean`), with `break` in a branch that has
-an `else`. Still missing:
+lifts to `Expr.forRange` (`Ast/Loop.lean`), including `break` with or without
+`else` and several mutable variables. Since Lean v4.32, the `do` elaborator
+threads mutable variables through the loop as one nested-`Prod` state, which
+lifts through `pair`/`fst`/`snd` (`liftedTwoVars` in `Examples/Loop.lean`).
+`Examples/ElabShapes.lean` pins the elaborated forms these rely on. Still
+missing:
 
-- **Several mutable variables.** The do-elaborator threads them through the
-  loop as one `MProd` state, which has no AST type. Needs a representation
-  of `MProd` as nested `prod` (with item 3's several-argument join points,
-  which the same sources produce).
-- **`continue` without `else`.** Since Lean v4.32's `do` elaborator, `break`
-  without `else` inlines the rest of the body into the branches and lifts
-  (`liftedEarly` in `Examples/Loop.lean`); `continue` is untested.
+- **`continue` without `else`**, untested. `break` without `else` inlines
+  the rest of the body into the branches (`liftedEarly`).
 - **`Nat` ranges** (`[a:b]`), which all current F2Z sources use. Their
   counter has no injective `int 32` representation, so they need a bound
   `hi < 2^32` as a side condition.
 - **Other ranges**: closed and open bounds, steps other than 1, and
   iteration over arrays and vectors.
+- **`while` and `repeat`.** These elaborate to `forIn` over `Lean.Loop`, and
+  `Loop.forIn` is `repeatM`. Its unfolding lemma (`repeatM_eq`, through
+  `Init.Internal.Order.While`) needs a `MonadTail` instance for the source
+  monad, so supporting them means providing one for `Src`. Decide together
+  with the general `Expr.loop` below.
 - **General `Expr.loop`**, certified against source functions defined by
   well-founded recursion with an explicit measure. Decide together with
   item 7 whether F2Z sources need it.
@@ -85,9 +115,13 @@ The macro rejects constructs that ordinary source code produces:
   The dependent form is supported, so `ite` on a decidable proposition can
   be certified as `dite` with constant branches.
 - **Destructuring / `match`**, at least on products (and on `Bool`/`Option`
-  if F2Z sources need them).
-- **Join points with several arguments**, which come from `let mut`.
-  They need either tupling through `pair`/`fst`/`snd` or join points with
+  if F2Z sources need them). The AST has n-ary sums and `Expr.match`
+  (#31), so this is lifter work only.
+- **Join points with several arguments**, which come from `let mut` before
+  a branch. The `do` elaborator gives them as curried functions: a unit
+  `__r`, then one argument per mutable variable (`fun __r a b => …`, called
+  as `jp () a b`; pinned in `Examples/ElabShapes.lean`). They need either
+  tupling those arguments through `pair`/`fst`/`snd`, or join points with
   several parameters.
 - **Functions with several arguments.** Helpers and the entry point take
   exactly one argument. Either curry through tuples automatically, or
@@ -219,7 +253,7 @@ Join-point elimination (`Program.joinPoints`) is proved to preserve
 - **Closures that stay.** A join point with an early-return path, or one
   called more than once outside tail position, stays a closure. Single-use
   closures could be inlined; join points with several arguments (from
-  `let mut`) need the macro to support them first (item 3).
+  `let mut` before a branch) need the macro to support them first (item 3).
 - **Shared infrastructure.** Further passes reuse `Eutt`, `Wf` and the
   reference-relating simulation of `Ast/JoinPoints/Rel.lean`, which is
   specific to this pass today.

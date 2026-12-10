@@ -234,12 +234,12 @@ theorem U.takeLE_eq_truncate (u : U n) (h : m ≤ n) :
     · apply congrArg Word.mk
       apply Vector.ext
       intro i hi
-      simp only [U.takeLE, Word.take, Vector.getElem_ofFn,
+      simp only [Word.take, Vector.getElem_ofFn,
         Word.getElem_eq_mpr, Vector.getElem_take, Fin.getElem_fin]
       rfl
     · apply Vector.ext
       intro i hi
-      simp only [U.takeLE, Vector.getElem_ofFn, Vector.getElem_eq_mpr,
+      simp only [Vector.getElem_ofFn, Vector.getElem_eq_mpr,
         Vector.getElem_take, Fin.getElem_fin]
       rfl
 
@@ -418,7 +418,7 @@ private theorem List.sum_lt_length_mul {xs : List ℤ} {bound : ℤ}
   | cons x xs =>
       have hx := h x (by simp)
       have htail : xs.sum ≤ (xs.length : ℤ) * bound :=
-        List.sum_le_card_nsmul xs bound fun y hy =>
+        List.sum_le_length_nsmul xs bound fun y hy =>
           (h y (by simp [hy])).le
       simp only [List.sum_cons, List.length_cons, Nat.cast_add,
         Nat.cast_one]

@@ -19,7 +19,7 @@ set_option experimental.vcgen true
 variable {n : Nat} (p : Params n)
 
 @[spec] theorem assertLt_sound {bound : Nat} {x : U n}
-    (hvalid : x.Valid ρ) :
+    (_hvalid : x.Valid ρ) :
     ⦃True⦄ Sound.interp ρ (assertLt (n := n) bound x)
     ⦃fun _ => x.intVal.eval ρ.int < bound⦄ := by
   unfold assertLt
@@ -526,7 +526,7 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
     exact ⟨rfl, hinv.2.2.2⟩
   all_goals simp_all [WF.LCEq, WF.ArgsEq, WF.RealizesBools,
     WF.evalArgs, LC.eval_nsmul]
-  all_goals try grind
+  all_goals grind
 
 @[spec] theorem mul_sound_zmod {x y : Rep p} :
     ⦃True⦄ Sound.interp ρ (mul p x y)
@@ -750,9 +750,6 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
         (x.bound * y.bound + target.bound) * p.modulus * p.modulus := by
       rw [show value = shifted.toNat by rfl]
       apply (Int.toNat_lt hshifted).2
-      change shifted <
-        (((x.bound * y.bound + target.bound) * p.modulus *
-          p.modulus : Nat) : Int)
       have hc0 : 0 ≤ c := htarget.1
       have hp1 : (1 : Int) ≤ p.modulus := by exact_mod_cast p.positive
       have hpLeSq : (p.modulus : Int) ≤ (p.modulus : Int) ^ 2 := by
@@ -927,7 +924,6 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
     dsimp [shifted]
     rcases hdvdNeg with ⟨k, hk⟩
     refine ⟨k + numerator.bound, ?_⟩
-    push_cast
     calc
       (value : Int) * a + numerator.bound * p.modulus - b =
           ((value : Int) * a - b) + numerator.bound * p.modulus := by ring
@@ -957,9 +953,6 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
     have hshiftUpper : shifted.toNat <
         (denominator.bound + numerator.bound) * p.modulus * p.modulus := by
       apply (Int.toNat_lt hshifted).2
-      change shifted <
-        (((denominator.bound + numerator.bound) * p.modulus *
-          p.modulus : Nat) : Int)
       have hb0 : 0 ≤ b := hnumerator.1
       have hp1 : (1 : Int) ≤ p.modulus := by exact_mod_cast p.positive
       have hpLeSq : (p.modulus : Int) ≤ (p.modulus : Int) ^ 2 := by
@@ -1106,7 +1099,6 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
       simpa [neg_sub] using dvd_neg.mpr hdvdDiff
     rcases hdvdNeg with ⟨k, hk⟩
     refine ⟨k + target.bound, ?_⟩
-    push_cast
     dsimp [shifted]
     calc
       a * b + target.bound * p.modulus - c =
@@ -1132,9 +1124,6 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
     have hshiftUpper : shifted.toNat <
         (x.bound * y.bound + target.bound) * p.modulus * p.modulus := by
       apply (Int.toNat_lt hshifted).2
-      change shifted <
-        (((x.bound * y.bound + target.bound) * p.modulus *
-          p.modulus : Nat) : Int)
       have hc0 : 0 ≤ c := htarget.1
       have hp1 : (1 : Int) ≤ p.modulus := by exact_mod_cast p.positive
       have hpLeSq : (p.modulus : Int) ≤ (p.modulus : Int) ^ 2 := by
@@ -1240,7 +1229,7 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
     · intro hx
       rcases hzBit with hz | hz
       · have hzeroOne : (0 : ZMod p.modulus) = 1 := by
-          simpa [hx, hz] using hmul'
+          simp [hx, hz] at hmul'
         exact (zero_ne_one hzeroOne).elim
       · exact hz
   case vc3 =>
@@ -1248,7 +1237,7 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
     · have hx0 : evalZMod p x ρ ≠ 0 := by
         intro hx
         have hzeroOne : (0 : ZMod p.modulus) = 1 := by
-          simpa [hx, hz] using hmul'
+          simp [hx, hz] at hmul'
         exact zero_ne_one hzeroOne
       simp [hz, hx0]
     · have hx0 : evalZMod p x ρ = 0 := by

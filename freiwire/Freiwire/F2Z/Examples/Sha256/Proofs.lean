@@ -1219,7 +1219,7 @@ private theorem permRoundStepBV_eq (i : Nat) (hi : i ∈ [0:64])
 theorem perm_eq_model (m : Vector (BitVec 32) 16)
     (s : Vector (BitVec 32) 8) : perm m s = model m s := by
   unfold perm model finishBV roundsBV scheduleBV initialSchedule initialRound
-  simp only [Id.run, forIn_eq_forIn', pure_bind]
+  simp only [Id.run, forIn_eq_forIn']
   have hinit :
       (forIn' [0:16] (Vector.replicate 64 (0 : BitVec 32)) fun i hi w =>
         (pure (ForInStep.yield (w.set! i m[i])) : Id _)) =

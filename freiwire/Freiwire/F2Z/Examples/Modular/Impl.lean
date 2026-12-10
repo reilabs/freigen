@@ -66,7 +66,7 @@ def ofU (x : U n) : Circuit (Elem p) := do
   pure ⟨x⟩
 
 /-- Constant canonical element. -/
-def ofNat (x : Nat) (hfit : x < 2 ^ n) (hlt : x < p.modulus) : Elem p :=
+def ofNat (x : Nat) (_hfit : x < 2 ^ n) (_hlt : x < p.modulus) : Elem p :=
   ⟨BitVec.ofNat n x⟩
 
 /-- Assert equality of two canonical representatives. -/

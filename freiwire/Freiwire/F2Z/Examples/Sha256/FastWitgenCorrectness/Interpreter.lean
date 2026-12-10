@@ -20,7 +20,7 @@ theorem runAt_f2z (x : LC Bool) (s : Witgen.State) :
       some (LC.ofConst (x.eval s.boolWitness).toInt, s) := by
   unfold Witgen.runAt f2z
   rw [Free.interp_op]
-  simp only [Witgen.handler, StateT.run_get, Option.bind_some, StateT.run_pure]
+  simp only [Witgen.handler]
   rfl
 
 theorem Witgen.runAt_f2z_action (x : LC Bool) :
@@ -77,7 +77,7 @@ theorem Witgen.runAt_forIn'_list
       congr 1
       funext step
       cases step with
-      | done b => simp [Witgen.runAt]
+      | done b => simp []
       | yield b =>
           unfold Witgen.runAt at ih
           exact ih b (fun a h b => f a (List.mem_cons_of_mem x h) b)
@@ -258,8 +258,8 @@ theorem fromWordResult_intBits (s : Witgen.State) (w : Word n)
     (LC.ofConst (w.bitsLE[j]!.eval s.boolWitness).toInt)) default)[i.val]'i.isLt = _
   rw [foldl_set_get]
   · have himem : i.val ∈ [0:n].toList := by
-      simpa [Std.Legacy.Range.toList] using i.isLt
-    simp [himem, getElem!_pos w.bitsLE i.val i.isLt]
+      simp [Std.Legacy.Range.toList]
+    simp [himem]
   · exact List.nodup_range' 1
   · intro j hj
     exact (Std.Legacy.Range.mem_of_mem_range' hj).2.1
@@ -440,12 +440,11 @@ theorem runAt_fromDoubledInt35 (s : Witgen.State) (x : LC Int)
       rw [runAt_assertR1C_of]
       · rw [Option.bind_eq_bind, Option.bind_some]
         simp [Witgen.runAt]
-      · simp only [LC.eval_zero, zero_mul, LC.eval_sub, LC.eval_nsmul,
-          Nat.cast_ofNat]
+      · simp only [LC.eval_zero, zero_mul, LC.eval_sub, LC.eval_nsmul]
         rw [fromWordResult_natBits_intVal _ _ _ hvalue, hx]
-        simp [two_nsmul]
+        simp []
 
-theorem fromWordResult_rel {ρ : WF.Valuation} (hρ : ρ.int = Witgen.zeroWitness)
+theorem fromWordResult_rel {ρ : WF.Valuation} (_hρ : ρ.int = Witgen.zeroWitness)
     (s : Witgen.State) (w : Word n) (value : BitVec n)
     (hcurrent : Word.eval s.boolWitness w = value)
     (hfixed : Word.eval ρ.bool w = value) :
@@ -478,7 +477,6 @@ theorem constWord_eval (ρ : Nat → Bool) (value : Nat) :
   rw [Vector.getElem_map LC.ofConst hi]
   rw [show getElem (natBits n value) i hi = value.testBit i by
     simp [natBits]]
-  change LC.eval ρ (LC.ofConst (value.testBit i)) = (BitVec.ofNat n value)[i]
   simp [BitVec.getElem_eq_testBit_toNat, hi]
 
 theorem fromWordResult_natBits_rel {ρ : WF.Valuation}
@@ -813,7 +811,7 @@ theorem scheduleStepBV_eq (i : Nat) (w : Vector (BitVec 32) 64) :
       rw [← BitVec.ofNat_add]
       rw [← BitVec.ofNat_add]
       rw [← BitVec.ofNat_add]
-    _ = _ := by congr 1 <;> omega
+    _ = _ := by congr 1; omega
 
 theorem runAt_scheduleStep (s : Witgen.State)
     {w : Vector (U 32) 64} {wv : Vector (BitVec 32) 64}
@@ -925,7 +923,7 @@ theorem U.traceRel_bitVec (s : Witgen.State) (x : BitVec n) :
     apply congrArg Word.mk
     apply Vector.ext
     intro i hi
-    simp [natBits, BitVec.getElem_eq_testBit_toNat, coe_bool_eq_ofConst]
+    simp [natBits, BitVec.getElem_eq_testBit_toNat]
   rw [hbits]
   exact stable_const s x.toNat
 
@@ -1010,12 +1008,12 @@ theorem roundStepBV_eq_wide (i : Nat) (w : Vector (BitVec 32) 64)
   congr 1
   · rw [← Array.sum_toList, listBitVec_sum_eq_ofNat]
     congr 1
-    simp only [Array.toList_map, List.map_cons, List.map_nil,
+    simp only [List.map_cons, List.map_nil,
       List.sum_cons, List.sum_nil]
     ac_rfl
   · rw [← Array.sum_toList, listBitVec_sum_eq_ofNat]
     congr 1
-    simp only [Array.toList_map, List.map_cons, List.map_nil,
+    simp only [List.map_cons, List.map_nil,
       List.sum_cons, List.sum_nil]
     ac_rfl
 
@@ -1072,11 +1070,10 @@ theorem runAt_roundStep (s : Witgen.State)
     · simp only [LC.eval_nsmul, LC.eval_add, LC.eval_array_sum,
         Array.map_map]
       rw [← Array.sum_toList, ← Array.sum_toList]
-      simp only [Array.toList_map, List.map_map, Function.comp_apply,
+      simp only [Array.toList_map, Function.comp_apply,
         List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
       rw [hr.2.2.2.1.intVal, hr.2.2.2.2.2.2.2.intVal, hS1.intVal,
         hkiInt, hwiInt, hchval]
-      change _ = 2 * (eWide : Int)
       unfold eWide roundEWide
       push_cast
       ring
@@ -1089,11 +1086,10 @@ theorem runAt_roundStep (s : Witgen.State)
     · simp only [LC.eval_nsmul, LC.eval_add, LC.eval_array_sum,
         Array.map_map]
       rw [← Array.sum_toList, ← Array.sum_toList]
-      simp only [Array.toList_map, List.map_map, Function.comp_apply,
+      simp only [Array.toList_map, Function.comp_apply,
         List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
       rw [hr.2.2.2.2.2.2.2.intVal, hS1.intVal, hkiInt, hwiInt,
         hS0.intVal, hchval, hmajval]
-      change _ = 2 * (aWide : Int)
       unfold aWide roundAWide
       push_cast
       ring
@@ -1128,7 +1124,7 @@ theorem runAt_roundStep (s : Witgen.State)
     rw [Option.bind_eq_bind, Option.bind_some]
     rw [Witgen.runAt_bind, StateT.run_bind, hmajrun]
     rw [Option.bind_eq_bind, Option.bind_some]
-    simp only [Prod.fst, Prod.snd]
+    simp only []
     rw [Witgen.runAt_bind, StateT.run_bind, hErun']
     rw [Option.bind_eq_bind, Option.bind_some]
     rw [Witgen.runAt_bind, StateT.run_bind, hArun']
@@ -1179,7 +1175,7 @@ theorem runScheduleLoop (xs : List Nat) (s : Witgen.State)
     (hxs : ∀ i ∈ xs, i ∈ [16:64]) :
     ∃ out : Vector (U 32) 64,
       StateT.run
-          (forIn' xs w fun i hi acc => Witgen.runAt (do
+          (forIn' xs w fun i _hi acc => Witgen.runAt (do
             let next ← scheduleStep i acc
             pure PUnit.unit
             pure (ForInStep.yield (acc.set! i next)))) s =
@@ -1374,7 +1370,7 @@ theorem runInitialWordsLoop (xs : List Nat) (s : Witgen.State)
     (hxs : ∀ i ∈ xs, i < 16) :
     ∃ out : Vector (U 32) 64,
       StateT.run
-          (forIn' xs w fun i hi acc =>
+          (forIn' xs w fun i _hi acc =>
             Witgen.runAt (do
               let next ← U.fromWord m[i]!
               pure PUnit.unit

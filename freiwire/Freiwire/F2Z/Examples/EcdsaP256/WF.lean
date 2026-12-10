@@ -357,7 +357,7 @@ theorem lookupPoint_wf_aux :
     unfold [lookupPoint, windowIndicators, PointLookupRel,
       AffineSlope.Point.WFRel]
   all_goals simp_all [RepLookupRel, FlagLookupRel, U.FullWFRel, WF.VectorRel]
-  all_goals grind
+  grind
 
 theorem windowValue_wf_aux (start width : Nat) (hfit : start + width ≤ 256) :
     WF.GadgetSpec Modular.Elem.ScalarWFRel

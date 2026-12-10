@@ -5,7 +5,7 @@
 Branch `bump-lean` moves both packages (`.` and `freiwire/`) from
 `v4.31.0-rc1` to `v4.37.0-rc2`, with Mathlib on master. The port needed some
 stopgaps, and the changelogs from 4.32 to 4.37 add features this project
-could use. This file lists both, highest priority first. We work through the
+could use. This file lists both, easy and localized items first. We work through the
 items one at a time, and each item is its own PR.
 
 We decided to stay on 4.37 rather than drop back to 4.36.0. The only bug
@@ -18,9 +18,9 @@ Each of these has an item below that removes it.
 
 | Where | What | Removed by |
 |---|---|---|
-| `freiwire/lakefile.lean` | `allowNonModules := true` | 4 |
+| `freiwire/lakefile.lean` | `allowNonModules := true` | 9 |
 | `Freigen/Ast/Defs.lean` (`Expr.denoteCo`), `Freigen/Eff.lean` (`Step.Tag`) | rc2 match-equation workarounds | 10 |
-| about 20 type-level defs | `@[implicit_reducible]` | 5 (maybe) |
+| about 20 type-level defs | `@[implicit_reducible]` | 7 (maybe) |
 
 ---
 
@@ -90,39 +90,70 @@ Porting notes for future proofs:
   EcdsaP256/Lemmas).
 - `vcgen` is still experimental: each file sets `experimental.vcgen true`.
 
-## 3. Update `Freigen/Ast/ROADMAP.md` for the 4.37 semantics
+## 3. Update `Freigen/Ast/ROADMAP.md` for the 4.37 semantics — DONE
 
-- **Item 1 (recursion).** 4.37 redefined `WellFounded.fix` (#14892) and keeps
-  `have`/`let` in `f.eq_<i>` (#16208). The plan to recognize
-  `WellFounded.fix` without unfolding it must target the new shape. 4.35's
-  strong (co)induction and `monotonicity_by` may replace hand-rolled
-  `partial_fixpoint` monotonicity proofs.
-- **Item 2 (multi-variable loops).** The new `do` elaborator packs `let mut`
-  state as nested `Prod`, not `MProd`. That removes the blocker "needs a
-  representation of `MProd` as nested `prod`", so multi-variable loops may
-  reflect straight to `pair`/`fst`/`snd`.
-- **`while`/`repeat`.** These now go through `whileM` (4.31), which has an
-  unfolding lemma, so general loops are provable. Consider supporting them in
-  the lifter.
-- **Fragility.** The lifter depends on the elaborator's output shape: the join
-  points' `(__r, a)` argument order and the inlining of `break` into the
-  branches. Add `#guard_msgs` goldens that pin these shapes so the next
-  elaborator change fails loudly.
-- Done when: ROADMAP items 1 and 2 are rewritten against the new semantics.
+The ROADMAP is rewritten against what the 4.37 elaborator and lifter actually
+do, checked by lifting test programs:
 
-## 4. Adopt the module system in `freiwire`
+- **Recursion (ROADMAP item 1).** Structural recursion compiles to
+  `Nat.brecOn`. Well-founded recursion compiles to an `@[irreducible]` `f`
+  defined through `f._unary` and `WellFounded.fix` over packed arguments. In
+  both cases `f.eq_def` states the body as written, with recursive calls and
+  `have` bindings, so the planned macro support works from the equation lemma
+  instead of recognizing the compiled form. The function certificate is proved
+  by `f.induct`, which gives one induction hypothesis per recursive call and
+  is generated for both kinds. Recursors written directly (`Nat.rec`, folds)
+  get shape lemmas instead.
+- **Loops with several mutable variables (ROADMAP item 2)** already lift. The
+  state is a nested `Prod`, which goes through `pair`/`fst`/`snd`. This is
+  pinned by `liftedTwoVars` in `Freigen/Ast/Examples/Loop.lean`.
+- **Join points with several arguments** are still unsupported. Their shape is
+  curried (`fun __r a b => …`, called as `jp () a b`), not a tuple as this plan
+  assumed. ROADMAP item 3 now describes the actual shape.
+- **`while`/`repeat`** do not use `whileM`. They elaborate to `forIn` over
+  `Lean.Loop`, which is `repeatM`. Its unfolding lemma needs a `MonadTail`
+  instance for `Src`, and ROADMAP item 2 now lists this.
+- **Fragility.** `Freigen/Ast/Examples/ElabShapes.lean` pins, with
+  `#guard_msgs`, the elaborated forms the lifter relies on: nested-`Prod`
+  loop state, curried join points, `break` without `else`, and `Lean.Loop`
+  for `while`.
+- The strong (co)induction note did not apply. The only
+  `@[partial_fixpoint_monotone]` lemmas (`IxPoly/Defs.lean`,
+  `CompM/Examples/Nondet/SamePrints.lean`) support `coinductive` predicates and
+  have nothing to do with the lifter.
 
-Mathlib is built for the module system. Today every `freiwire` file imports
-it as a plain file, and only `allowNonModules := true` keeps Lake from
-emitting gigabytes of warnings, which OOM-killed the build on a 7 GB machine.
+## 4. Lake and CI — DONE
 
-- Add `module` / `public import` file by file, starting from the leaves.
-- This should give smaller rebuilds through clearer import boundaries.
-- Decide whether the core `Freigen` package should follow. It has no Mathlib,
-  so it gains less.
-- Done when: `allowNonModules` is removed from `freiwire/lakefile.lean`.
+- DONE: Mathlib is pinned to the `v4.37.0-rc2` tag (`0c200c9`, 35 commits
+  behind the previous `master` pin). The manifest was already committed, so
+  this only stops `lake update` from drifting onto `master`.
+- DONE: both CI build steps pass `--fail-fast` (lean-action `build-args`).
+- DONE: both CI build steps also pass `--wfail` (after item 5). `lake lint`
+  is not set up: neither package has a lint driver.
 
-## 5. Revisit the `@[implicit_reducible]` markings
+## 5. Clean up the remaining warnings — DONE
+
+Both packages build with `--wfail` (the core had none; `freiwire` had 135).
+Unused simp arguments and variables were removed by a script that reads
+`lake env lean --json` spans. The rest were fixed by hand:
+- No-op tactics removed. Linter-message traps: "`all_goals` can be removed"
+  means one goal is left (drop the combinator, keep the tactic); "`simp`
+  already closes the goal" on `simpa … using h` means `simp … at h`; a
+  needed `| skip` fallback is flagged, so write `try first | …`.
+- `exponentiation.threshold 262` in P256/Lemmas lets `norm_num` decide the
+  `2 ^ 262` bounds; two `native_decide`s became unnecessary and were removed.
+- `linter.concreteInstances` is off in `Circuit/Examples/Sha256.lean`: its
+  `Context P` is abstract on purpose.
+- The aesop warning at `EcdsaP256/Lemmas.lean:1307` was already gone.
+
+## 6. Move off legacy ranges
+
+There are 50 `Std.Legacy.Range` uses and 20 `[a:b]` loops, against 41 new
+`a...<b` ranges. The two forms differ in `forIn` vs `forIn'` and in their
+membership proofs. Use `a...<b` throughout, with the `Rco` lemmas already in
+`Freigen/Ast/Loop.lean`.
+
+## 7. Revisit the `@[implicit_reducible]` markings
 
 Type-level defs needed `@[implicit_reducible]` so that simp, rw and instance
 search see through them (4.33 `respectTransparency.types`, 4.35 instance
@@ -135,45 +166,36 @@ For each def, decide whether it should be an `abbrev` (meant to be
 transparent) or a structure (meant to be opaque, with explicit instances).
 Done when: each marking is replaced or kept with a one-line justification.
 
-## 6. Use newer `grind`, `bv_decide` and kernel `decide`
+## 8. Use newer `grind`, `bv_decide` and kernel `decide`
 
 - Since 4.35 `grind` reduces BitVec/UInt/Fin problems to Nat/Int arithmetic
   and handles shifts, rotates and masks. The 4.37 kernel checks are faster.
   Candidates: the SHA/U32 lemmas and the 409 `omega` calls on BitVec goals.
 - `bv_decide` is up to 6× faster (4.34) and can be used inside `grind =>`.
-- There are 68 `native_decide` uses, mostly in P256/ECDSA, and each one adds
+- There are 64 `native_decide` uses, mostly in P256/ECDSA, and each one adds
   `Lean.ofReduceBool` to the trust base. Since 4.35, `Array`/`Vector`
   `map`/`ofFn`/`zipWith` reduce in the kernel across modules, so some may now
   go through `decide`.
 - Done when: the `native_decide` count is lower and none of the remaining
   uses can obviously be removed.
 
-## 7. Move off legacy ranges
+## 9. Adopt the module system (core, then `freiwire`)
 
-There are 48 `Std.Legacy.Range` uses and 20 `[a:b]` loops, against 37 new
-`a...<b` ranges. The two forms differ in `forIn` vs `forIn'` and in their
-membership proofs. Use `a...<b` throughout, with the `Rco` lemmas already in
-`Freigen/Ast/Loop.lean`.
+Mathlib is built for the module system. Today every `freiwire` file imports
+it as a plain file, and only `allowNonModules := true` keeps Lake from
+emitting gigabytes of warnings, which OOM-killed the build on a 7 GB machine.
 
-## 8. Lake and CI
-
-- Pin Mathlib in `freiwire/lakefile.lean` to the `v4.37.0-rc2` tag instead of
-  `master` for reproducible builds. Check first that the tag exists.
-- Make warnings fail CI with `lake build --wfail`, or add `lake lint` (4.31).
-  This needs item 9 first.
-- Use `lake build --fail-fast` in CI.
-
-## 9. Clean up the remaining warnings
-
-- Unused simp arguments and unused tactics: P256/Lemmas (about 40),
-  Sha256 Interpreter and FastCompression, Modular, Modular/Lemmas, Gadgets,
-  TreeMap ("Try this").
-- 21 "instance assumption `[Context P]` does not contain free variables" in
-  `Circuit/Examples/Sha256.lean`.
-- aesop "failed to prove the goal after exhaustive search" at
-  `EcdsaP256/Lemmas.lean:1307`, inside a `first` combinator.
-- `exponent 262 exceeds the threshold 256` in P256/Lemmas.
-- Deprecated `List.sum_le_card_nsmul` in Gadgets.
+- A `module` can only import modules (`cannot import non-\`module\`
+  Freigen.Eff from \`module\``), and 52 of the 58 `freiwire` files import
+  `Freigen` directly or transitively. So the core package (48 files, about
+  12.5k lines, 5 of them metaprograms) must convert first. Only
+  `Circuit/Spread`, `F2Z/{Basic,Nondet,TreeMap}` and
+  `Sha256/{Parameters,FastWitgen}` could convert today.
+- Convert file by file, leaves first, core then `freiwire`. Most of the work
+  is `@[expose]` on definitions that proofs in other files unfold; the macro
+  and `elab` files need `meta` imports.
+- This should give smaller rebuilds through clearer import boundaries.
+- Done when: `allowNonModules` is removed from `freiwire/lakefile.lean`.
 
 ## 10. Report the rc2 bugs upstream, then drop the workarounds
 
@@ -204,4 +226,4 @@ fixed release is out, revert both and remove the comment in
 `delabStructureInstance` during the port. Get a repro and report it.
 
 **Move to 4.37.0 stable** when it is released. This should be only a
-`lean-toolchain` change plus re-pinning Mathlib (item 8).
+`lean-toolchain` change plus re-pinning Mathlib (item 4).

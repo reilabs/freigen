@@ -196,7 +196,7 @@ theorem finishDouble_wf_aux :
       Modular.Lazy.ofElem, Modular.Lazy.Rep.WFRel]
   all_goals simp_all [Modular.Lazy.Rep.WFRel, Modular.Elem.WFRel, U.WFRel,
     WF.LCEq, LC.eval_add, LC.eval_sub, LC.eval_nsmul, LC.eval_ofConst]
-  all_goals grind
+  grind
 
 theorem doubleComplete_wf_aux :
     WF.GadgetSpec Point.WFRel doubleComplete Point.WFRel := by
@@ -306,7 +306,7 @@ theorem activateSlopeOperands_wf_aux :
       Modular.Lazy.Rep.WFRel]
   all_goals simp_all [Modular.Lazy.Rep.WFRel, WF.LCEq]
   all_goals try with_reducible exact zero_intVal_eval_eq leftVal rightVal
-  all_goals try with_reducible exact one_intVal_eval_eq leftVal rightVal
+  with_reducible exact one_intVal_eval_eq leftVal rightVal
 
 theorem selectSlopeOperands_wf_aux :
     WF.GadgetSpec
@@ -385,7 +385,7 @@ theorem selectAddOutput_wf_aux :
       ofElem, Modular.Lazy.ofElem, Modular.Lazy.Rep.WFRel]
   all_goals simp_all [Modular.Lazy.Rep.WFRel, WF.LCEq, LC.eval_add]
   all_goals try with_reducible exact zero_intVal_eval_eq leftVal rightVal
-  all_goals grind
+  grind
 
 theorem addComplete_wf_aux :
     WF.GadgetSpec

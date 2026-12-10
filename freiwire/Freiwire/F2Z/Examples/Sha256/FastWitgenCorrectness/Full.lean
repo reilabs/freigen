@@ -284,9 +284,6 @@ theorem runAt_sha2562KBCircuit
       (sha256InputState message) >>= _ = _
   rw [hMessageRun, Option.bind_eq_bind, Option.bind_some]
   rw [Witgen.runAt_bind, StateT.run_bind]
-  simp only [Prod.fst, Prod.snd]
-  change StateT.run (Witgen.runAt
-      (permCircuit sha2562KBPaddingBlock stateWords)) trace.state >>= _ = _
   rw [hPaddingRun, Option.bind_eq_bind, Option.bind_some]
   simp [Witgen.runAt, sha256GenericFinalState, trace]
 

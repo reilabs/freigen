@@ -11,6 +11,10 @@ axiom p_prime : Fact P.Prime
 instance : Fact P.Prime := p_prime
 abbrev F := ZMod P
 
+-- The context stays abstract (any interpretation of wires and certificates), so the linter's
+-- suggestion of a global instance does not apply.
+set_option linter.concreteInstances false
+
 variable [ctx : Circuit.Context P]
 private abbrev W := ctx.W
 

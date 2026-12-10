@@ -107,7 +107,7 @@ theorem preparePackedInput_block_rel (h : PackedMessageRel packed message)
       (preparedBlockValues message block hblock) := by
   intro word hword
   unfold preparePackedInput
-  simp only [Prod.fst]
+  simp only []
   rw [getElem!_pos _ _ (by simp; omega), Array.getElem_ofFn]
   by_cases hmessage : block < 32
   · have hglobal : block * 16 + word < 512 := by omega

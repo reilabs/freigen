@@ -280,4 +280,64 @@ info: (program
 -/
 #guard_msgs in #eval IO.println liftedEarly.ast.pretty
 
+/-- Several mutable variables: the loop state is a nested pair. -/
+def srcTwoVars (n : BitVec 32) : Src .main (BitVec 32) := do
+  let mut acc : BitVec 32 := 0
+  let mut cnt : BitVec 32 := 0
+  for i in (0 : BitVec 32)...<n do
+    acc := acc + i
+    cnt := cnt + 1
+  pure (acc + cnt)
+
+lift_program liftedTwoVars := srcTwoVars
+
+example : ProgramCert (Lift.id language model) (fun _ => .self _) liftedTwoVars.ast srcTwoVars :=
+  liftedTwoVars.cert
+
+/--
+info: (program
+  (main main (v0 (int 32)) (int 32)
+    (let v1 (int 32) (lit 0))
+    (let v2 (int 32) (lit 0))
+    (let v3 (int 32) (lit 0))
+    (let v4 (prod (int 32) (int 32)) (pair v1 v2))
+    (let v5 bool (bvULt v3 v0))
+    (let v6 (prod (int 32) (int 32))
+      (if v5
+        (do
+          (let v7 (prod (int 32) (prod (int 32) (int 32))) (pair v3 v4))
+          (let v8 (prod (int 32) (prod (int 32) (int 32)))
+            (loop v7
+              (fun (v9 (prod (int 32) (prod (int 32) (int 32))))
+                (let v10 (int 32) (fst v9))
+                (let v11 (prod (int 32) (int 32)) (snd v9))
+                (let v12 (int 32) (fst v11))
+                (let v13 (int 32) (snd v11))
+                (let v14 (int 32) (bvAdd v12 v10))
+                (let v15 (int 32) (lit 1))
+                (let v16 (int 32) (bvAdd v13 v15))
+                (let v17 (prod (int 32) (int 32)) (pair v14 v16))
+                (let v18 bool (lit true))
+                (let v19 (prod (prod (int 32) (int 32)) bool) (pair v17 v18))
+                (let v20 (prod (int 32) (int 32)) (fst v19))
+                (let v21 bool (snd v19))
+                (let v22 (int 32) (lit 1))
+                (let v23 (int 32) (bvAdd v10 v22))
+                (let v24 bool (bvULt v23 v0))
+                (let v25 bool (and v21 v24))
+                (let v26 (prod (int 32) (prod (int 32) (int 32)))
+                  (pair v23 v20))
+                (let v27 (prod (prod (int 32) (prod (int 32) (int 32))) bool)
+                  (pair v26 v25))
+                (ret v27))))
+          (let v28 (prod (int 32) (int 32)) (snd v8))
+          (ret v28))
+        (ret v4)))
+    (let v29 (int 32) (fst v6))
+    (let v30 (int 32) (snd v6))
+    (let v31 (int 32) (bvAdd v29 v30))
+    (ret v31)))
+-/
+#guard_msgs in #eval IO.println liftedTwoVars.ast.pretty
+
 end Freigen.Ast.Examples

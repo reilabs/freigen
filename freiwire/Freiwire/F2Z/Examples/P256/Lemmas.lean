@@ -17,6 +17,8 @@ set_option maxHeartbeats 1000000
 
 open Std.WP Lean.Order Std.Internal.Order
 set_option experimental.vcgen true
+-- Bounds below are stated as `2 ^ 262`; let `norm_num` evaluate them.
+set_option exponentiation.threshold 262
 
 namespace Reference.Aux
 
@@ -218,13 +220,11 @@ def FinishDoubleSpec (ρ : WF.Valuation) (P : AffineSlope.Point)
   have hinfinityNum :
       ({ intVal := 3 • P.infinity, bound := 1 } : AffineSlope.Rep).Valid ρ := by
     rcases hPinf with h | h <;>
-      simp [Modular.Lazy.Rep.Valid, h, base, baseModulus] <;>
-      native_decide
+      simp [Modular.Lazy.Rep.Valid, h, base, baseModulus]
   have hinfinityDen :
       ({ intVal := P.infinity, bound := 1 } : AffineSlope.Rep).Valid ρ := by
     rcases hPinf with h | h <;>
-      simp [Modular.Lazy.Rep.Valid, h, base, baseModulus] <;>
-      native_decide
+      simp [Modular.Lazy.Rep.Valid, h, base, baseModulus]
   have hdenValid : (AffineSlope.add (AffineSlope.scale 2 P.Y)
       ({ intVal := P.infinity, bound := 1 } : AffineSlope.Rep)).Valid ρ :=
     Modular.Lazy.add_valid base
@@ -610,7 +610,7 @@ def And3BitSpec (ρ : WF.Valuation) (x y z out : LC ℤ) : Prop :=
       out.bound = 66⦄ := by
   unfold AffineSlope.selectFormula
   exact selectRep_complete hchoose hone honeFit hzero hzeroFit le_rfl
-    (by norm_num [base, baseModulus]; native_decide)
+    (by norm_num [base, baseModulus])
 def AddControlSpec (ρ : WF.Valuation) (P Q : AffineSlope.Point)
     (control : AffineSlope.AddControl) : Prop :=
   Modular.Lazy.ZeroTestZModSpec base ρ
@@ -700,18 +700,10 @@ theorem AddControlSpec.active_bit {P Q : AffineSlope.Point}
   dsimp only
   vcgen
   vcgen_trivial
-  all_goals first
-    | exact hdx
-    | exact hysum
-    | exact hdxBound
-    | exact hysumBound
-    | exact hnotP
-    | exact hnotQ
+  all_goals try first
     | exact zeroTestBit (by assumption)
     | exact andSpecBit (by assumption)
     | exact oneSubBit (zeroTestBit (by assumption))
-    | exact oneSubBit (andSpecBit (by assumption))
-    | skip
   rename_i sameX hsame oppositeY hopposite finite hfinite
     doubleKind hdoubleKind doubleCase hdoubleCase hgenericCase
   exact ⟨doubleKind, value, hdoubleKind, hdoubleCase, hgenericCase, by simp⟩
@@ -823,7 +815,7 @@ def SlopeOperandsSpec (ρ : WF.Valuation) (P Q : AffineSlope.Point)
 
 @[spec] theorem selectSlopeOperands_sound {P Q : AffineSlope.Point}
     {control : AffineSlope.AddControl}
-    (hcontrol : AddControlSpec ρ P Q control) :
+    (_hcontrol : AddControlSpec ρ P Q control) :
     ⦃True⦄ Sound.interp ρ
       (AffineSlope.selectSlopeOperands P Q control)
     ⦃fun operands => SlopeOperandsSpec ρ P Q control operands⦄ := by
@@ -912,7 +904,6 @@ theorem SlopeOperandsSpec.denominator_ne_zero
         exact_mod_cast Nat.mul_le_mul_right base.modulus hbound
       _ < (2 ^ 262 : Nat) := by
         norm_num [base, baseModulus]
-        native_decide
   have hx2Bound : P.X.bound * P.X.bound <
       2 ^ Modular.Lazy.quotientExtraBits := by
     simp [hPXbound, Modular.Lazy.quotientExtraBits]
@@ -1191,12 +1182,12 @@ def AddCandidateSpec (ρ : WF.Valuation) (P Q : AffineSlope.Point)
       hcandidateX.1.2
     constructor
     · simp only [AffineSlope.sub, AffineSlope.ofElem, Modular.Lazy.sub,
-        Modular.Lazy.ofElem, Modular.Lazy.Rep.Valid,
+        Modular.Lazy.ofElem,
         LC.eval_sub, LC.eval_add, LC.eval_ofConst]
       push_cast
       omega
     · simp only [AffineSlope.sub, AffineSlope.ofElem, Modular.Lazy.sub,
-        Modular.Lazy.ofElem, Modular.Lazy.Rep.Valid,
+        Modular.Lazy.ofElem,
         LC.eval_sub, LC.eval_add, LC.eval_ofConst]
       push_cast
       ring_nf
@@ -1214,10 +1205,7 @@ def AddCandidateSpec (ρ : WF.Valuation) (P Q : AffineSlope.Point)
     norm_num [AffineSlope.add, Modular.Lazy.add, hPXbound, hQXbound,
       Modular.Lazy.quotientExtraBits]
   case vc19 =>
-    simp [AffineSlope.add, AffineSlope.sub, AffineSlope.ofElem,
-      Modular.Lazy.add, Modular.Lazy.sub, Modular.Lazy.ofElem,
-      Modular.Lazy.quotientExtraBits, hPXbound, hPYbound,
-      hQXbound, hQYbound, hnumBound, hdenBound]
+    simp [Modular.Lazy.quotientExtraBits, hnumBound, hdenBound]
 
 @[spec] theorem addCandidate_complete {P Q : AffineSlope.Point}
     {control : AffineSlope.AddControl} {p : Reference.Point}
@@ -1295,7 +1283,7 @@ theorem SelectAddOutputSpec.infinity_bit
   rcases hPinf with hp | hp <;>
     rcases hQinf with hq | hq <;>
     rcases hfiniteOpposite.2 with hfo | hfo <;>
-    simp_all [AffineSlope.AndBitSpec] <;> omega
+    simp_all [AffineSlope.AndBitSpec]
 
 @[spec] theorem selectAddOutput_sound {P Q : AffineSlope.Point}
     {control : AffineSlope.AddControl}
@@ -1412,16 +1400,14 @@ theorem add_specs_raw {P Q out : AffineSlope.Point}
       simp_all [AffineSlope.AndBitSpec, AffineSlope.SelectZModSpec,
         Reference.circuitCoordinates, Reference.slopeAddCoordinates,
         Reference.coordinates,
-        AffineSlope.ofElem, Modular.Lazy.evalZMod,
-        Modular.Lazy.evalElemZMod]
+        AffineSlope.ofElem, Modular.Lazy.evalZMod]
   · obtain ⟨hpinf, hpx, hpy⟩ := Reference.Aux.represents_some hP
     rcases q with _ | ⟨qx, qy, hqcurve⟩
     · have hqinf := Reference.Aux.represents_zero hQ
       simp_all [AffineSlope.AndBitSpec, AffineSlope.SelectZModSpec,
         Reference.circuitCoordinates, Reference.slopeAddCoordinates,
         Reference.coordinates,
-        AffineSlope.ofElem, Modular.Lazy.evalZMod,
-        Modular.Lazy.evalElemZMod]
+        AffineSlope.ofElem, Modular.Lazy.evalZMod]
     · obtain ⟨hqinf, hqx, hqy⟩ := Reference.Aux.represents_some hQ
       have hdx : Modular.Lazy.evalZMod base (AffineSlope.sub Q.X P.X) ρ =
           qx - px := by simp [hqx, hpx, AffineSlope.sub]
@@ -1432,9 +1418,8 @@ theorem add_specs_raw {P Q out : AffineSlope.Point}
       rw [hysum] at hopposite
       by_cases hx : px = qx
       · by_cases hy : py = Reference.curve.toAffine.negY qx qy
-        · simp_all [AffineSlope.AndBitSpec, AffineSlope.SelectZModSpec,
-            Modular.Lazy.ZeroTestZModSpec, Reference.circuitCoordinates,
-            Reference.slopeAddCoordinates, Reference.coordinates,
+        · simp_all [AffineSlope.AndBitSpec, AffineSlope.SelectZModSpec, Reference.circuitCoordinates,
+            Reference.slopeAddCoordinates,
             WeierstrassCurve.Affine.negY, Reference.curve,
             AffineSlope.ofElem, Modular.Lazy.evalZMod]
         · have hpyqy : py = qy :=
@@ -1595,8 +1580,7 @@ theorem add_specs_normalized {P Q out : AffineSlope.Point}
       rcases q with _ | ⟨qx, qy, hqcurve⟩
       · have hqinf := Reference.Aux.represents_zero hQ.1
         have hqcoords := hQ.2 rfl
-        simp_all [AddControlSpec, SelectAddOutputSpec,
-          AffineSlope.AndBitSpec, AffineSlope.SelectZModSpec,
+        simp_all [AffineSlope.AndBitSpec, AffineSlope.SelectZModSpec,
           Modular.Lazy.ZeroTestZModSpec,
           AffineSlope.add, AffineSlope.sub, AffineSlope.ofElem]
       · change (WeierstrassCurve.Affine.Point.some qx qy hqcurve :
