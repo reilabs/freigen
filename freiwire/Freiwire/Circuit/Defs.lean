@@ -36,7 +36,7 @@ holding the result, which is unsatisfiable where `op` rejects. -/
 /-- Hint blocks have no effects (yet): their only output is their result. -/
 inductive HintEff (P : Nat) (ctx : Context P) : Type u
 
-@[implicit_reducible] def Eff (P : Nat) (ctx : Context P) : Scope → Type _
+def Eff (P : Nat) (ctx : Context P) : Scope → Type _
 | .constraint => ConstraintEff P ctx
 | .hint => HintEff P ctx
 

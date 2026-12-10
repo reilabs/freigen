@@ -24,18 +24,18 @@ instance : LawfulMonad (Hint) :=
   inferInstanceAs (LawfulMonad (Free Eff .hint))
 
 def assertR1C (a b c : LC ℤ) : Circuit Unit :=
-  Free.op (E := Eff) (γ := .constraint) (Eff.ConstraintEff.assertR1C a b c) nofun
+  Free.op (E := Eff) (γ := .constraint) (Eff.assertR1C a b c) nofun
 
 def f2z (a : LC Bool) : Circuit (LC ℤ) :=
-  Free.op (E := Eff) (γ := .constraint) (Eff.ConstraintEff.f2z a) nofun
+  Free.op (E := Eff) (γ := .constraint) (Eff.f2z a) nofun
 
 def hint {n : Nat} {argTps : List Eff.WitnessSide}
     (args : HList Eff.WitnessSide.denoteW argTps)
     (body : HList Eff.WitnessSide.denoteF argTps → Hint (Vector Bool n)) :
     Circuit (Vector (LC Bool) n) :=
-  Free.op (E := Eff) (γ := .constraint) (Eff.ConstraintEff.hint argTps args n) (fun _ => body)
+  Free.op (E := Eff) (γ := .constraint) (Eff.hint argTps args n) (fun _ => body)
 
 def fail {α : Type} (msg : String) : Hint α :=
-  Free.op (E := Eff) (γ := .hint) (Eff.HintEff.fail α msg) nofun
+  Free.op (E := Eff) (γ := .hint) (Eff.fail α msg) nofun
 
 end Freiwire.F2Z

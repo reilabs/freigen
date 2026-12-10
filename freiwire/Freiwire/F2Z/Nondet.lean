@@ -50,7 +50,6 @@ macro "vcgen_trivial" : tactic => `(tactic| all_goals try first
   | with_reducible exact And.right (And.right (And.right ‹_›)))
 
 /-- Universal nondeterminism as a weakest-precondition transformer. -/
-@[implicit_reducible]
 def Nondet := PredTrans Prop EStack⟨⟩
 
 namespace Nondet
@@ -85,12 +84,12 @@ def abort : Nondet α :=
 @[spec]
 theorem chooseWhere_spec (P : α → Prop) (post : α → Prop) (eposts : EStack⟨⟩) :
     Triple (chooseWhere P) (∀ a, P a → post a) post eposts :=
-  ⟨fun h => by simpa [wp_eq, chooseWhere, PredTrans.apply_mk] using h⟩
+  ⟨fun h => by rw [wp_eq]; simpa [chooseWhere, PredTrans.apply_mk] using h⟩
 
 @[spec]
 theorem assert_spec (P : Prop) (post : Unit → Prop) (eposts : EStack⟨⟩) :
     Triple (assert P) (P ∧ post ()) post eposts :=
-  ⟨fun h => by simpa [wp_eq, assert, PredTrans.apply_mk] using h⟩
+  ⟨fun h => by rw [wp_eq]; simpa [assert, PredTrans.apply_mk] using h⟩
 
 end Nondet
 

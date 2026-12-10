@@ -246,8 +246,7 @@ private theorem rand_bind_injective {α} {b k : Int → Nondet α}
   simp at ho
   injection ho with _ hk
   funext z
-  apply ExactCodensity.equiv.injective
-  change (b z).run pure = (k z).run pure
+  apply CompM.ext
   exact congrFun hk (Sum.inl z)
 
 private theorem rand_ne {α} {b : Int → Nondet α} {t : Nondet α}

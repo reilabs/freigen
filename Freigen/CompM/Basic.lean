@@ -4,7 +4,7 @@ import Freigen.Eff
 
 namespace Freigen
 
-@[implicit_reducible] def CompM
+def CompM
     {Γ : Type c} (E : Γ → Type u) [Eff.Spec E]
     (γ : Γ) (α : Type v) : Type _ :=
   ExactCodensity (ITree E γ) α
@@ -20,6 +20,46 @@ instance {γ : Γ} : LawfulMonad (CompM E γ) :=
   inferInstanceAs (LawfulMonad (ExactCodensity (ITree E γ)))
 
 namespace CompM
+
+/-- Run `x` with continuation `f` into the underlying tree. -/
+def run {γ : Γ} {α β : Type v} (x : CompM E γ α) (f : α → ITree E γ β) :
+    ITree E γ β :=
+  ExactCodensity.run x f
+
+/-- A computation given by how it runs with every continuation, provided
+running with `pure` and then binding agrees with running directly. -/
+def mk {γ : Γ} {α : Type v}
+    (run : ∀ {β : Type v}, (α → ITree E γ β) → ITree E γ β)
+    (exact : ∀ {β : Type v} (f : α → ITree E γ β), run pure >>= f = run f) :
+    CompM E γ α :=
+  ⟨run, exact⟩
+
+@[simp]
+theorem run_mk {γ : Γ} {α β : Type v}
+    {run : ∀ {β : Type v}, (α → ITree E γ β) → ITree E γ β} {exact}
+    (f : α → ITree E γ β) :
+    (mk run exact).run f = run f :=
+  rfl
+
+theorem run_exact {γ : Γ} {α β : Type v} (x : CompM E γ α) (f : α → ITree E γ β) :
+    x.run pure >>= f = x.run f :=
+  ExactCodensity.exact x f
+
+/-- Computations are equal when they agree run with `pure`. -/
+theorem ext {γ : Γ} {α : Type v} {x y : CompM E γ α} (h : x.run pure = y.run pure) :
+    x = y :=
+  ExactCodensity.equiv.injective h
+
+@[simp]
+theorem run_pure {γ : Γ} {α β : Type v} (a : α) (f : α → ITree E γ β) :
+    (pure a : CompM E γ α).run f = f a :=
+  rfl
+
+@[simp]
+theorem run_bind {γ : Γ} {α β δ : Type v}
+    (x : CompM E γ α) (f : α → CompM E γ β) (g : β → ITree E γ δ) :
+    (x >>= f).run g = x.run fun a => (f a).run g :=
+  rfl
 
 private def treeEquiv {γ : Γ} {α : Type v} :
     CompM E γ α ≃ ITree E γ α :=
@@ -100,23 +140,13 @@ theorem eq_of_observe_eq
     x = y :=
   observe.injective h
 
-private theorem bind_def
-    {γ : Γ} {α β : Type}
-    (x : CompM E γ α) (f : α → CompM E γ β) :
-    x >>= f = ⟨fun g => x.run fun a => (f a).run g, by
-      intros
-      conv => lhs; rw [←x.exact]
-      rw [bind_assoc]
-      simp only [ExactCodensity.exact]⟩ := by
-  rfl
-
 def tick {γ : Γ} [Eff.Has.{_, u, 0} Eff.Tau E] :
     CompM E γ Unit :=
-  ⟨fun f => ITree.tau (f ()), by simp⟩
+  mk (fun f => ITree.tau (f ())) (by simp)
 
 def fail {γ : Γ} [Eff.Has Eff.Fail E] :
     CompM E γ α :=
-  ⟨fun _ => ITree.fail, by simp⟩
+  mk (fun _ => ITree.fail) (by simp)
 
 def op {γ : Γ} (e : E γ)
     (blocks :
@@ -124,7 +154,7 @@ def op {γ : Γ} (e : E γ)
       eS.blockInputs γ e t →
       CompM E (eS.blockCtx γ e t) (eS.blockOutputs γ e t)) :
     CompM E γ (eS.output γ e) :=
-  ⟨fun f => ITree.op e (fun t i => (blocks t i).run pure) f, by simp⟩
+  mk (fun f => ITree.op e (fun t i => (blocks t i).run pure) f) (by simp)
 
 private def liftLCo
     {L R : Γ → Type u} [lS : Eff.Spec.{_, u, v} L] [rS : Eff.Spec.{_, u, v} R]
@@ -209,12 +239,9 @@ def interpR
 def loop
     {γ : Γ} [Eff.Has Eff.Tau E]
     (body : α → CompM E γ (α ⊕ β)) (init : α) :
-    CompM E γ β := {
-  run := fun f => ITree.loop (fun a => (body a).run pure) init f
-  exact := by
-    intros
-    apply ITree.loop_bind
-}
+    CompM E γ β :=
+  mk (fun f => ITree.loop (fun a => (body a).run pure) init f) fun _ =>
+    ITree.loop_bind _ _ _
 
 theorem loop_def [Eff.Has Eff.Tau E]
   (body : α → CompM E γ (α ⊕ β))
@@ -223,16 +250,15 @@ theorem loop_def [Eff.Has Eff.Tau E]
     body s >>= fun
       | .inr v  => pure v
       | .inl v => CompM.tick (E := E) (γ := γ) *> CompM.loop body v := by
-  apply ExactCodensity.equiv.injective
+  apply ext
   change (CompM.loop body s).run pure =
     ((body s >>= fun
       | .inr v => pure v
       | .inl v =>
         CompM.tick (E := E) (γ := γ) *> CompM.loop body v) :
         CompM E γ β).run pure
-  simp only [loop, bind_def]
-  rw [ITree.loop_def]
-  rw [ExactCodensity.exact]
+  simp only [loop, run_mk, run_bind]
+  rw [ITree.loop_def, run_exact]
   congr 1
   funext x
   cases x <;> rfl

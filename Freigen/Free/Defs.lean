@@ -6,7 +6,7 @@ namespace Freigen
 variable {Γ : Type c} {E : Γ → Type u} [eS : Eff.Spec.{_, u, v} E]
   {γ : Γ} {α β : Type v}
 
-@[implicit_reducible] def Free
+def Free
     {Γ : Type c} (E : Γ → Type u) [Eff.Spec.{_, u, v} E]
     (γ : Γ) (α : Type v) : Type _ :=
   ExactCodensity (RawFree E γ) α
@@ -493,12 +493,13 @@ theorem Free.unusedL_extendL
     UnusedL (F := F) (Free.extendL γ α x) :=
   ⟨x, rfl⟩
 
-theorem Free.unusedL_op_bind {Γ} {γ : Γ} {F E : Γ → Type u} [sF: Eff.Spec F] [sE: Eff.Spec E] {e : E γ ⊕ F γ}
+theorem Free.unusedL_op_bind {Γ} {γ : Γ} {F E : Γ → Type u} [sF: Eff.Spec F] [sE: Eff.Spec E] {e : (E ⊕ₑ F) γ}
     {f : Eff.Spec.output (tag := E ⊕ₑ F) γ e → Free (E ⊕ₑ F) γ α}
     {blocks : (t : Eff.Spec.blockTag (tag := E ⊕ₑ F) γ e) →
         Eff.Spec.blockInputs (tag := E ⊕ₑ F) γ e t →
         Free (E ⊕ₑ F) (Eff.Spec.blockCtx (tag := E ⊕ₑ F) γ e t) (Eff.Spec.blockOutputs (tag := E ⊕ₑ F) γ e t)} :
-    (UnusedL (op (E := E ⊕ₑ F) e blocks >>= f)) ↔ (e.isRight ∧ (∀ t i, (blocks t i).UnusedL) ∧  ∀ a, UnusedL (f a)) := by
+    (UnusedL (op (E := E ⊕ₑ F) e blocks >>= f)) ↔
+      ((∃ e', e = .inr e') ∧ (∀ t i, (blocks t i).UnusedL) ∧ ∀ a, UnusedL (f a)) := by
   apply Iff.intro
   · rintro ⟨x, h⟩
     cases x using Free.casesOn with
@@ -508,16 +509,14 @@ theorem Free.unusedL_op_bind {Γ} {γ : Γ} {F E : Γ → Type u} [sF: Eff.Spec 
     | op e' blocks k =>
       simp only [extendL, interp_bind, interp_op, op_bind_inj, exists_and_left, exists_prop] at h
       rcases h with ⟨hOp, rfl, hK⟩
-      simp only [Sum.isRight_inr, true_and]
+      refine ⟨⟨_, rfl⟩, ?_⟩
       simp only [heq_eq_eq, op_inj] at hOp
       cases hOp
       simp only [heq_eq_eq] at hK
       cases hK
       simp only
       apply And.intro <;> intros <;> apply Free.unusedL_extendL
-  · rintro ⟨hE, hB, hK⟩
-    rw [Sum.isRight_iff] at hE
-    rcases hE with ⟨e, rfl⟩
+  · rintro ⟨⟨e, rfl⟩, hB, hK⟩
     simp only [UnusedL, extendL]
     simp only [UnusedL] at hB hK ⊢
     have hB := fun t => Classical.axiomOfChoice (hB t)

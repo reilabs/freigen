@@ -3,7 +3,7 @@ import Freigen.Eff
 
 namespace Freigen
 
-@[implicit_reducible] def ITree
+def ITree
     {Γ : Type c} (E : Γ → Type u) [Eff.Spec E]
     (γ : Γ) (α : Type v) : Type _ :=
   (Eff.Step Γ E).M (γ, α)
@@ -82,7 +82,8 @@ theorem observe_op {γ : Γ} {α : Type v} (e : E γ)
       eS.blockInputs γ e t →
       ITree E (eS.blockCtx γ e t) (eS.blockOutputs γ e t))
     (k : eS.output γ e → ITree E γ α) :
-    observe (op e blocks k (E := E)) = Eff.Step.op e blocks k :=
+    observe (op e blocks k (E := E)) =
+      Eff.Step.op (Y := fun i => ITree E i.1 i.2) e blocks k :=
   rfl
 
 protected def casesOn
@@ -251,8 +252,9 @@ theorem ret_bind
         ((.inl (ret x, f)) : BindCarrier E α (γ, β))) =
     observe (f x)
   rw [observe_corec]
-  simp only [bindCo, observe_ret, Eff.Step.ret, IxPoly.map]
+  simp only [bindCo, observe_ret, Eff.Step.ret]
   rcases observe (f x) with ⟨p, g⟩
+  simp only [IxPoly.map]
   change
     (⟨p, fun a => corec bindCo (.inr (g a))⟩ :
       Eff.Step Γ E (fun i => ITree E i.1 i.2) (γ, β)) =
@@ -379,15 +381,15 @@ def tau {γ : Γ} {α : Type v} (x : ITree E γ α) : ITree E γ α :=
 
 @[simp]
 theorem observe_tau {γ : Γ} {α : Type v} (x : ITree E γ α) :
-    observe (tau x) = Eff.Step.tau x := rfl
+    observe (tau x) = Eff.Step.tau (Y := fun i => ITree E i.1 i.2) x := rfl
 
 @[simp]
 theorem tau_bind
     {γ : Γ} {α β : Type v} {x : ITree E γ α}
     {f : α → ITree E γ β} :
     tau x >>= f = tau (x >>= f) := by
-  apply observe.injective
-  simp only [tau, Eff.Step.tau, hasOp_bind]
+  simp only [tau, Eff.Step.tau]
+  rw [hasOp_bind (F := Eff.Tau) (e := (Eff.TauCarrier.mk : Eff.Tau γ))]
 
 private abbrev LoopCarrier
     (E : Γ → Type u) [Eff.Spec E]
@@ -673,11 +675,11 @@ def fail {γ : Γ} {α : Type v} : ITree E γ α := roll $ Eff.Step.fail
 theorem fail_bind
     {γ : Γ} {α β : Type v} {f : α → ITree E γ β} :
     fail >>= f = fail := by
-  apply observe.injective
-  simp only [fail, Eff.Step.fail, hasOp_bind, observe_roll]
+  simp only [fail, Eff.Step.fail]
+  rw [hasOp_bind (F := Eff.Fail) (e := (Eff.FailCarrier.mk : Eff.Fail γ))]
   congr
-  ext o
-  cases o
+  funext o
+  nomatch o
 
 end Fail
 

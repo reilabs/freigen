@@ -51,7 +51,7 @@ theorem Tp.beq_iff {B : Type} [DecidableEq B] (x y : Tp B) : x.beq y = true ↔ 
 instance {B : Type} [DecidableEq B] : DecidableEq (Tp B) :=
   fun a b => decidable_of_iff _ (Tp.beq_iff a b)
 
-@[implicit_reducible] def FnRef : Type := Nat
+@[reducible] def FnRef : Type := Nat
 
 mutual
 /-- Denotation of types, given a denotation `D` of the base types. -/

@@ -48,13 +48,7 @@ private theorem run_eq_fail {st : EvalState L M (γ, R)}
     (h : Expr.denoteCo _ st = Eff.Step.fail) :
     st.run = fail := by
   apply CompM.eq_of_observe_eq
-  rw [observe_run, h, CompM.observe_fail]
-  simp only [Eff.Step.fail, Eff.Step.map_hasOp]
-  congr 1
-  · funext t
-    exact nomatch t
-  · funext o
-    exact nomatch o
+  rw [observe_run, h, CompM.observe_fail, Eff.Step.map_fail]
 
 @[simp]
 theorem run_done (r : R) : (done r : EvalState L M (γ, R)).run = pure r := by

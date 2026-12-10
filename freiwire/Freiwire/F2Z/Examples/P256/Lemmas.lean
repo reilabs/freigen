@@ -220,11 +220,11 @@ def FinishDoubleSpec (ρ : WF.Valuation) (P : AffineSlope.Point)
   have hinfinityNum :
       ({ intVal := 3 • P.infinity, bound := 1 } : AffineSlope.Rep).Valid ρ := by
     rcases hPinf with h | h <;>
-      simp [Modular.Lazy.Rep.Valid, h, base, baseModulus]
+      simp [Modular.Lazy.Rep.Valid, h, base_modulus, baseModulus]
   have hinfinityDen :
       ({ intVal := P.infinity, bound := 1 } : AffineSlope.Rep).Valid ρ := by
     rcases hPinf with h | h <;>
-      simp [Modular.Lazy.Rep.Valid, h, base, baseModulus]
+      simp [Modular.Lazy.Rep.Valid, h, base_modulus, baseModulus]
   have hdenValid : (AffineSlope.add (AffineSlope.scale 2 P.Y)
       ({ intVal := P.infinity, bound := 1 } : AffineSlope.Rep)).Valid ρ :=
     Modular.Lazy.add_valid base

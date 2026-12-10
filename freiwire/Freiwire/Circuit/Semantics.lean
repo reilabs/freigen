@@ -6,7 +6,7 @@ open Freigen
 
 namespace Freiwire.Circuit.Semantics
 
-@[implicit_reducible] def NoOp : Type u → Type w := fun _ => PUnit
+def NoOp : Type u → Type w := fun _ => PUnit
 
 instance : Monad NoOp where
   pure _ := PUnit.unit
@@ -17,7 +17,7 @@ instance : LawfulMonad NoOp := LawfulMonad.mk' _
   (by intros; rfl)
   (by intros; rfl)
 
-@[implicit_reducible] def NondetM (α : Type u) : Type u := (α → Prop) → Prop
+def NondetM (α : Type u) : Type u := (α → Prop) → Prop
 
 instance : Monad NondetM where
   pure a := fun p => p a
@@ -28,7 +28,7 @@ instance : LawfulMonad NondetM := LawfulMonad.mk' _
   (by intros; rfl)
   (by intros; rfl)
 
-@[implicit_reducible] def InterpM : Circuit.Scope → Type u → Type u := fun _ => NondetM
+def InterpM : Circuit.Scope → Type u → Type u := fun _ => NondetM
 
 instance (s : Circuit.Scope) : Monad (InterpM s) := inferInstanceAs (Monad NondetM)
 
