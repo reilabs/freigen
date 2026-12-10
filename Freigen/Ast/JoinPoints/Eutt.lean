@@ -116,6 +116,25 @@ theorem step_expr {γ : L.Ctx} {R : Type} {o o' : L.Tp}
     cases c₁
     · exact sync_tick (.of (build he hH hΔ kr (.refl _)))
     · exact sync_tick (.of (build ht hH hΔ kr (.refl _)))
+  | @«match» _ _ _ _ _ ts out v₁ v₂ bs₁ bs₂ k₁ k₂ hv hb hk =>
+    rw [run_match, run_match]
+    have kr : KR .normal ρ h₁ h₂ _ _ := .normal fun ρ' h₁' h₂' he hH' r₁ r₂ hr =>
+      build (hk r₁ r₂) hH' ((hΔ.mono he.1).cons hr) (hK.mono he) hP
+    exact sync_tick (.of (VRelSum.select
+      (P := fun e₁ e₂ => SR (cont h₁ e₁ fun s r => cont s (k₁ r) K₁')
+        (cont h₂ e₂ fun s r => cont s (k₂ r) K₂))
+      bs₁ bs₂ (hΔ _ hv) fun i a b hab => build (hb i a b) hH (hΔ.cons hab) kr (.refl _)))
+  | @matchJump _ _ _ _ _ j κ ts v₁ v₂ bs₁ bs₂ hv hb =>
+    rw [run_match, run_match]
+    have kr : KR (.jump j fun v => .ret v) ρ h₁ h₂ (fun s r => cont s (.ret r) K₁')
+        (fun s r => cont s (κ r) K₂) := by
+      cases hK with
+      | scope hl hbj => exact .branch hl hbj (.step hP) (.refl _)
+      | branch hl hbj hp₁ hp₂ => exact .branch hl hbj (.step (hp₁.trans hP)) (.step hp₂)
+    exact sync_tick (.of (VRelSum.select
+      (P := fun e₁ e₂ => SR (cont h₁ e₁ fun s r => cont s (.ret r) K₁')
+        (cont h₂ e₂ fun s r => cont s (κ r) K₂))
+      bs₁ bs₂ (hΔ _ hv) fun i a b hab => build (hb i a b) hH (hΔ.cons hab) kr (.refl _)))
   | @loop _ _ _ _ _ c b₁ b₂ i₁ i₂ k₁ k₂ hi hb hk =>
     rw [run_loop, run_loop]
     refine sync_tick (.of (build (hb i₁ i₂) hH (hΔ.cons (hΔ _ hi))

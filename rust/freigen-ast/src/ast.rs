@@ -25,6 +25,8 @@ pub enum Tp<L: Language> {
     /// Vectors of a fixed length.
     Vec(u32, Box<Tp<L>>),
     Prod(Box<Tp<L>>, Box<Tp<L>>),
+    /// A tagged union: a value of one of the types, with its index.
+    Sum(Vec<Tp<L>>),
     Fn(Box<Tp<L>>, Box<Tp<L>>),
 }
 
@@ -51,6 +53,7 @@ impl<L: Language> Tp<L> {
             Tp::Base(_) | Tp::Int(_) | Tp::Bool | Tp::Unit => true,
             Tp::Array(a) | Tp::Vec(_, a) => a.is_fn_free(),
             Tp::Prod(a, b) => a.is_fn_free() && b.is_fn_free(),
+            Tp::Sum(ts) => ts.iter().all(Tp::is_fn_free),
             Tp::Fn(..) => false,
         }
     }
@@ -66,6 +69,8 @@ pub enum Val {
     Array(Vec<Val>),
     Vec(Vec<Val>),
     Pair(Box<Val>, Box<Val>),
+    /// The value of a sum's component, by its index.
+    Inj(u32, Box<Val>),
 }
 
 /// The checked integer operations of `Freigen.IntSemantics` (mavros'
@@ -248,6 +253,8 @@ pub enum Builtin {
     Pair,
     Fst,
     Snd,
+    /// The injection into a sum's component, by its index.
+    Inj(u32),
     ArrEmpty,
     ArrPush,
     /// Rejects an index out of bounds. The index is `Int(32)`.
@@ -385,6 +392,12 @@ pub enum Rhs<L: Language> {
     App(VarId, VarId),
     /// The value of the branch taken.
     If(VarId, Stmts<L>, Stmts<L>),
+    /// The value of the branch of the scrutinee's component, applied to it.
+    /// One branch per component of the sum, in order.
+    Match {
+        scrutinee: VarId,
+        branches: Vec<Branch<L>>,
+    },
     /// A do-while loop: the body runs at least once, from `init`, and
     /// returns `(next, keep_going)`; the value is the last `next`.
     Loop {
@@ -399,6 +412,12 @@ pub enum Rhs<L: Language> {
         args: Vec<VarId>,
         blocks: Vec<BlockBody<L>>,
     },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Branch<L: Language> {
+    pub param: VarId,
+    pub body: Stmts<L>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

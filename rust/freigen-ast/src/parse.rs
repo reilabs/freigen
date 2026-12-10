@@ -128,6 +128,7 @@ impl<L: Language> Parser<L> {
                 (Some("array"), [a]) => return Ok(Tp::array(self.tp(a)?)),
                 (Some("vec"), [len, a]) => return Ok(Tp::vec(self.number(len)?, self.tp(a)?)),
                 (Some("prod"), [a, b]) => return Ok(Tp::prod(self.tp(a)?, self.tp(b)?)),
+                (Some("sum"), ts) => return Ok(Tp::Sum(ts.iter().map(|t| self.tp(t)).collect::<R<_>>()?)),
                 (Some("fn"), [a, b]) => return Ok(Tp::func(self.tp(a)?, self.tp(b)?)),
                 _ => {}
             }
@@ -148,6 +149,7 @@ impl<L: Language> Parser<L> {
                 Some("pair") if xs.len() == 2 => {
                     Ok(Val::Pair(Box::new(self.val(&xs[0])?), Box::new(self.val(&xs[1])?)))
                 }
+                Some("inj") if xs.len() == 2 => Ok(Val::Inj(self.number(&xs[0])?, Box::new(self.val(&xs[1])?))),
                 _ => Err(self.err(n.span, format!("bad literal `{}`", n.to_sexp()))),
             },
             _ => unreachable!("a node is an atom or a list"),
@@ -261,6 +263,21 @@ impl<L: Language> Parser<L> {
             Some("if") => match args {
                 [c, t, e] => Ok(Rhs::If(self.var(c)?, self.body(t, ctx)?, self.body(e, ctx)?)),
                 _ => Err(self.err(n.span, "expected `(if c then else)`")),
+            },
+            Some("match") => match args {
+                [s, bs @ ..] => {
+                    let scrutinee = self.var(s)?;
+                    let branches = bs
+                        .iter()
+                        .map(|b| self.fun(b, ctx).map(|(param, body)| Branch { param, body }))
+                        .collect::<R<_>>()?;
+                    Ok(Rhs::Match { scrutinee, branches })
+                }
+                _ => Err(self.err(n.span, "expected `(match s (fun (x tp) …)…)`")),
+            },
+            Some("inj") => match args {
+                [i, x] => Ok(Rhs::Builtin(Builtin::Inj(self.number(i)?), vec![self.var(x)?])),
+                _ => Err(self.err(n.span, "expected `(inj i x)`")),
             },
             Some("loop") => match args {
                 [init, f] => {

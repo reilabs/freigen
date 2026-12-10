@@ -52,6 +52,12 @@ inductive Expr.Wf : {γ : L.Ctx} → {o : L.Tp} → WfCtx L V₁ V₂ →
     ⟨.bool, c₁, c₂⟩ ∈ Δ → Wf Δ t₁ t₂ → Wf Δ e₁ e₂ →
     (∀ r₁ r₂, Wf (⟨out, r₁, r₂⟩ :: Δ) (k₁ r₁) (k₂ r₂)) →
     Wf Δ (.ite c₁ t₁ e₁ k₁) (.ite c₂ t₂ e₂ k₂)
+| «match» {γ o Δ ts out} {v₁ : V₁ (.sum ts)} {v₂ : V₂ (.sum ts)}
+    {bs₁ : Branches L V₁ γ out ts} {bs₂ : Branches L V₂ γ out ts}
+    {k₁ : V₁ out → Expr L V₁ γ o} {k₂ : V₂ out → Expr L V₂ γ o} :
+    ⟨.sum ts, v₁, v₂⟩ ∈ Δ → (∀ i x₁ x₂, Wf (⟨ts[i], x₁, x₂⟩ :: Δ) (bs₁.get i x₁) (bs₂.get i x₂)) →
+    (∀ r₁ r₂, Wf (⟨out, r₁, r₂⟩ :: Δ) (k₁ r₁) (k₂ r₂)) →
+    Wf Δ (.match v₁ bs₁ k₁) (.match v₂ bs₂ k₂)
 | loop {γ o Δ c} {b₁ : V₁ c → Expr L V₁ γ (.prod c .bool)}
     {b₂ : V₂ c → Expr L V₂ γ (.prod c .bool)} {i₁ : V₁ c} {i₂ : V₂ c}
     {k₁ : V₁ c → Expr L V₁ γ o} {k₂ : V₂ c → Expr L V₂ γ o} :
@@ -117,6 +123,9 @@ theorem Expr.Wf.weaken {γ : L.Ctx} {o : L.Tp} {Δ Δ' : WfCtx L V₁ V₂}
   | app hf hx _ ih => exact .app (hΔ _ hf) (hΔ _ hx) fun r₁ r₂ => ih r₁ r₂ (cons_sub hΔ _)
   | ite hc _ _ _ iht ihe ihk =>
     exact .ite (hΔ _ hc) (iht hΔ) (ihe hΔ) fun r₁ r₂ => ihk r₁ r₂ (cons_sub hΔ _)
+  | «match» hv _ _ ihb ihk =>
+    exact .match (hΔ _ hv) (fun i x₁ x₂ => ihb i x₁ x₂ (cons_sub hΔ _))
+      fun r₁ r₂ => ihk r₁ r₂ (cons_sub hΔ _)
   | loop hi _ _ ihb ihk =>
     exact .loop (hΔ _ hi) (fun x₁ x₂ => ihb x₁ x₂ (cons_sub hΔ _))
       fun r₁ r₂ => ihk r₁ r₂ (cons_sub hΔ _)
