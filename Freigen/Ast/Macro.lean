@@ -352,12 +352,14 @@ structure FieldShape where
   tp : Lean.Expr
   erase : Lean.Expr
   isObj : Bool
+  deriving Inhabited
 
 structure CtorShape where
   name : Name
   index : Nat
   fields : Array FieldShape
   payloadTp : Lean.Expr
+  deriving Inhabited
 
 structure SumShape where
   indName : Name
@@ -369,6 +371,7 @@ structure SumShape where
   tsExpr : Lean.Expr
   sumTp : Lean.Expr
   erase : Lean.Expr
+  deriving Inhabited
 
 def packProdTp (l : Lang) : List Lean.Expr → Lean.Expr
   | [] => l.tpC ``Tp.unit
@@ -405,7 +408,7 @@ partial def sumShape? (l : Lang) (σ : Lean.Expr) : MetaM (Option SumShape) := d
   let some I := ty.getAppFn.constName? | return none
   if excludedSumInductives.contains I then return none
   let env ← getEnv
-  if isStructure env I then return none
+  if isStructure env I || isClass env I then return none
   let some (.inductInfo ii) := env.find? I | return none
   if ii.isRec || ii.isNested || ii.all.length != 1 || ii.numIndices != 0 then return none
   let params := ty.getAppArgs
@@ -1190,7 +1193,7 @@ def represent (goal : Lean.Expr) : M (Except Lean.Expr Lean.Expr) := do
         let saved ← (saveState : MetaM Meta.SavedState)
         if (← isDefEq a r) && (← isDefEq xm a) then return .ok (← mkEqRefl a)
         (saved.restore : MetaM Unit)
-    else if !(← (c.ghosts.map (·.var)).anyM fun g => return r.containsFVar g.fvarId!) then
+    else if !(← (c.ghosts.map (·.var)).anyM fun g => return g.isFVar && r.containsFVar g.fvarId!) then
       return .error r
   throwError "lift: cannot represent the source term as required by{indentExpr goal}"
 
@@ -1251,6 +1254,165 @@ def fillEmptyHoles (r : RuleInst) : MetaM Unit := do
         unless ← isDefEq m (← absurdLam n d fun b => return body.instantiate1 b) do
           throwError "lift: cannot fill an empty hole of `{r.name}`"
 
+def isSumCtorApp? (l : Lang) (e : Lean.Expr) :
+    MetaM (Option (SumShape × CtorShape × Array Lean.Expr)) := do
+  let e := e.consumeMData
+  let some cName := e.getAppFn.constName? | return none
+  let ty ← inferType e
+  let some ss ← sumShape? l ty | return none
+  let some cs := ss.ctors.find? (·.name == cName) | return none
+  let allArgs := e.getAppArgs
+  if allArgs.size != ss.params.size + cs.fields.size then return none
+  return some (ss, cs, allArgs.extract ss.params.size allArgs.size)
+
+def tryRepresent (goal : Lean.Expr) : M (Option Lean.Expr) := do
+  let saved ← (saveState : MetaM Meta.SavedState)
+  try
+    match ← represent goal with
+    | .ok p => return some p
+    | .error _ =>
+      (saved.restore : MetaM Unit)
+      return none
+  catch _ =>
+    (saved.restore : MetaM Unit)
+    return none
+
+def hasSumRep (ss : SumShape) (v : Lean.Expr) : M (Option (Lean.Expr × Lean.Expr)) := do
+  let l := (← read).lang
+  let xm ← mkFreshExprMVar (l.val ss.sumTp)
+  let goal ← mkEq xm (mkApp ss.erase v)
+  if let some p ← tryRepresent goal then
+    return some (← instantiateMVars xm, p)
+  return none
+
+structure MatchInfo where
+  ss : SumShape
+  discr : Lean.Expr
+  discrIdx : Nat
+  eqRemIdx? : Option Nat
+
+def matchSumApp? (l : Lang) (e : Lean.Expr) : MetaM (Option MatchInfo) := do
+  let e := e.consumeMData.headBeta
+  if (e.isAppOf ``Empty.elim || e.isAppOf ``PEmpty.elim) && e.getAppNumArgs >= 2 then
+    let discr := e.getArg! 1
+    let some ss ← sumShape? l (← inferType discr) | return none
+    return some { ss, discr, discrIdx := 1, eqRemIdx? := none }
+  if let some ma ← matchMatcherApp? e (alsoCasesOn := true) then
+    if ma.discrs.size == 1 then
+      let discr := ma.discrs[0]!
+      let some ss ← sumShape? l (← inferType discr) | return none
+      let discrIdx := ma.params.size + 1
+      let remStart := ma.params.size + 2 + ma.alts.size
+      let mut eqRemIdx? : Option Nat := none
+      for idx in [:ma.remaining.size] do
+        let remTy ← inferType ma.remaining[idx]!
+        if ← isDefEq remTy (← mkEq discr discr) then
+          eqRemIdx? := some (remStart + idx)
+          break
+      return some { ss, discr, discrIdx, eqRemIdx? }
+  if let some n := e.getAppFn.constName? then
+    if let some (.recInfo ri) := (← getEnv).find? n then
+      if ri.numIndices == 0 && e.getAppNumArgs > ri.getMajorIdx then
+        let discr := e.getArg! ri.getMajorIdx
+        let some ss ← sumShape? l (← inferType discr) | return none
+        return some { ss, discr, discrIdx := ri.getMajorIdx, eqRemIdx? := none }
+  return none
+
+def unfoldAuxConst (e : Lean.Expr) : MetaM Lean.Expr := do
+  let some n := e.getAppFn.constName? | return e
+  let env ← getEnv
+  let some ci := env.find? n | return e
+  let some val := ci.value? | return e
+  let unfolded := (val.instantiateLevelParams ci.levelParams e.getAppFn.constLevels!).beta e.getAppArgs
+  return (← whnfCore unfolded).headBeta
+
+def reduceMatchBranch (raw : Lean.Expr) : MetaM Lean.Expr := do
+  match ← reduceMatcher? raw with
+  | .reduced e => return e.headBeta
+  | _ =>
+    let raw' ← whnfCore raw
+    let mut res ← if raw' != raw then pure raw'.headBeta else unfoldAuxConst raw
+    if let some n := res.getAppFn.constName? then
+      if match n with | .str _ s => s.startsWith "_sparseCasesOn" | _ => false then
+        res ← unfoldAuxConst res
+    return res
+
+def mkHList (l : Lang) (tps : List Lean.Expr) (vs : List Lean.Expr) : MetaM Lean.Expr := do
+  let tpT := l.tp
+  let V := mkApp2 (mkConst ``Language.Model.V) l.L l.model
+  let mut h ← mkAppOptM ``HList.nil #[tpT, V]
+  let mut rest ← mkAppOptM ``List.nil #[tpT]
+  for (tp, v) in (tps.zip vs).reverse do
+    h ← mkAppOptM ``HList.cons #[tpT, V, tp, rest, v, h]
+    rest ← mkAppOptM ``List.cons #[tpT, tp, rest]
+  return h
+
+def wrapLitUnit (γ o R t : Lean.Expr) (body : Lean.Expr → M Lean.Expr) : M Lean.Expr := do
+  let l := (← read).lang
+  let unitTp := l.tpC ``Tp.unit
+  let r ← RuleInst.new ``ExprCert.lit
+  setBase r γ o R
+  r.set `tp (l.dataC ``DataTp.unit)
+  r.set `v (mkConst ``Unit.unit)
+  r.set `t t
+  concludeIn r γ o R
+  let k ← r.arg `k
+  withLetDecl `u (l.val unitTp) (mkConst ``Unit.unit) fun u => do
+    let p ← withAtom u (body u)
+    let e := (← instantiateMVars (← inferType p)).getArg! 11
+    unless ← isDefEq k (.lam `u (l.val unitTp) (e.abstract #[u]) .default) do
+      throwError "lift: internal error closing unit literal continuation"
+    r.set `hk (← mkLetFVars #[u] p)
+  r.finish
+
+def wrapBuiltin (b : Lean.Expr) (argTps argVals : List Lean.Expr)
+    (resTp resVal : Lean.Expr) (varName : Name) (γ o R t : Lean.Expr)
+    (body : Lean.Expr → M Lean.Expr) : M Lean.Expr := do
+  let l := (← read).lang
+  let args ← mkHList l argTps argVals
+  let r ← RuleInst.new ``ExprCert.builtin
+  setBase r γ o R
+  r.set `b b
+  r.set `args args
+  r.set `r resVal
+  r.set `t t
+  concludeIn r γ o R
+  let hbTy ← instantiateMVars (← inferType (← r.arg `hb))
+  r.set `hb (← builtinSucceeds hbTy)
+  let k ← r.arg `k
+  withLetDecl varName (l.val resTp) resVal fun w => do
+    let p ← withAtom w (body w)
+    let e := (← instantiateMVars (← inferType p)).getArg! 11
+    unless ← isDefEq k (.lam varName (l.val resTp) (e.abstract #[w]) .default) do
+      throwError "lift: internal error closing builtin continuation"
+    r.set `hk (← mkLetFVars #[w] p)
+  r.finish
+
+def packPayloadAtoms (items : List (Lean.Expr × Lean.Expr × Lean.Expr × Lean.Expr))
+    (γ o R t : Lean.Expr) (cont : Lean.Expr → Lean.Expr → M Lean.Expr) : M Lean.Expr := do
+  let l := (← read).lang
+  match items with
+  | [] =>
+    wrapLitUnit γ o R t fun u => do
+      cont u (← mkEqRefl (mkConst ``Unit.unit))
+  | [(atom, _, _, eqPf)] =>
+    cont atom eqPf
+  | (atom, _, tp, eqPf) :: rest =>
+    let rTp := packProdTp l (rest.map (·.2.2.1))
+    packPayloadAtoms rest γ o R t fun rAtom rEqPf => do
+      let b := mkApp3 (mkConst ``Builtin.pair) l.L tp rTp
+      let pTp := mkApp2 (l.tpC ``Tp.prod) tp rTp
+      let prodMk := mkApp2 (mkConst ``Prod.mk [Level.zero, Level.zero]) (l.val tp) (l.val rTp)
+      let pVal := mkApp2 prodMk atom rAtom
+      wrapBuiltin b [tp, rTp] [atom, rAtom] pTp pVal `p γ o R t fun pAtom => do
+        let pEq ← mkCongr (← mkCongrArg prodMk eqPf) rEqPf
+        cont pAtom pEq
+
+def astUsesBVar (e : Lean.Expr) (depth : Nat := 0) : Bool :=
+  match e with
+  | .forallE _ _ b _ => astUsesBVar b (depth + 1)
+  | _ => if e.isAppOfArity ``ExprCert 14 then (e.getArg! 11).hasLooseBVar depth else true
+
 mutual
 
 /-- Certify the computation `s` in context `γ`, returning object type `o`,
@@ -1260,11 +1422,14 @@ partial def trComp (s γ o R : Lean.Expr) : M Lean.Expr := do
   if let .letE n ty v b nd := s then
     if v.isLambda && (← isFree (← inferType (← etaExpand v)).getForallBody) then
       return ← trJoin n ty v b s γ o R
-    -- Atoms, and values that are not AST values (proofs), are substituted.
-    if (← isAtom v) || !(← isObj ty) then
+    if ← isAtom v then
       return ← trComp (b.instantiate1 v) γ o R
-    -- The `let` stays until its value is a variable, so the value is bound once
-    -- even when its own operands must be bound first.
+    if !(← isObj ty) then
+      if b.hasLooseBVar 0 then
+        if let some ss ← sumShape? (← read).lang ty then
+          if (← hasSumRep ss v).isNone then
+            return ← bindSumValue v (fun v' => .letE n ty v' b nd) γ o R
+      return ← trComp (b.instantiate1 v) γ o R
     return ← bindValue v (fun v' => .letE n ty v' b nd) γ o R
   let f := s.getAppFn
   let as := s.getAppArgs
@@ -1272,8 +1437,13 @@ partial def trComp (s γ o R : Lean.Expr) : M Lean.Expr := do
     let v := as[3]!
     if v.isAppOfArity ``ForInStep.yield 2 || v.isAppOfArity ``ForInStep.done 2 then
       return ← trStep v (fun v' => mkAppN f (as.set! 3 v')) γ o R
-    let obj ← isObj (← inferType v)
+    let vTy ← inferType v
+    let obj ← isObj vTy
     if obj && !(← isAtom v) then return ← bindValue v (mkAppN f <| as.set! 3 ·) γ o R
+    unless obj do
+      if let some ss ← sumShape? (← read).lang vTy then
+        if (← hasSumRep ss v).isNone then
+          return ← bindSumValue v (mkAppN f <| as.set! 3 ·) γ o R
     let r ← RuleInst.new ``ExprCert.ret
     setBase r γ o R
     r.set `a v
@@ -1288,7 +1458,6 @@ partial def trComp (s γ o R : Lean.Expr) : M Lean.Expr := do
     return ← r.finish
   if f.isConstOf ``Bind.bind && as.size == 6 then
     let x := as[4]!.consumeMData.headBeta
-    -- Monadic padding: binding a return is definitionally its continuation.
     if x.isAppOfArity ``Pure.pure 4 then
       return ← trComp (mkApp as[5]! x.appArg!) γ o R
     let as := as.set! 5 (dropDeadLets as[5]!)
@@ -1302,7 +1471,11 @@ partial def trStep (v : Lean.Expr) (rebuild : Lean.Expr → Lean.Expr) (γ o R :
     M Lean.Expr := do
   let a := v.appArg!
   let withA (y : Lean.Expr) := rebuild (mkApp v.appFn! y)
-  if (← isObj (← inferType a)) && !(← isAtom a) then return ← bindValue a withA γ o R
+  let aTy ← inferType a
+  if (← isObj aTy) && !(← isAtom a) then return ← bindValue a withA γ o R
+  if let some ss ← sumShape? (← read).lang aTy then
+    if (← hasSumRep ss a).isNone then
+      return ← bindSumValue a withA γ o R
   let r ← RuleInst.new
     (if v.isAppOf ``ForInStep.yield then ``ExprCert.yield else ``ExprCert.done)
   setBase r γ o R
@@ -1326,6 +1499,7 @@ partial def trHead (x : Lean.Expr) (cont : Option Lean.Expr) (rebuild : Lean.Exp
     return ← trHead x' cont rebuild γ o R
   if f.isConstOf ``dite && x.getAppNumArgs == 5 then
     return ← trDite x cont rebuild γ o R
+  if let some p ← trMatch? x cont rebuild γ o R then return p
   let entries := (← entriesFor f).filter fun e => !e.isValue && match e.kind with
     | some .bind => cont.isSome
     | some .tail => cont.isNone
@@ -1344,6 +1518,7 @@ it. -/
 partial def bindValue (v : Lean.Expr) (rebuild : Lean.Expr → Lean.Expr) (γ o R : Lean.Expr) :
     M Lean.Expr := do
   let v := v.consumeMData
+  if let some p ← trPureMatch? v rebuild γ o R then return p
   let mut entries := (← entriesFor v.getAppFn).filter (·.isValue)
   if let some xs := vecLitElems? v then
     entries := entries.push (← vecLitEntry (← read).lang xs.size)
@@ -1351,6 +1526,295 @@ partial def bindValue (v : Lean.Expr) (rebuild : Lean.Expr → Lean.Expr) (γ o 
     if let some p ← applyEntry e v rebuild none γ o R then return p
   noMatch entries v
   unsupported "value" v
+
+partial def bindSumValue (v : Lean.Expr) (rebuild : Lean.Expr → Lean.Expr) (γ o R : Lean.Expr) :
+    M Lean.Expr := do
+  let v := v.consumeMData
+  if let some p ← trPureMatch? v rebuild γ o R then return p
+  let l := (← read).lang
+  let some (ss, cs, fieldArgs) ← isSumCtorApp? l v | unsupported "value" v
+  for j in [:cs.fields.size] do
+    let f := cs.fields[j]!
+    if f.isProp then continue
+    let arg := fieldArgs[j]!
+    let swap (y : Lean.Expr) :=
+      rebuild (mkAppN v.getAppFn (v.getAppArgs.set! (ss.params.size + j) y))
+    if f.isObj then
+      if !(← isAtom arg) then
+        return ← bindValue arg swap γ o R
+    else
+      let xm ← mkFreshExprMVar (l.val f.tp)
+      let goal ← mkEq xm (mkApp f.erase arg)
+      if (← tryRepresent goal).isNone then
+        if (← sumShape? l f.ty).isSome then
+          return ← bindSumValue arg swap γ o R
+        match ← represent goal with
+        | .ok _ => pure ()
+        | .error t =>
+          let swapT (y : Lean.Expr) := swap (arg.replace fun e => if e == t then some y else none)
+          return ← bindValue t swapT γ o R
+  let mut items : List (Lean.Expr × Lean.Expr × Lean.Expr × Lean.Expr) := []
+  for j in [:cs.fields.size] do
+    let f := cs.fields[j]!
+    if f.isProp then continue
+    let arg := fieldArgs[j]!
+    if f.isObj then
+      items := items ++ [(arg, arg, f.tp, ← mkEqRefl arg)]
+    else
+      let xm ← mkFreshExprMVar (l.val f.tp)
+      let erVal := mkApp f.erase arg
+      let goal ← mkEq xm erVal
+      let some pf ← tryRepresent goal |
+        throwError "lift: cannot represent field{indentExpr arg}\nof{indentExpr v}"
+      items := items ++ [(← instantiateMVars xm, erVal, f.tp, pf)]
+  let wholeSrc := rebuild v
+  let tsLen := mkApp2 (mkConst ``List.length [Level.zero]) l.tp ss.tsExpr
+  let finI := mkApp3 (mkConst ``Fin.mk) tsLen (mkNatLit cs.index)
+    (mkNatLtProof cs.index ss.ctors.size)
+  let injB := mkApp3 (mkConst ``Builtin.inj) l.L ss.tsExpr finI
+  let injFn := mkApp4 (mkConst ``Tp.inj) l.base
+    (mkApp2 (mkConst ``Language.Model.denote) l.L l.model) ss.tsExpr finI
+  packPayloadAtoms items γ o R wholeSrc fun payloadAtom payloadEq => do
+    let resVal := mkApp injFn payloadAtom
+    wrapBuiltin injB [cs.payloadTp] [payloadAtom] ss.sumTp resVal `s γ o R wholeSrc fun w => do
+      let hwRaw ← mkCongrArg injFn payloadEq
+      let hw := mkApp2 (mkConst ``id [Level.zero]) (← mkEq w (mkApp ss.erase v)) hwRaw
+      let g : Ghost := { var := v, rep := w, proof := hw }
+      withReader (fun c => { c with ghosts := c.ghosts.push g })
+        (trComp wholeSrc γ o R)
+
+partial def unpackAndTr (rtFields : List (Lean.Expr × FieldShape)) (pVar : Lean.Expr)
+    (branchSrc γ out Ri : Lean.Expr)
+    (objSubst : Array (Lean.Expr × Lean.Expr) := #[]) (newGhosts : Array Ghost := #[]) :
+    M Lean.Expr := do
+  let l := (← read).lang
+  match rtFields with
+  | [] =>
+    let xs := objSubst.map (·.1)
+    let vs := objSubst.map (·.2)
+    let src' := branchSrc.replaceFVars xs vs
+    withReader (fun c => { c with ghosts := c.ghosts ++ newGhosts })
+      (trComp src' γ out Ri)
+  | [(x, f)] =>
+    let mut objSubst := objSubst
+    let mut newGhosts := newGhosts
+    if f.isObj then
+      objSubst := objSubst.push (x, pVar)
+    else
+      let erVal := mkApp f.erase x
+      let eqPf := mkApp2 (mkConst ``id [Level.zero]) (← mkEq pVar erVal) (← mkEqRefl pVar)
+      newGhosts := newGhosts.push { var := x, rep := pVar, proof := eqPf }
+    unpackAndTr [] pVar branchSrc γ out Ri objSubst newGhosts
+  | (x, f) :: rest =>
+    let rTp := packProdTp l (rest.map (·.2.tp))
+    let pTp := mkApp2 (l.tpC ``Tp.prod) f.tp rTp
+    let fstB := mkApp3 (mkConst ``Builtin.fst) l.L f.tp rTp
+    let sndB := mkApp3 (mkConst ``Builtin.snd) l.L f.tp rTp
+    let fstVal := mkApp3 (mkConst ``Prod.fst [Level.zero, Level.zero]) (l.val f.tp) (l.val rTp) pVar
+    let sndVal := mkApp3 (mkConst ``Prod.snd [Level.zero, Level.zero]) (l.val f.tp) (l.val rTp) pVar
+    wrapBuiltin fstB [pTp] [pVar] f.tp fstVal f.name γ out Ri branchSrc fun v0 => do
+      let mut objSubst := objSubst
+      let mut newGhosts := newGhosts
+      if f.isObj then
+        objSubst := objSubst.push (x, v0)
+      else
+        let erVal := mkApp f.erase x
+        let eqPf := mkApp2 (mkConst ``id [Level.zero]) (← mkEq v0 erVal) (← mkEqRefl v0)
+        newGhosts := newGhosts.push { var := x, rep := v0, proof := eqPf }
+      let sndName := match rest with
+        | [(_, fLast)] => fLast.name
+        | _ => `rest
+      wrapBuiltin sndB [pTp] [pVar] rTp sndVal sndName γ out Ri branchSrc fun pRest => do
+        unpackAndTr rest pRest branchSrc γ out Ri objSubst newGhosts
+
+partial def trMatchCore (x : Lean.Expr) (info : MatchInfo) (isPureVal : Bool)
+    (cont : Option Lean.Expr) (rebuild : Lean.Expr → Lean.Expr) (γ o R : Lean.Expr) :
+    M Lean.Expr := do
+  let ctx ← read
+  let l := ctx.lang
+  let ss := info.ss
+  let discr := info.discr
+  let mkRaw (t : Lean.Expr) (heq? : Option Lean.Expr) : Lean.Expr :=
+    let as := x.getAppArgs.set! info.discrIdx t
+    let as := if discr.isFVar then
+      as.mapIdx fun idx a => if idx > info.discrIdx then a.replaceFVar discr t else a
+    else as
+    let as := match info.eqRemIdx?, heq? with
+      | some idx, some heq => as.set! idx heq
+      | _, _ => as
+    mkAppN x.getAppFn as
+  let some (vDiscr, hDiscr) ← hasSumRep ss discr | do
+    return ← bindSumValue discr (fun d' => rebuild (mkRaw d' none)) γ o R
+  let (α', srcExpr, rule, out, Ri) ←
+    if isPureVal then
+      let α' ← inferType x
+      let freeTy ← mkAppOptM ``Free #[ctx.Γ', ctx.F, none, γ]
+      let pureX ← mkAppOptM ``Pure.pure #[freeTy, none, α', x]
+      let (out, Ri) ← relFor l α'
+      pure (α', pureX, ``ExprCert.match_val, out, Ri)
+    else if cont.isSome then
+      let (_, _, α') ← asFree (← inferType x)
+      let (out, Ri) ← relFor l α'
+      pure (α', x, ``ExprCert.match, out, Ri)
+    else
+      let (_, _, α') ← asFree (← inferType x)
+      pure (α', x, ``ExprCert.match_tail, o, R)
+  let casesName := mkCasesOnName ss.indName
+  let casesInfo ← getConstInfo casesName
+  let indInfo ← getConstInfoInduct ss.indName
+  let casesLevels :=
+    if casesInfo.levelParams.length == indInfo.levelParams.length + 1 then Level.zero :: ss.levels
+    else ss.levels
+  let V := mkApp2 (mkConst ``Language.Model.V) l.L l.model
+  let (bs, hb) ←
+    if ss.ctors.isEmpty then
+      let bs := mkApp4 (mkConst ``Branches.nil) l.L V γ out
+      let sel ← mkAppOptM ``Branches.select #[l.L, l.model, γ, out, ss.tsExpr, bs, vDiscr]
+      let certTy ← mkAppOptM ``ExprCert
+        #[l.L, l.model, ctx.Γ', ctx.F, none, ctx.sim, γ, γ, out, α', ctx.heap, sel, Ri, srcExpr]
+      let motive ← withLocalDeclD `u ss.ty fun u => mkLambdaFVars #[u] certTy
+      let hb := mkAppN (mkConst casesName casesLevels) (ss.params ++ #[motive, discr])
+      pure (bs, hb)
+    else
+      let mkSrcWith (t : Lean.Expr) (heq? : Option Lean.Expr) : Lean.Expr :=
+        let raw := mkRaw t heq?
+        if isPureVal then mkApp srcExpr.appFn! raw else raw
+      let mut branchExprs : Array Lean.Expr := #[]
+      let mut altPfs : Array Lean.Expr := #[]
+      for cs in ss.ctors do
+        let cInfo ← getConstInfoCtor cs.name
+        let mut cTy := cInfo.type.instantiateLevelParams cInfo.levelParams ss.levels
+        for p in ss.params do
+          let .forallE _ _ b _ ← whnf cTy | throwError "lift: internal error in match branch"
+          cTy := b.instantiate1 p
+        let rec buildBranch (k : Nat) (fTy : Lean.Expr) (xs : Array Lean.Expr) :
+            M (Lean.Expr × Lean.Expr) := do
+          if k == 0 then
+            let ctorApp := mkAppN (mkConst cs.name ss.levels) (ss.params ++ xs)
+            let propHyps := (xs.zip cs.fields).filterMap fun (v, f) =>
+              if f.isProp then some v else none
+            let rtFields := (xs.zip cs.fields).filter (!·.2.isProp)
+            let runInner (heq? : Option Lean.Expr) : M (Lean.Expr × Lean.Expr) := do
+              let extraHyps := match heq? with | some h => propHyps.push h | none => propHyps
+              let raw := mkRaw ctorApp heq?
+              let reduced ← reduceMatchBranch raw
+              if reduced == raw then
+                throwError "lift: cannot reduce match branch{indentExpr raw}"
+              let branchSrc := if isPureVal then mkApp srcExpr.appFn! reduced else reduced
+              withReader (fun c => { c with hyps := c.hyps ++ extraHyps }) do
+                if rtFields.isEmpty then
+                  let unitTp := l.tpC ``Tp.unit
+                  withLetDecl `u (l.val unitTp) (mkConst ``Unit.unit) fun u => do
+                    let p ← withAtom u (trComp branchSrc γ out Ri)
+                    let e := (← instantiateMVars (← inferType p)).getArg! 11
+                    let bi := .lam `u (l.val unitTp) (e.abstract #[u]) .default
+                    return (bi, ← mkLetFVars #[u] p)
+                else if rtFields.size == 1 then
+                  let (x0, f0) := rtFields[0]!
+                  if f0.isObj then
+                    let p ← withAtom x0 (trComp branchSrc γ out Ri)
+                    let e := (← instantiateMVars (← inferType p)).getArg! 11
+                    let bi := .lam f0.name (l.val f0.tp) (e.abstract #[x0]) .default
+                    return (bi, p)
+                  else
+                    let erVal := mkApp f0.erase x0
+                    withLetDecl f0.name (l.val f0.tp) erVal fun v0 => do
+                      let eqPf := mkApp2 (mkConst ``id [Level.zero]) (← mkEq v0 erVal) (← mkEqRefl v0)
+                      let g : Ghost := { var := x0, rep := v0, proof := eqPf }
+                      let p ← withAtom v0
+                        (withReader (fun c => { c with ghosts := c.ghosts.push g })
+                          (trComp branchSrc γ out Ri))
+                      let e := (← instantiateMVars (← inferType p)).getArg! 11
+                      let bi := .lam f0.name (l.val f0.tp) (e.abstract #[v0]) .default
+                      return (bi, ← mkLetFVars #[v0] p)
+                else
+                  let rtVals := rtFields.toList.map fun (v, f) =>
+                    (if f.isObj then v else mkApp f.erase v, f.tp)
+                  let (packedVal, _) := packProdVal l rtVals
+                  withLetDecl `p (l.val cs.payloadTp) packedVal fun pVar => do
+                    let p ← withAtom pVar (unpackAndTr rtFields.toList pVar branchSrc γ out Ri)
+                    let e := (← instantiateMVars (← inferType p)).getArg! 11
+                    let bi := .lam `p (l.val cs.payloadTp) (e.abstract #[pVar]) .default
+                    return (bi, ← mkLetFVars #[pVar] p)
+            let (bi, pf) ←
+              if info.eqRemIdx?.isSome then
+                withLocalDeclD `h (← mkEq discr ctorApp) fun heq => do
+                  let (bi, pf) ← runInner (some heq)
+                  return (bi, ← mkLambdaFVars #[heq] pf)
+              else
+                runInner none
+            if xs.any (fun v => bi.containsFVar v.fvarId!) then
+              throwError "lift: internal error, match branch leaked source field{indentExpr bi}"
+            return (bi, ← mkLambdaFVars xs pf)
+          else
+            let .forallE n d b _ ← whnf fTy | throwError "lift: internal error in match branch"
+            withLocalDeclD n d fun v => buildBranch (k - 1) (b.instantiate1 v) (xs.push v)
+        let (bi, altPf) ← buildBranch cInfo.numFields cTy #[]
+        branchExprs := branchExprs.push bi
+        altPfs := altPfs.push altPf
+      let mut bs := mkApp4 (mkConst ``Branches.nil) l.L V γ out
+      let mut restTps ← mkAppOptM ``List.nil #[l.tp]
+      for (b, t) in (branchExprs.toList.zip ss.compTps).reverse do
+        bs := mkApp8 (mkConst ``Branches.cons) l.L V γ out t restTps b bs
+        restTps ← mkAppOptM ``List.cons #[l.tp, t, restTps]
+      let motiveCases ← withLocalDeclD `t ss.ty fun t => do
+        let sel ← mkAppOptM ``Branches.select #[l.L, l.model, γ, out, ss.tsExpr, bs, mkApp ss.erase t]
+        if info.eqRemIdx?.isSome then
+          withLocalDeclD `h (← mkEq discr t) fun heq => do
+            let sT := mkSrcWith t (some heq)
+            let cTy ← mkAppOptM ``ExprCert
+              #[l.L, l.model, ctx.Γ', ctx.F, none, ctx.sim, γ, γ, out, α', ctx.heap, sel, Ri, sT]
+            mkLambdaFVars #[t] (← mkForallFVars #[heq] cTy)
+        else
+          let sT := mkSrcWith t none
+          let cTy ← mkAppOptM ``ExprCert
+            #[l.L, l.model, ctx.Γ', ctx.F, none, ctx.sim, γ, γ, out, α', ctx.heap, sel, Ri, sT]
+          mkLambdaFVars #[t] cTy
+      let mut hb' := mkAppN (mkConst casesName casesLevels) (ss.params ++ #[motiveCases, discr] ++ altPfs)
+      if info.eqRemIdx?.isSome then
+        hb' := mkApp hb' (← mkEqRefl discr)
+      let motiveEq ← withLocalDeclD `w (l.val ss.sumTp) fun w => do
+        let sel ← mkAppOptM ``Branches.select #[l.L, l.model, γ, out, ss.tsExpr, bs, w]
+        mkLambdaFVars #[w] (← mkAppOptM ``ExprCert
+          #[l.L, l.model, ctx.Γ', ctx.F, none, ctx.sim, γ, γ, out, α', ctx.heap, sel, Ri, srcExpr])
+      let hb ← mkNdrec (mkApp ss.erase discr) vDiscr motiveEq hb' (← mkEqSymm hDiscr)
+      pure (bs, hb)
+  let r ← RuleInst.new rule
+  setBase r γ o R
+  r.set `ts ss.tsExpr
+  r.set `v vDiscr
+  r.set `bs bs
+  if isPureVal then
+    r.set `out out
+    r.set `Ri Ri
+    r.set `a x
+    r.set `tk cont.get!
+  else if cont.isSome then
+    r.set `out out
+    r.set `Ri Ri
+    r.set `s x
+    r.set `tk cont.get!
+  else
+    r.set `s x
+  concludeIn r γ o R
+  r.set `hb hb
+  discharge r
+  r.finish
+
+partial def trMatch? (x : Lean.Expr) (cont : Option Lean.Expr) (rebuild : Lean.Expr → Lean.Expr)
+    (γ o R : Lean.Expr) : M (Option Lean.Expr) := do
+  let l := (← read).lang
+  let some info ← matchSumApp? l x | return none
+  return some (← trMatchCore x info false cont rebuild γ o R)
+
+partial def trPureMatch? (v : Lean.Expr) (rebuild : Lean.Expr → Lean.Expr)
+    (γ o R : Lean.Expr) : M (Option Lean.Expr) := do
+  let l := (← read).lang
+  let some info ← matchSumApp? l v | return none
+  let vTy ← inferType v
+  let tk ← withLocalDeclD `y vTy fun y => mkLambdaFVars #[y] (rebuild y)
+  unless ← isTypeCorrect tk do return none
+  return some (← trMatchCore v info true (some tk) rebuild γ o R)
 
 /-- Apply a table entry to the source term `x`, or fail to match. -/
 partial def applyEntry (e : Entry) (x : Lean.Expr) (rebuild : Lean.Expr → Lean.Expr)
@@ -1365,6 +1829,11 @@ partial def applyEntry (e : Entry) (x : Lean.Expr) (rebuild : Lean.Expr → Lean
     if (← isObjType (← read).lang ty) && !(← isAtom vals[i]!) then
       let swap (y : Lean.Expr) := rebuild (e.pattern.beta (vals.set! i y))
       return some (← bindValue vals[i]! swap γ o R)
+    if e.rule == ``ExprCert.app then
+      if let some ss ← sumShape? (← read).lang ty then
+        if (← hasSumRep ss vals[i]!).isNone then
+          let swap (y : Lean.Expr) := rebuild (e.pattern.beta (vals.set! i y))
+          return some (← bindSumValue vals[i]! swap γ o R)
   let (rule, args) ← match e.isValue, cont with
     | false, none =>
       let some r := e.tailRule | throwError "lift: `{e.rule}` has no tail-position variant"
@@ -1517,15 +1986,25 @@ partial def applyRule (rule : Name) (kind : RuleKind) (x : Lean.Expr)
   let src ← instantiateMVars r.concl.appArg!
   unless ← matchDefEq src (rebuild x) do return none
   unless ← isDefEq as[12]! R do return none
-  -- Operands that are not variables are bound first.
-  for (_, m, _) in r.args do
+  for (_, m, bi) in r.args do
+    if bi.isInstImplicit then continue
     let v ← instantiateMVars m
     if v.hasExprMVar then continue
-    if (← isObjType l (← instantiateMVars (← inferType m))) && !(← isAtom v) then
+    let mTy ← instantiateMVars (← inferType m)
+    if (← isObjType l mTy) && !(← isAtom v) then
       unless (x.find? (· == v)).isSome do
         throwError "lift: cannot bind the operand{indentExpr v}\nof `{rule}`"
       let swap (y : Lean.Expr) := rebuild (x.replace fun t => if t == v then some y else none)
       return some (← bindValue v swap γ o R)
+    if let some ss ← sumShape? l mTy then
+      if (← hasSumRep ss v).isNone && (x.find? (· == v)).isSome then
+        let needsRep ← r.args.anyM fun (_, pm, pbi) => do
+          if !pbi.isExplicit then return false
+          let pty ← instantiateMVars (← inferType pm)
+          return pty.isApp && pty.appArg! == v
+        if needsRep then
+          let swap (y : Lean.Expr) := rebuild (x.replace fun t => if t == v then some y else none)
+          return some (← bindSumValue v swap γ o R)
   setRels r
   if kind == .value then return some (← bindLet r x rebuild γ o R)
   discharge r
@@ -1579,7 +2058,7 @@ partial def premise (ty : Lean.Expr) (unfold : Lean.Expr → Lean.Expr := id)
     M Lean.Expr := do
   match ty with
   | .forallE n d b _ =>
-    if ← isEmptyType d then
+    if (← isEmptyType d) && astUsesBVar b then
       return ← absurdLam n d fun x => return b.instantiate1 x
     let n := (rename n).getD ((sourceBinder b).getD n)
     withLocalDeclD n d fun x => do
