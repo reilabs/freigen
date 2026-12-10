@@ -109,7 +109,7 @@ def lookupFlagHint :
 
 def assertLookupRep (indicators : U 16) (out : U 256)
     (xs : Vector AffineSlope.Rep 16) : Circuit Unit :=
-  WF.foldRange [:16] () fun i h _ =>
+  WF.foldRange (0...<16) () fun i h _ =>
     assertR1C indicators.intBits[i] (out.intVal - xs[i].intVal) 0
 
 def lookupRepWord (digit : LC ℤ) (xs : Vector AffineSlope.Rep 16) :
@@ -126,7 +126,7 @@ def lookupRep (digit : LC ℤ) (indicators : U 16)
 
 def assertLookupFlag (indicators : U 16) (out : LC ℤ)
     (flags : Vector (LC ℤ) 16) : Circuit Unit :=
-  WF.foldRange [:16] () fun i h _ =>
+  WF.foldRange (0...<16) () fun i h _ =>
     assertR1C indicators.intBits[i] (out - flags[i]) 0
 
 def lookupFlag (digit : LC ℤ) (indicators : U 16)
@@ -227,8 +227,8 @@ def jointByteStep (u1 u2 : Fn)
 def jointScalarMul (u1 u2 : Fn) (q : Projective) :
     Circuit AffineSlope.Point := do
   let qTable ← materializeMultiples q
-  WF.foldRange [:32] AffineSlope.infinity fun i hi acc =>
-    jointByteStep u1 u2 qTable i hi.2.1 acc
+  WF.foldRange (0...<32) AffineSlope.infinity fun i hi acc =>
+    jointByteStep u1 u2 qTable i hi.2 acc
 
 structure CanonicalInput where
   qx : Fp

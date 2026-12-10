@@ -7,9 +7,9 @@ namespace Freiwire.F2Z.Examples
 def perm (m : Vector (BitVec 32) 16)
     (s : Vector (BitVec 32) 8) : Vector (BitVec 32) 8 := Id.run $ do
   let mut w := Vector.replicate 64 (0 : BitVec 32)
-  for h:i in [0:16] do
+  for h:i in 0...<16 do
     w := w.set! i m[i]
-  for i in [16:64] do
+  for i in 16...<64 do
     let s0 := (w[i-15]!.rotateRight 7) ^^^
       (w[i-15]!.rotateRight 18) ^^^ (w[i-15]! >>> 3)
     let s1 := (w[i-2]!.rotateRight 17) ^^^
@@ -24,7 +24,7 @@ def perm (m : Vector (BitVec 32) 16)
   let mut g := s[6]
   let mut h := s[7]
 
-  for h:i in [0:64] do
+  for h:i in 0...<64 do
     let S1 := (e.rotateRight 6) ^^^ (e.rotateRight 11) ^^^
       (e.rotateRight 25)
     let ch := (e &&& f) ^^^ ((~~~e) &&& g)

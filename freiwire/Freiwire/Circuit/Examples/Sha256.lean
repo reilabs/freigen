@@ -225,8 +225,8 @@ def sha256Compression
     pure ()
 
   let mut w := msgBlock ++ Vector.replicate 48 (0 : W)
-  for h:i in [16:64] do
-    let s1 ← smallSigma1 (w[i - 2]'(by grind [h.2.1]))
+  for h:i in 16...<64 do
+    let s1 ← smallSigma1 (w[i - 2]'(by grind [h.2]))
     let s0 ← smallSigma0 (w.getD (i - 15) 0)
     let wi ← wrappingAdd #v[s1, w.getD (i - 7) 0, s0, w.getD (i - 16) 0]
     w := w.set! i wi
@@ -240,7 +240,7 @@ def sha256Compression
   let mut g ← Sigma1Word.new state[6]
   let mut h := state[7]
 
-  for i in [0:64] do
+  for i in 0...<64 do
     let bs1 ← e.bigSigma
     let choice ← Sigma1Word.ch e f g
     let bs0 ← a.bigSigma

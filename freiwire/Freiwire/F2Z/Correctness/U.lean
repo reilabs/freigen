@@ -460,7 +460,7 @@ theorem U.ternaryHints_wf (f : Bool → Bool → Bool → Bool) :
     case vc1 hrel =>
       rcases hrel with ⟨_, values, _, _, hleft, hright⟩
       exact (hleft j.val j.isLt).trans (hright j.val j.isLt).symm
-    case vc2 => exact ⟨Nat.le_refl 0, Nat.zero_lt_one, rfl⟩
+    case vc2 => exact ⟨Nat.le_refl 0, Nat.zero_lt_one⟩
     case vc3 h =>
       have hin := hP leftVal rightVal h
       have hu := hin.1.2 i
@@ -730,25 +730,25 @@ theorem List.id_forIn'_yield (xs : List α) (init : β) (f : β → α → β) :
       rw [List.forIn'_cons]
       exact ih (f init x)
 
-theorem Std.Legacy.Range.id_forIn'_yield (xs : Std.Legacy.Range)
+theorem Std.Rco.id_forIn'_yield (xs : Std.Rco Nat)
     (init : β) (f : β → Nat → β) :
     (forIn' xs init fun i _ acc =>
       (pure (ForInStep.yield (f acc i)) : Id (ForInStep β))) =
     (pure (xs.toList.foldl f init) : Id β) := by
-  rw [Std.Legacy.Range.forIn'_eq_forIn'_range']
+  rw [Std.Rco.forIn'_eq_forIn'_toList]
   exact List.id_forIn'_yield _ _ _
 
-theorem Std.Legacy.Range.id_forIn'_yield_congr (xs : Std.Legacy.Range)
+theorem Std.Rco.id_forIn'_yield_congr (xs : Std.Rco Nat)
     (init : β) (f : (i : Nat) → i ∈ xs → β → β)
     (g : β → Nat → β) (
       h : ∀ i hi acc, f i hi acc = g acc i) :
     (forIn' xs init fun i hi acc =>
       (pure (ForInStep.yield (f i hi acc)) : Id (ForInStep β))) =
     (pure (xs.toList.foldl g init) : Id β) := by
-  rw [Std.Legacy.Range.forIn'_eq_forIn'_range']
+  rw [Std.Rco.forIn'_eq_forIn'_toList]
   calc
     (forIn' xs.toList init fun i hi acc =>
-      (pure (ForInStep.yield (f i (xs.mem_of_mem_range' hi) acc)) :
+      (pure (ForInStep.yield (f i (Std.Rco.mem_toList_iff_mem.mp hi) acc)) :
         Id (ForInStep β))) =
         forIn' xs.toList init (fun i _ acc =>
           pure (ForInStep.yield (g acc i))) := by

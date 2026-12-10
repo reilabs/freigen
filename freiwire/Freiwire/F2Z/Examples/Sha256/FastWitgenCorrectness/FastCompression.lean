@@ -145,7 +145,8 @@ theorem initialScheduleWords_rel (blocks : Array UInt32) (block : Nat)
       (initialSchedule mv) := by
   unfold initialScheduleWords
   rw [initialScheduleWordsLoop_eq_fold]
-  have hrange : [0:16].toList = List.range' 0 16 := by native_decide
+  have hrange : (0...<16).toList = List.range' 0 16 :=
+    Std.Rco.toList_nat _ _
   simp only [initialSchedule, hrange]
   simpa using
     (initialScheduleRange_rel blocks block 0 16 (by omega) hblock
@@ -334,12 +335,13 @@ theorem extendScheduleWords_refines
     (hschedule : ScheduleArrayRel schedule 16 values)
     (hbuilder : BuilderRefines builder state.bools.toList) :
     let result := extendScheduleWords schedule builder
-    let trace := scheduleTrace [16:64].toList state values
+    let trace := scheduleTrace (16...<64).toList state values
     ScheduleArrayRel result.1 64 trace.words ∧
       BuilderRefines result.2 trace.state.bools.toList := by
   unfold extendScheduleWords
   rw [extendScheduleWordsLoop_eq_fast]
-  have hrange : [16:64].toList = List.range' 16 48 := by native_decide
+  have hrange : (16...<64).toList = List.range' 16 48 :=
+    Std.Rco.toList_nat _ _
   rw [hrange]
   simpa [fastScheduleLoop] using
     (fastScheduleRange_refines 16 48 (by omega) (by omega)
@@ -471,11 +473,12 @@ theorem runRounds_refines
     (hschedule : ScheduleArrayRel schedule 64 values)
     (hbuilder : BuilderRefines builder state.bools.toList) :
     let result := runRounds schedule working builder
-    let trace := roundsTrace [0:64].toList state values working.toRoundState
+    let trace := roundsTrace (0...<64).toList state values working.toRoundState
     result.1.toRoundState = trace.round ∧
       BuilderRefines result.2 trace.state.bools.toList := by
   unfold runRounds
-  have hrange : [0:64].toList = List.range' 0 64 := by native_decide
+  have hrange : (0...<64).toList = List.range' 0 64 :=
+    Std.Rco.toList_nat _ _
   rw [hrange]
   exact runRoundsLoop_refines 0 64 (by omega) hschedule hbuilder
 
