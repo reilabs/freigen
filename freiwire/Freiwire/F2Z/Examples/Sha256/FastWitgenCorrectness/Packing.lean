@@ -55,9 +55,7 @@ theorem uint64CleanAbove_sixtyFour (x : UInt64) : UInt64CleanAbove x 64 :=
 
 theorem uint64_shiftAmount (p : Nat) (hp : p < 64) :
     (UInt64.ofNat p).toBitVec % 64 = BitVec.ofNat 64 p := by
-  rw [BitVec.toNat_eq]
-  have hp64 : p < 18446744073709551616 := by omega
-  simpa [Nat.mod_eq_of_lt hp] using (Nat.mod_eq_of_lt hp64).symm
+  grind
 
 theorem uint64_completed_getLsbD (pending value : UInt64) (p i : Nat)
     (hp : p < 64) (hclean : UInt64CleanAbove pending p) (hi : i < 64) :
@@ -83,11 +81,7 @@ theorem uint64_shifted_getLsbD (value : UInt64) (consumed i : Nat)
     (hc : consumed < 64) :
     (value >>> UInt64.ofNat consumed).toBitVec.getLsbD i =
       value.toBitVec.getLsbD (consumed + i) := by
-  rw [UInt64.toBitVec_shiftRight, uint64_shiftAmount consumed hc]
-  change (value.toBitVec >>> (BitVec.ofNat 64 consumed).toNat).getLsbD i = _
-  rw [BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : consumed < 2 ^ 64)]
-  exact BitVec.getLsbD_ushiftRight value.toBitVec consumed i
+  grind
 
 theorem uint64PrefixBits_completed_short (pending value : UInt64)
     (p width : Nat) (hp : p < 64) (htotal : p + width < 64)

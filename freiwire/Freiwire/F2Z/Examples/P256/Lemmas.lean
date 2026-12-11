@@ -43,45 +43,45 @@ theorem scalar_modulus_eq : scalar.modulus = scalarModulus := rfl
 @[simp] theorem three_evalElemZMod {ρ : WF.Valuation} :
     Modular.Lazy.evalElemZMod base three ρ = 3 := by
   have hvalid : three.Valid ρ := by
-    exact Modular.ofNat_valid base 3 (by native_decide) (by native_decide)
+    exact Modular.ofNat_valid base 3 (by decide) (by decide)
   unfold Modular.Lazy.evalElemZMod
   rw [← Modular.Elem.evalNat_cast (p := base) hvalid]
   rw [show three.evalNat ρ = 3 by
-    exact Modular.ofNat_evalNat base 3 (by native_decide) (by native_decide)]
+    exact Modular.ofNat_evalNat base 3 (by decide) (by decide)]
   norm_num
 
 @[simp] theorem one_evalElemZMod {ρ : WF.Valuation} :
     Modular.Lazy.evalElemZMod base one ρ = 1 := by
   have hvalid : one.Valid ρ := by
-    exact Modular.ofNat_valid base 1 (by native_decide) (by native_decide)
+    exact Modular.ofNat_valid base 1 (by decide) (by decide)
   unfold Modular.Lazy.evalElemZMod
   rw [← Modular.Elem.evalNat_cast (p := base) hvalid]
   rw [show one.evalNat ρ = 1 by
-    exact Modular.ofNat_evalNat base 1 (by native_decide) (by native_decide)]
+    exact Modular.ofNat_evalNat base 1 (by decide) (by decide)]
   norm_num
 
 @[simp] theorem zero_evalElemZMod {ρ : WF.Valuation} :
     Modular.Lazy.evalElemZMod base zero ρ = 0 := by
   have hvalid : zero.Valid ρ := by
-    exact Modular.ofNat_valid base 0 (by native_decide) (by native_decide)
+    exact Modular.ofNat_valid base 0 (by decide) (by decide)
   unfold Modular.Lazy.evalElemZMod
   rw [← Modular.Elem.evalNat_cast (p := base) hvalid]
   rw [show zero.evalNat ρ = 0 by
-    exact Modular.ofNat_evalNat base 0 (by native_decide) (by native_decide)]
+    exact Modular.ofNat_evalNat base 0 (by decide) (by decide)]
   norm_num
 
 namespace Projective.Aux
 
 theorem curveB_evalNat : curveB.evalNat ρ =
     0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b := by
-  exact Modular.ofNat_evalNat base _ (by native_decide) (by native_decide)
+  exact Modular.ofNat_evalNat base _ (by decide) (by decide)
 
 @[simp] theorem curveB_intVal_eval {ρ : WF.Valuation} :
     curveB.val.intVal.eval ρ.int =
     (0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b :
       Int) := by
   have hvalid : curveB.Valid ρ :=
-    Modular.ofNat_valid base _ (by native_decide) (by native_decide)
+    Modular.ofNat_valid base _ (by decide) (by decide)
   have hcast := Modular.Elem.evalNat_cast base hvalid
   rw [curveB_evalNat] at hcast
   exact hcast.symm
@@ -216,7 +216,7 @@ def FinishDoubleSpec (ρ : WF.Valuation) (P : AffineSlope.Point)
     simp [hPXbound, Modular.Lazy.quotientExtraBits]
   have hthree : (AffineSlope.ofElem three).Valid ρ :=
     Modular.Lazy.ofElem_valid base
-      (Modular.ofNat_valid base 3 (by native_decide) (by native_decide))
+      (Modular.ofNat_valid base 3 (by decide) (by decide))
   have hinfinityNum :
       ({ intVal := 3 • P.infinity, bound := 1 } : AffineSlope.Rep).Valid ρ := by
     rcases hPinf with h | h <;>
@@ -428,7 +428,7 @@ theorem double_specs_mathlib {P out : AffineSlope.Point}
           if value then 1 else 0 := by
       cases hv : value <;>
         simp [Word.eval, BitVec.toNat_ofFnLE, bits, hv, Nat.ofBits] <;>
-        native_decide
+        decide
     apply wp_of_triple
     vcgen
     all_goals
@@ -674,11 +674,11 @@ theorem AddControlSpec.active_bit {P Q : AffineSlope.Point}
   have hdxBound : (AffineSlope.sub Q.X P.X).bound * 2 + 1 <
       2 ^ Modular.Lazy.quotientExtraBits := by
     simp [AffineSlope.sub, Modular.Lazy.sub, hPXb, hQXb]
-    native_decide
+    decide
   have hysumBound : (AffineSlope.add P.Y Q.Y).bound * 2 + 1 <
       2 ^ Modular.Lazy.quotientExtraBits := by
     simp [AffineSlope.add, Modular.Lazy.add, hPYb, hQYb]
-    native_decide
+    decide
   have hnotP : (LC.ofConst 1 - P.infinity).eval ρ.int = 0 ∨
       (LC.ofConst 1 - P.infinity).eval ρ.int = 1 := by
     rcases hPinf with h | h <;> simp [h]
@@ -894,7 +894,7 @@ theorem SlopeOperandsSpec.denominator_ne_zero
   rcases hQvalid with ⟨hQXbound, hQX, _, hQYbound, hQY, _, _⟩
   have hthree : (AffineSlope.ofElem three).Valid ρ :=
     Modular.Lazy.ofElem_valid base
-      (Modular.ofNat_valid base 3 (by native_decide) (by native_decide))
+      (Modular.ofNat_valid base 3 (by decide) (by decide))
   have fit8 {x : AffineSlope.Rep} (hx : x.Valid ρ)
       (hbound : x.bound ≤ 8) :
       x.intVal.eval ρ.int < (2 ^ 262 : Nat) := by
@@ -989,18 +989,18 @@ theorem SlopeOperandsSpec.denominator_ne_zero
       SlopeOperandsSpec ρ P Q control operands⦄ := by
   have hzero : (AffineSlope.ofElem zero).Valid ρ :=
     Modular.Lazy.ofElem_valid base
-      (Modular.ofNat_valid base 0 (by native_decide) (by native_decide))
+      (Modular.ofNat_valid base 0 (by decide) (by decide))
   have hone : (AffineSlope.ofElem one).Valid ρ :=
     Modular.Lazy.ofElem_valid base
-      (Modular.ofNat_valid base 1 (by native_decide) (by native_decide))
+      (Modular.ofNat_valid base 1 (by decide) (by decide))
   have hzeroFit : (AffineSlope.ofElem zero).intVal.eval ρ.int <
       (2 ^ 262 : Nat) := hzero.2.trans (by
     norm_num [AffineSlope.ofElem, base, baseModulus]
-    native_decide)
+    decide)
   have honeFit : (AffineSlope.ofElem one).intVal.eval ρ.int <
       (2 ^ 262 : Nat) := hone.2.trans (by
     norm_num [AffineSlope.ofElem, base, baseModulus]
-    native_decide)
+    decide)
   rcases hselected with ⟨hnum, hnumBound, hden, hdenBound⟩
   unfold AffineSlope.activateSlopeOperands
   vcgen
@@ -1324,7 +1324,7 @@ theorem SelectAddOutputSpec.infinity_bit
   rcases hQ with ⟨hQXbound, hQX, hQXCanonical,
     hQYbound, hQY, hQYCanonical, hQinf⟩
   have hzeroElem : zero.Valid ρ :=
-    Modular.ofNat_valid base 0 (by native_decide) (by native_decide)
+    Modular.ofNat_valid base 0 (by decide) (by decide)
   have hzero : (AffineSlope.ofElem zero).Valid ρ :=
     Modular.Lazy.ofElem_valid base hzeroElem
   have hzeroCanonical :

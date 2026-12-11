@@ -79,15 +79,15 @@ private theorem fpConst_wfRel (x : Nat) (h : x < baseModulus)
 
 @[simp] private theorem zero_intVal_lceq (lv rv : WF.Valuation) :
     WF.LCEq lv.int rv.int zero.val.intVal zero.val.intVal :=
-  fpConst_intVal_lceq 0 (by native_decide) lv rv
+  fpConst_intVal_lceq 0 (by decide) lv rv
 
 @[simp] private theorem one_intVal_lceq (lv rv : WF.Valuation) :
     WF.LCEq lv.int rv.int one.val.intVal one.val.intVal :=
-  fpConst_intVal_lceq 1 (by native_decide) lv rv
+  fpConst_intVal_lceq 1 (by decide) lv rv
 
 @[simp] private theorem three_intVal_lceq (lv rv : WF.Valuation) :
     WF.LCEq lv.int rv.int three.val.intVal three.val.intVal :=
-  fpConst_intVal_lceq 3 (by native_decide) lv rv
+  fpConst_intVal_lceq 3 (by decide) lv rv
 
 @[simp] private theorem zero_intVal_eval_eq (lv rv : WF.Valuation) :
     LC.eval lv.int zero.val.intVal = LC.eval rv.int zero.val.intVal :=

@@ -25,10 +25,10 @@ theorem inverse_eq_of_mul_eq_one {x inverse : Scalar}
 
 theorem generator_order :
     scalarModulus • P256.Reference.generator = 0 := by
-  native_decide
+  decide +kernel
 
 theorem generator_nonzero : P256.Reference.generator ≠ 0 := by
-  native_decide
+  decide
 
 theorem addOrderOf_generator :
     addOrderOf P256.Reference.generator = scalarModulus :=
@@ -70,7 +70,7 @@ theorem no_two_torsion_of_order {q : Point}
       rw [addOrderOf_dvd_iff_nsmul_eq_zero]
       simpa only [two_nsmul] using htwo
     rw [addOrderOf_eq_scalarModulus hq horder] at hdvd
-    exact (by native_decide : ¬ scalarModulus ∣ 2) hdvd
+    exact (by decide : ¬ scalarModulus ∣ 2) hdvd
 
 end Freiwire.F2Z.Examples.EcdsaP256.Reference.Aux
 
@@ -334,7 +334,7 @@ theorem ofElems_valid {P : P256.Projective} (hP : P.Valid ρ) :
   have hPvalid' := ofElems_valid hPvalid
   have hInfinityValid : P256.AffineSlope.infinity.Valid ρ := by
     have hz : P256.zero.Valid ρ :=
-      Modular.ofNat_valid P256.base 0 (by native_decide) (by native_decide)
+      Modular.ofNat_valid P256.base 0 (by decide) (by decide)
     exact ⟨rfl, Modular.Lazy.ofElem_valid P256.base hz, hz.2,
       rfl, Modular.Lazy.ofElem_valid P256.base hz, hz.2,
       by simp [P256.AffineSlope.infinity]⟩
@@ -984,7 +984,7 @@ def LookupFlagSpec (ρ : WF.Valuation) (indicators : U 16)
             omega
         rw [ite_eq_right (show indicators.intBits[0].eval ρ.int ≠ 1 by omega)]
         have hnonzero := Reference.Aux.generator_nsmul_ne_zero hi0
-          (i.isLt.trans (by native_decide : 256 < P256.scalarModulus))
+          (i.isLt.trans (by decide : 256 < P256.scalarModulus))
         rcases hpoint : i.val • P256.Reference.generator with _ | ⟨x, y, hxy⟩
         · exact (hnonzero hpoint).elim
         · simp only [P256.Reference.coordinates]
@@ -1017,7 +1017,7 @@ def LookupFlagSpec (ρ : WF.Valuation) (indicators : U 16)
     have hi0 : i.val = 0 := by
       by_contra hi0
       exact Reference.Aux.generator_nsmul_ne_zero hi0
-        (i.isLt.trans (by native_decide : 256 < P256.scalarModulus))
+        (i.isLt.trans (by decide : 256 < P256.scalarModulus))
         hpointZero
     have hieq : i = 0 := Fin.eq_of_val_eq hi0
     subst i
@@ -1161,7 +1161,7 @@ def LookupFlagSpec (ρ : WF.Valuation) (indicators : U 16)
             omega)]
           have hnonzero := Reference.Aux.generator_nsmul_ne_zero hi0
             (i.isLt.trans
-              (by native_decide : 256 < P256.scalarModulus))
+              (by decide : 256 < P256.scalarModulus))
           rcases hpoint : i.val • P256.Reference.generator with
             _ | ⟨x, y, hxy⟩
           · exact (hnonzero hpoint).elim
@@ -1180,7 +1180,7 @@ def LookupFlagSpec (ρ : WF.Valuation) (indicators : U 16)
         by_contra hi0
         exact Reference.Aux.generator_nsmul_ne_zero hi0
           (i.isLt.trans
-            (by native_decide : 256 < P256.scalarModulus)) hpointZero
+            (by decide : 256 < P256.scalarModulus)) hpointZero
       have hieq : i = 0 := Fin.eq_of_val_eq hi0
       subst i
       constructor
@@ -1661,7 +1661,7 @@ theorem JointStepPoint.order {u1 u2 : P256.Fn} {i : Nat}
 
 theorem affineInfinity_valid : P256.AffineSlope.infinity.Valid ρ := by
   have hz : P256.zero.Valid ρ :=
-    Modular.ofNat_valid P256.base 0 (by native_decide) (by native_decide)
+    Modular.ofNat_valid P256.base 0 (by decide) (by decide)
   exact ⟨rfl, Modular.Lazy.ofElem_valid P256.base hz, hz.2,
     rfl, Modular.Lazy.ofElem_valid P256.base hz, hz.2,
     by simp [P256.AffineSlope.infinity]⟩
@@ -1848,17 +1848,17 @@ theorem onCurveZModSpec_of_hasCoordinates {publicKey : Reference.Point}
 theorem fnOne_valid : P256.fnOne.Valid ρ := by
   simpa [P256.fnOne, P256.fnConst] using
     (Modular.ofNat_valid (ρ := ρ) P256.scalar 1
-      (by native_decide) (by native_decide))
+      (by decide) (by decide))
 
 theorem fnOne_evalNat : P256.fnOne.evalNat ρ = 1 := by
   simpa [P256.fnOne, P256.fnConst] using
     (Modular.ofNat_evalNat (ρ := ρ) P256.scalar 1
-      (by native_decide) (by native_decide))
+      (by decide) (by decide))
 
 theorem baseOne_valid : P256.one.Valid ρ := by
   simpa [P256.one, P256.fpConst] using
     (Modular.ofNat_valid (ρ := ρ) P256.base 1
-      (by native_decide) (by native_decide))
+      (by decide) (by decide))
 
 theorem ofElems_represents_of_hasCoordinates {qx qy : P256.Fp}
     {publicKey : Reference.Point}

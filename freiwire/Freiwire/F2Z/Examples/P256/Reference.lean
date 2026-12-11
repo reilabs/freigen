@@ -38,7 +38,7 @@ def curve : WeierstrassCurve Field where
     0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b
 
 theorem curve_discriminant_ne_zero : curve.Δ ≠ 0 := by
-  native_decide
+  decide +kernel
 
 instance : curve.IsElliptic :=
   ⟨isUnit_iff_ne_zero.mpr curve_discriminant_ne_zero⟩
@@ -49,7 +49,7 @@ theorem generator_equation : curve.toAffine.Equation
     (generatorX.val.intVal.constant.toNat : Field)
     (generatorY.val.intVal.constant.toNat : Field) := by
   rw [WeierstrassCurve.Affine.equation_iff]
-  native_decide
+  decide +kernel
 
 /-- The standard P-256 generator, now as a Mathlib affine point. -/
 def generator : Point := .mk generator_equation

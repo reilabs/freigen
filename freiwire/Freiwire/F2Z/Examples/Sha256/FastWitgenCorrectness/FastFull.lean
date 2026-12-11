@@ -45,7 +45,7 @@ theorem reverseBits32_toBitVec (x : UInt32) :
   unfold reverseBV
   rw [BitVec.getElem_ofFnLE]
   generalize x.toBitVec = y
-  interval_cases i <;> bv_decide
+  interval_cases i <;> simp
 
 theorem packedHalfWord_eq (h : PackedMessageRel packed message)
     (global : Nat) (hglobal : global < 512) :

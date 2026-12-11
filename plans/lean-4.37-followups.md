@@ -20,7 +20,6 @@ Each of these has an item below that removes it.
 |---|---|---|
 | `freiwire/lakefile.lean` | `allowNonModules := true` | 9 |
 | `Freigen/Ast/Defs.lean` (`Expr.denoteCo`), `Freigen/Eff.lean` (`Step.Tag`) | rc2 match-equation workarounds | 10 |
-| about 20 type-level defs | `@[implicit_reducible]` | 7 (maybe) |
 
 ---
 
@@ -169,31 +168,57 @@ loop by `rfl` (the FastWitgen trace lemmas, `structuredWitgen_eq`) now use a sma
 the list, or a congruence through `List.forIn'_congr`. Four `native_decide`s on range lists became
 `Std.Rco.toList_nat`, and one on a range membership became a direct proof.
 
-## 7. Revisit the `@[implicit_reducible]` markings
+## 7. Revisit the `@[implicit_reducible]` markings — DONE
 
-Type-level defs needed `@[implicit_reducible]` so that simp, rw and instance
-search see through them (4.33 `respectTransparency.types`, 4.35 instance
-search). The marked defs:
-- core: `Eff.{Sum,NoEff,Tau,Fail,Step}`, `RawFree`, `Free`, `ITree`,
-  `CompM`, `IxPoly.Obj`, `FnRef`, plus `language`/`model` in the examples
-- freiwire: `Eff` (twice), `InterpM`, `NoMonad`, `NondetM`, `NoOp`, P256 `base`
+Merged as #36. The markings became opaque defs with proper APIs, rather than
+unfolding. Only `language` in `Freigen/Ast/Examples` keeps the marking: it is
+a `Language` value whose projections must compute, and as an `abbrev`,
+instance search indexes through the literal and loses
+`Eff.Spec (L.denote M)`.
+- Carrier values (`TauCarrier.mk : Tau γ`, raw `Sum.inl e`, `HintEff.fail`)
+  block generic lemmas (`map_hasOp`, `hasOp_bind`, `Free.interp_op`) at
+  implicit transparency. Fixes: dedicated lemmas proved once by an explicitly
+  instantiated `rw` (`map_tau`, `map_fail`, `tau_bind`, `fail_bind`);
+  `@[match_pattern, reducible]` smart constructors in the type's namespace
+  (`Eff.Sum.inl/inr`; F2Z `Eff.assertR1C/f2z/hint/fail`); `@[elab_as_elim]`
+  eliminators (`Eff.casesConstraint/casesHint`).
+- `Tau` must not get a γ-indexed constructor. `M.childAt` compares tags by
+  K-reduction, so a γ inside a tag makes `rfl` evaluation exponential in tree
+  depth (`approxWith … 20`: from under 8k heartbeats to about 1M).
+- `CompM` got a `run`/`mk`/`ext`/`run_exact`/`run_bind`/`run_pure` API.
+  `RawFree` and `IxPoly.Obj` are `abbrev`s (representations), `FnRef` is
+  `@[reducible]`, and the `Context` projections are `instance_reducible`.
+- P256 `base` is opaque. `base.modulus = baseModulus` must not be a simp
+  lemma: it rewrites `ZMod` types but not the instances inside them.
 
-For each def, decide whether it should be an `abbrev` (meant to be
-transparent) or a structure (meant to be opaque, with explicit instances).
-Done when: each marking is replaced or kept with a one-line justification.
+## 8. Use newer `grind`, `bv_decide` and kernel `decide` — DONE
 
-## 8. Use newer `grind`, `bv_decide` and kernel `decide`
-
-- Since 4.35 `grind` reduces BitVec/UInt/Fin problems to Nat/Int arithmetic
-  and handles shifts, rotates and masks. The 4.37 kernel checks are faster.
-  Candidates: the SHA/U32 lemmas and the 409 `omega` calls on BitVec goals.
-- `bv_decide` is up to 6× faster (4.34) and can be used inside `grind =>`.
-- There are 59 `native_decide` uses, mostly in P256/ECDSA, and each one adds
-  `Lean.ofReduceBool` to the trust base. Since 4.35, `Array`/`Vector`
-  `map`/`ofFn`/`zipWith` reduce in the kernel across modules, so some may now
-  go through `decide`.
-- Done when: the `native_decide` count is lower and none of the remaining
-  uses can obviously be removed.
+No `native_decide` or `bv_decide` is left (59 and 5 before). Every
+Freigen/Freiwire declaration now depends only on `propext`, `Quot.sound`
+and `Classical.choice`, apart from the three declared primality axioms
+(`baseModulus_prime`, `scalarModulus_prime`, `p_prime`), which are out of
+scope here.
+- 51 `native_decide`s were plain `decide` all along (`Nat` bounds on big
+  literals; the kernel's `Nat` is GMP-backed), at no cost.
+- `decide +kernel` checks the three curve facts (`curve_discriminant_ne_zero`,
+  the generator-on-curve check, `generator_order`): about +5s for
+  `P256/Reference`, +15s for `EcdsaP256/Lemmas`.
+- `decide_cbv` (it evaluates by rewriting with equation lemmas and
+  `@[cbv_eval]` rules, using only the standard axioms) handles code the
+  kernel cannot run. `Rco` loops use `WellFounded.extrinsicFix`, which is
+  stuck on `Classical.choice` in the kernel. The SHA test vectors need
+  `maxRecDepth 2000`; SerializationTest needed `appendVarNat` to go from
+  `partial` to `termination_by n`, since `partial` is opaque even to `cbv`.
+  `decide_cbv` runs out of simp steps on Mathlib `ZMod`/Weierstrass code, so
+  the kernel is better there. Cost: about +4s and +10s.
+- The four SHA sigma `bv_decide`s never reached the SAT solver
+  (`bv_normalize` closed them) and are `rfl`. The 32 `reverseBits32` bit
+  cases use `simp`.
+- `grind` replaces 8 hand-written UInt/BitVec proofs of 3–12 lines (the
+  `uint64Sum*_toNat` family, the `uint64_shift*` lemmas, `WF.ArgsEq.three`).
+  Swapping every proof for `grind` in the SHA fast-witgen files, `Sha256/Proofs`,
+  `Gadgets` and `U` found no other multi-line proof it closes. The
+  BitVec-heavy files take 3–6s each, so there is no build time to win there.
 
 ## 9. Adopt the module system (core, then `freiwire`)
 

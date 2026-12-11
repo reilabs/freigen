@@ -37,18 +37,7 @@ def PackWordRel (packed : UInt64)
 
 theorem uint64_shifted_one_getLsbD (bit i : Nat) (hbit : bit < 64) :
     ((1 : UInt64) <<< UInt64.ofNat bit).toBitVec.getLsbD i = decide (i = bit) := by
-  rw [UInt64.toBitVec_shiftLeft, uint64_shiftAmount bit hbit]
-  rw [UInt64.toBitVec_ofNat]
-  rw [BitVec.shiftLeft_ofNat_eq]
-  norm_num
-  rw [Nat.mod_eq_of_lt (by omega : bit < 18446744073709551616)]
-  by_cases hieq : i = bit
-  · subst i
-    simp [hbit]
-  · by_cases hi : i < 64
-    · simp [hieq, hi]
-      omega
-    · simp [hieq, hi]
+  grind
 
 theorem packMessageWordLoop_refines
     (message : Vector Bool sha2562KBMessageBits) (base bit remaining : Nat)

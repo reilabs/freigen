@@ -21,39 +21,19 @@ theorem initialState_toVector : initialState.toVector = sha256InitialValues := b
 
 theorem smallSigma0_toBitVec (x : UInt32) :
     (smallSigma0 x).toBitVec = smallSigma0BV x.toBitVec := by
-  unfold smallSigma0 smallSigma0BV rotateRight BitVec.rotateRight
-    BitVec.rotateRightAux
-  simp only [UInt32.toBitVec_xor, UInt32.toBitVec_or,
-    UInt32.toBitVec_shiftRight, UInt32.toBitVec_shiftLeft]
-  generalize x.toBitVec = y
-  bv_decide
+  rfl
 
 theorem smallSigma1_toBitVec (x : UInt32) :
     (smallSigma1 x).toBitVec = smallSigma1BV x.toBitVec := by
-  unfold smallSigma1 smallSigma1BV rotateRight BitVec.rotateRight
-    BitVec.rotateRightAux
-  simp only [UInt32.toBitVec_xor, UInt32.toBitVec_or,
-    UInt32.toBitVec_shiftRight, UInt32.toBitVec_shiftLeft]
-  generalize x.toBitVec = y
-  bv_decide
+  rfl
 
 theorem bigSigma0_toBitVec (x : UInt32) :
     (bigSigma0 x).toBitVec = bigSigma0BV x.toBitVec := by
-  unfold bigSigma0 bigSigma0BV rotateRight BitVec.rotateRight
-    BitVec.rotateRightAux
-  simp only [UInt32.toBitVec_xor, UInt32.toBitVec_or,
-    UInt32.toBitVec_shiftRight, UInt32.toBitVec_shiftLeft]
-  generalize x.toBitVec = y
-  bv_decide
+  rfl
 
 theorem bigSigma1_toBitVec (x : UInt32) :
     (bigSigma1 x).toBitVec = bigSigma1BV x.toBitVec := by
-  unfold bigSigma1 bigSigma1BV rotateRight BitVec.rotateRight
-    BitVec.rotateRightAux
-  simp only [UInt32.toBitVec_xor, UInt32.toBitVec_or,
-    UInt32.toBitVec_shiftRight, UInt32.toBitVec_shiftLeft]
-  generalize x.toBitVec = y
-  bv_decide
+  rfl
 
 theorem choose_toBitVec (e f g : UInt32) :
     (choose e f g).toBitVec = chBV e.toBitVec f.toBitVec g.toBitVec := by
@@ -168,52 +148,25 @@ theorem WorkingState.ofHashState_toRoundState (state : HashState) :
 
 theorem uint64Sum2_toNat (a b : UInt32) :
     (a.toUInt64 + b.toUInt64).toNat = a.toNat + b.toNat := by
-  have ha := a.toNat_lt
-  have hb := b.toNat_lt
-  simp only [UInt64.toNat_add, UInt32.toNat_toUInt64]
-  norm_num at ha hb ⊢
-  omega
+  grind
 
 theorem uint64Sum4_toNat (a b c d : UInt32) :
     (a.toUInt64 + b.toUInt64 + c.toUInt64 + d.toUInt64).toNat =
       a.toNat + b.toNat + c.toNat + d.toNat := by
-  have ha := a.toNat_lt
-  have hb := b.toNat_lt
-  have hc := c.toNat_lt
-  have hd := d.toNat_lt
-  simp only [UInt64.toNat_add, UInt32.toNat_toUInt64]
-  norm_num at ha hb hc hd ⊢
-  omega
+  grind
 
 theorem uint64Sum6_toNat (a b c d e f : UInt32) :
     (a.toUInt64 + b.toUInt64 + c.toUInt64 + d.toUInt64 +
       e.toUInt64 + f.toUInt64).toNat =
       a.toNat + b.toNat + c.toNat + d.toNat + e.toNat + f.toNat := by
-  have ha := a.toNat_lt
-  have hb := b.toNat_lt
-  have hc := c.toNat_lt
-  have hd := d.toNat_lt
-  have he := e.toNat_lt
-  have hf := f.toNat_lt
-  simp only [UInt64.toNat_add, UInt32.toNat_toUInt64]
-  norm_num at ha hb hc hd he hf ⊢
-  omega
+  grind
 
 theorem uint64Sum7_toNat (a b c d e f g : UInt32) :
     (a.toUInt64 + b.toUInt64 + c.toUInt64 + d.toUInt64 +
       e.toUInt64 + f.toUInt64 + g.toUInt64).toNat =
       a.toNat + b.toNat + c.toNat + d.toNat + e.toNat + f.toNat +
         g.toNat := by
-  have ha := a.toNat_lt
-  have hb := b.toNat_lt
-  have hc := c.toNat_lt
-  have hd := d.toNat_lt
-  have he := e.toNat_lt
-  have hf := f.toNat_lt
-  have hg := g.toNat_lt
-  simp only [UInt64.toNat_add, UInt32.toNat_toUInt64]
-  norm_num at ha hb hc hd he hf hg ⊢
-  omega
+  grind
 
 theorem UInt32.toNat_eq_of_toBitVec_eq {x : UInt32} {value : BitVec 32}
     (h : x.toBitVec = value) : x.toNat = value.toNat := by
@@ -351,7 +304,7 @@ theorem extendScheduleWords_refines
 
 theorem roundConstants_toBitVec (i : Nat) (hi : i < 64) :
     roundConstants[i]!.toBitVec = k[i]! := by
-  interval_cases i <;> native_decide
+  interval_cases i <;> decide
 
 theorem roundEWideUInt64_toNat
     (hschedule : ScheduleArrayRel schedule 64 values)

@@ -49,6 +49,6 @@ example :
     readU32 bytes 63 = 0 ∧ bytes[67]! = 129 ∧ bytes[68]! = 1 ∧
     -- C
     readU32 bytes 69 = 1 ∧ readU32 bytes 73 = 0 := by
-  native_decide
+  decide_cbv
 
 end Freiwire.F2Z.Semantics.SerializationTest

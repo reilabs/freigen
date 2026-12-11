@@ -38,13 +38,15 @@ private def appendU32 (out : ByteArray) (n : Nat) : ByteArray :=
     panic! s!"value {n} does not fit in a u32"
 
 /-- Append an arbitrary-size natural number as unsigned LEB128. -/
-private partial def appendVarNat (out : ByteArray) (n : Nat) : ByteArray :=
+private def appendVarNat (out : ByteArray) (n : Nat) : ByteArray :=
   let byte := UInt8.ofNat (n % 128)
   let rest := n / 128
-  if rest = 0 then
+  if h : rest = 0 then
     out.push byte
   else
     appendVarNat (out.push (byte ||| 0x80)) rest
+termination_by n
+decreasing_by omega
 
 /-- ZigZag encoding, with `0, -1, 1, -2, 2, ...` mapped to naturals. -/
 private def zigZag : Int → Nat
