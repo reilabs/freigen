@@ -1164,6 +1164,7 @@ def represent (goal : Lean.Expr) : M (Except Lean.Expr Lean.Expr) := do
       if ← isDefEq goal (← inferType g.proof) then return .ok g.proof
       (saved.restore : MetaM Unit)
   for g in c.ghosts.reverse do
+    if g.var.isFVar && !rhs.containsFVar g.var.fvarId! then continue
     let saved ← (saveState : MetaM Meta.SavedState)
     if ← isDefEq goal (← inferType g.proof) then return .ok g.proof
     (saved.restore : MetaM Unit)
