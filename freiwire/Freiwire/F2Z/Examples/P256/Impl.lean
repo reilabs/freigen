@@ -31,18 +31,18 @@ def scalarModulus : Nat :=
 def base : Params 256 where
   modulus := baseModulus
   bitsPositive := by omega
-  positive := by native_decide
-  fits := by native_decide
-  lowerHalf := by native_decide
+  positive := by decide
+  fits := by decide
+  lowerHalf := by decide
 
 theorem base_modulus : base.modulus = baseModulus := rfl
 
 def scalar : Params 256 where
   modulus := scalarModulus
   bitsPositive := by omega
-  positive := by native_decide
-  fits := by native_decide
-  lowerHalf := by native_decide
+  positive := by decide
+  fits := by decide
+  lowerHalf := by decide
 
 abbrev Fp := Elem base
 abbrev Fn := Elem scalar
@@ -53,26 +53,26 @@ def fpConst (x : Nat) (h : x < baseModulus) : Fp :=
 def fnConst (x : Nat) (h : x < scalarModulus) : Fn :=
   Modular.ofNat scalar x (h.trans_le scalar.fits) h
 
-def fnOne : Fn := fnConst 1 (by native_decide)
+def fnOne : Fn := fnConst 1 (by decide)
 
-def zero : Fp := fpConst 0 (by native_decide)
-def one : Fp := fpConst 1 (by native_decide)
-def two : Fp := fpConst 2 (by native_decide)
-def three : Fp := fpConst 3 (by native_decide)
-def four : Fp := fpConst 4 (by native_decide)
-def eight : Fp := fpConst 8 (by native_decide)
+def zero : Fp := fpConst 0 (by decide)
+def one : Fp := fpConst 1 (by decide)
+def two : Fp := fpConst 2 (by decide)
+def three : Fp := fpConst 3 (by decide)
+def four : Fp := fpConst 4 (by decide)
+def eight : Fp := fpConst 8 (by decide)
 
 def curveB : Fp := fpConst
   0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b
-  (by native_decide)
+  (by decide)
 
 def generatorX : Fp := fpConst
   0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296
-  (by native_decide)
+  (by decide)
 
 def generatorY : Fp := fpConst
   0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5
-  (by native_decide)
+  (by decide)
 
 structure Projective where
   X : Fp

@@ -21,7 +21,7 @@ example : perm
     #v[
       0xba7816bf, 0x8f01cfea, 0x414140de, 0x5dae2223,
       0xb00361a3, 0x96177a9c, 0xb410ff61, 0xf20015ad
-    ] := by native_decide
+    ] := by set_option maxRecDepth 2000 in decide_cbv
 
 example : perm
     #v[
@@ -37,7 +37,7 @@ example : perm
     #v[
       0x85e655d6, 0x417a1795, 0x3363376a, 0x624cde5c,
       0x76e09589, 0xcac5f811, 0xcc4b32c1, 0xf20e533a
-    ] := by native_decide
+    ] := by set_option maxRecDepth 2000 in decide_cbv
 
 example : perm
     #v[
@@ -53,7 +53,7 @@ example : perm
     #v[
       0x248d6a61, 0xd20638b8, 0xe5c02693, 0x0c3e6039,
       0xa33ce459, 0x64ff2167, 0xf6ecedd4, 0x19db06c1
-    ] := by native_decide
+    ] := by set_option maxRecDepth 2000 in decide_cbv
 
 /--
 info: { mRows := 20457, mCols := 7145, r1csRows := 184 }

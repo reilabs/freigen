@@ -1299,10 +1299,10 @@ theorem zeroTest_wf {n : Nat} (p : Params n) :
       by_cases hzero : isZero
       · simp [Word.eval, BitVec.toNat_ofFnLE, bits, isZero, hzero,
           Nat.ofBits]
-        native_decide
+        decide
       · simp [Word.eval, BitVec.toNat_ofFnLE, bits, isZero, hzero,
           Nat.ofBits]
-        native_decide
+        decide
     have hzIntVal : z.intVal.eval ρ.int =
         if isZero then 1 else 0 := hzInt.trans (by exact_mod_cast hword)
     simpa [U.intVal] using hzIntVal

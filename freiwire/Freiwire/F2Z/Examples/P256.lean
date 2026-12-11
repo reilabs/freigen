@@ -64,7 +64,7 @@ namespace Projective.Lazy
     apply Modular.Lazy.sub_valid base
     · exact Modular.Lazy.add_valid base hx3.2.1
         (Modular.Lazy.ofElem_valid base
-          (Modular.ofNat_valid base _ (by native_decide) (by native_decide)))
+          (Modular.ofNat_valid base _ (by decide) (by decide)))
     · exact Modular.Lazy.scale_valid base
         (Modular.Lazy.ofElem_valid base hx) (by omega)
   case vc5 =>

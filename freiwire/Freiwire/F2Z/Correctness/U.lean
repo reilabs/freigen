@@ -437,10 +437,7 @@ theorem WF.ArgsEq.three
     (hy : LCEq lv.bool rv.bool yL yR)
     (hz : LCEq lv.bool rv.bool zL zR) :
     ArgsEq lv rv h![xL, yL, zL] h![xR, yR, zR] := by
-  unfold ArgsEq
-  simp only [evalArgs]
-  unfold LCEq at hx hy hz
-  rw [hx, hy, hz]
+  grind
 
 theorem U.ternaryHints_wf (f : Bool → Bool → Bool → Bool) :
     WF.GadgetSpec
