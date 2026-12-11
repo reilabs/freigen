@@ -1,6 +1,10 @@
-import Mathlib.AlgebraicGeometry.EllipticCurve.Affine.Point
-import Mathlib.Algebra.Field.ZMod
-import Freiwire.F2Z.Examples.P256.Impl
+module
+
+public import Mathlib.AlgebraicGeometry.EllipticCurve.Affine.Point
+public import Mathlib.Algebra.Field.ZMod
+public import Freiwire.F2Z.Examples.P256.Impl
+
+@[expose] public section
 
 open Freigen
 
@@ -67,7 +71,8 @@ theorem equation_iff_short (x y : Field) :
 affine P-256 group. -/
 def pointOfCircuit (ρ : WF.Valuation) (x y : Fp)
     (h : Projective.Lazy.OnCurveZModSpec ρ x y) : Point :=
-  .mk ((equation_iff_short _ _).2 (by
+  .mk ((equation_iff_short (Int.castRingHom Field (x.val.intVal.eval ρ.int))
+      (Int.castRingHom Field (y.val.intVal.eval ρ.int))).2 (by
     simpa [Projective.Lazy.OnCurveZModSpec] using h))
 
 /-- Raw affine coordinates, with a separate constructor for the point at

@@ -1,4 +1,8 @@
-import Freiwire.F2Z.Semantics
+module
+
+public import Freiwire.F2Z.Semantics
+
+public section
 
 open Freigen
 

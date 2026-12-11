@@ -1,6 +1,10 @@
-import Freiwire.F2Z.Correctness.WF
-import Freiwire.F2Z.Correctness.WFTactic
-import Freiwire.F2Z.Correctness.Completeness
-import Freiwire.F2Z.Correctness.Soundness
+module
+
+public import Freiwire.F2Z.Correctness.WF
+public import Freiwire.F2Z.Correctness.WFTactic
+public import Freiwire.F2Z.Correctness.Completeness
+public import Freiwire.F2Z.Correctness.Soundness
+
+public section
 
 open Freigen

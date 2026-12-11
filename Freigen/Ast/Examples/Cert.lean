@@ -1,5 +1,9 @@
-import Freigen.Ast.Macro
-import Freigen.Ast.Examples.Basic
+module
+
+public import Freigen.Ast.Macro
+public import Freigen.Ast.Examples.Basic
+
+@[expose] public section
 
 /-!
 Hand-written program certificates over the test language, built from the

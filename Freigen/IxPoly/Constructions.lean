@@ -1,4 +1,8 @@
-import Freigen.IxPoly.Defs
+module
+
+public import Freigen.IxPoly.Defs
+
+@[expose] public section
 
 namespace Freigen.IxPoly
 

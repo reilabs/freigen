@@ -1,10 +1,14 @@
-import Freigen.Wheels
-import Freiwire.F2Z.TreeMap
-import Mathlib.Algebra.Module.Basic
-import Mathlib.Algebra.Module.LinearMap.Defs
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import Mathlib.Data.ZMod.Basic
-import Mathlib.Algebra.Ring.BooleanRing
+module
+
+public import Freigen.Wheels
+public import Freiwire.F2Z.TreeMap
+public import Mathlib.Algebra.Module.Basic
+public import Mathlib.Algebra.Module.LinearMap.Defs
+public import Mathlib.Algebra.BigOperators.Ring.Finset
+public import Mathlib.Data.ZMod.Basic
+public import Mathlib.Algebra.Ring.BooleanRing
+
+@[expose] public section
 
 namespace Freiwire.F2Z
 

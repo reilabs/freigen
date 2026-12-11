@@ -1,5 +1,9 @@
-import Freigen.Ast.JoinPoints
-import Freigen.Ast.Bind
+module
+
+public import Freigen.Ast.JoinPoints
+public import Freigen.Ast.Bind
+
+public section
 
 /-!
 How the translation in the scope of a join point relates to `Expr.bind`:

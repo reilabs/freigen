@@ -1,4 +1,8 @@
-import Freiwire.F2Z.Examples.Sha256.FastWitgen
+module
+
+public import Freiwire.F2Z.Examples.Sha256.FastWitgen
+
+public section
 
 open Freiwire.F2Z.Examples
 

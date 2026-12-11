@@ -1,3 +1,7 @@
+module
+
+@[expose] public section
+
 namespace Freigen
 
 structure Iso (α : Sort u) (β : Sort v) where

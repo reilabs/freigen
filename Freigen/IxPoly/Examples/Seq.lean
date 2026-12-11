@@ -1,5 +1,11 @@
-import Freigen.IxPoly.Defs
-import Freigen.IxPoly.Constructions
+module
+
+public import Freigen.IxPoly.Defs
+public import Freigen.IxPoly.Constructions
+meta import Freigen.IxPoly.Defs
+meta import Freigen.IxPoly.Constructions
+
+public section
 
 /-!
 The simple unindexed case, to check we're making sense: defining lists and streams
@@ -8,7 +14,7 @@ as the W / M constructions of F X = 1 + A * X
 
 namespace Freigen.IxPoly
 
-def ListP (A : Type) : Unit ⟹ₚ Unit := 1 + (C (fun _ => A) * X id)
+@[expose] def ListP (A : Type) : Unit ⟹ₚ Unit := 1 + (C (fun _ => A) * X id)
 
 def ListP_action {A Y} : (ListP A) Y () ≃ Unit ⊕ (A × Y ()) := by
   apply Iso.trans add_action
@@ -18,13 +24,13 @@ def ListP_action {A Y} : (ListP A) Y () ≃ Unit ⊕ (A × Y ()) := by
 
 def WList (A : Type) : Type := W (ListP A) ()
 
-def StreamP (A : Type) : Unit ⟹ₚ Unit := C (fun _ => A) * X id
+@[expose] def StreamP (A : Type) : Unit ⟹ₚ Unit := C (fun _ => A) * X id
 
 def StreamP_action {A Y} : (StreamP A) Y () ≃ A × Y () := by
   apply Iso.trans mul_action
   apply Iso.prodCongr C_action X_action
 
-def Stream (A : Type) : Type := (StreamP A).M ()
+@[expose] def Stream (A : Type) : Type := (StreamP A).M ()
 
 def Stream.head {A} (s : Stream A) : A :=
   ((M.observe s)).1.1

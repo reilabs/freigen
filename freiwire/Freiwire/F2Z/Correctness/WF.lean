@@ -1,4 +1,8 @@
-import Freiwire.F2Z.Defs
+module
+
+public import Freiwire.F2Z.Defs
+
+@[expose] public section
 
 open Freigen
 

@@ -1,4 +1,9 @@
-import Freiwire.F2Z.Examples.Sha256.Parameters
+module
+
+public import Freiwire.F2Z.Examples.Sha256.Parameters
+meta import Freiwire.F2Z.Examples.Sha256.Parameters
+
+@[expose] public section
 
 namespace Freiwire.F2Z.Examples
 

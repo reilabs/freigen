@@ -1,4 +1,8 @@
-import Freiwire.F2Z.Examples.Sha256.FastWitgenCorrectness.Packing
+module
+
+public import Freiwire.F2Z.Examples.Sha256.FastWitgenCorrectness.Packing
+
+public section
 
 open Freigen
 
@@ -85,7 +89,7 @@ theorem ScheduleArrayRel.push (h : ScheduleArrayRel schedule count values)
       simp only []
       exact hvalue
 
-def BlockArrayRel (blocks : Array UInt32) (block : Nat)
+@[expose] def BlockArrayRel (blocks : Array UInt32) (block : Nat)
     (values : Vector (BitVec 32) 16) : Prop :=
   ∀ i (_hi : i < 16), blocks[block * 16 + i]!.toBitVec = values[i]!
 

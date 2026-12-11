@@ -1,4 +1,8 @@
-import Freigen.Ast.Defs
+module
+
+public import Freigen.Ast.Defs
+
+public section
 
 /-!
 Printing AST programs as S-expressions. Programs are instantiated with

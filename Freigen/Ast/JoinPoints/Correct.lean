@@ -1,6 +1,10 @@
-import Freigen.Ast.JoinPoints.Alg
-import Freigen.Ast.JoinPoints.Eutt
-import Freigen.Ast.Cert
+module
+
+public import Freigen.Ast.JoinPoints.Alg
+public import Freigen.Ast.JoinPoints.Eutt
+public import Freigen.Ast.Cert
+
+public section
 
 /-!
 Join-point elimination preserves the meaning of well-formed programs, in

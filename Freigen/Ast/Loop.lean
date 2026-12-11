@@ -1,5 +1,9 @@
-import Freigen.Ast.Cert
-import Freigen.Ast.Bind
+module
+
+public import Freigen.Ast.Cert
+public import Freigen.Ast.Bind
+
+public section
 
 /-!
 Counted loops: source loops `for h : i in lo...<hi` with a `BitVec n` counter,

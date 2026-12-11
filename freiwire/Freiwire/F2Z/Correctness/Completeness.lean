@@ -1,7 +1,11 @@
-import Freiwire.F2Z.Semantics
-import Freiwire.F2Z.Nondet
-import Freiwire.F2Z.Correctness.WF
-import Std.WP
+module
+
+public import Freiwire.F2Z.Semantics
+public import Freiwire.F2Z.Nondet
+public import Freiwire.F2Z.Correctness.WF
+public import Std.WP
+
+public section
 
 open Freigen
 
@@ -735,7 +739,7 @@ private theorem interp_runAt_adequate
         simpa [Semantics.Witgen.runAt, wsNext, appendHint, outL] using hrun
 
 /-- The valuation induced by a completed witness-generator run. -/
-def witnessValuation (wit : Array Bool) : WF.Valuation where
+@[expose] def witnessValuation (wit : Array Bool) : WF.Valuation where
   bool := fun i => wit[i]!
   int := Semantics.Witgen.zeroWitness
 

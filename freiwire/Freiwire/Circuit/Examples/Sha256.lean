@@ -1,12 +1,16 @@
-import Freiwire.Circuit.Defs
+module
 
-import Mathlib.Data.ZMod.Basic
+public import Freiwire.Circuit.Defs
+
+public import Mathlib.Data.ZMod.Basic
+
+public section
 
 open Freigen
 
 namespace Freiwire.Circuit.Examples.Sha256
 
-def P := 21888242871839275222246405745257275088548364400416034343698204186575808495617
+@[expose] def P := 21888242871839275222246405745257275088548364400416034343698204186575808495617
 axiom p_prime : Fact P.Prime
 instance : Fact P.Prime := p_prime
 abbrev F := ZMod P
@@ -16,7 +20,7 @@ abbrev F := ZMod P
 set_option linter.concreteInstances false
 
 variable [ctx : Circuit.Context P]
-private abbrev W := ctx.W
+abbrev W := ctx.W
 
 def K: Vector UInt32 64 := #v[
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -131,14 +135,14 @@ private structure Sigma0Word (W : Type) where
 
 namespace Sigma0Word
 
-def new (x : W) : Circuit P (Sigma0Word W) := do
+private def new (x : W) : Circuit P (Sigma0Word W) := do
   let chunks ← splitAndSpread4 10 9 11 2 (by decide) x
   pure ⟨x, chunks.s0, chunks.s1, chunks.s2, chunks.s3⟩
 
-def spreadValue (x : Sigma0Word W) : W :=
+private def spreadValue (x : Sigma0Word W) : W :=
   x.s3 + (1 <<< 4) • x.s2 + (1 <<< 26) • x.s1 + (pow2 44) • x.s0
 
-def bigSigma (x : Sigma0Word W) : Circuit P W := do
+private def bigSigma (x : Sigma0Word W) : Circuit P W := do
   let arr2 :=
     x.s2 + (pow2 22) • x.s1 + (pow2 40) • x.s0 + (pow2 60) • x.s3
   let arr13 :=
@@ -148,12 +152,12 @@ def bigSigma (x : Sigma0Word W) : Circuit P W := do
   let result ← unspread64 (arr2 + arr13 + arr22)
   pure result.2
 
-def maj (a b c : Sigma0Word W) : Circuit P W := do
+private def maj (a b c : Sigma0Word W) : Circuit P W := do
   let result ←
     unspread64 (a.spreadValue + b.spreadValue + c.spreadValue)
   pure result.1
 
-def wrappingAdd {n : Nat}
+private def wrappingAdd {n : Nat}
     (xs : Vector W n) : Circuit P (Sigma0Word W) := do
   let result ← unsafeWrappingAdd xs
   new result
@@ -169,14 +173,14 @@ private structure Sigma1Word (W : Type) where
 
 namespace Sigma1Word
 
-def new (x : W) : Circuit P (Sigma1Word W) := do
+private def new (x : W) : Circuit P (Sigma1Word W) := do
   let chunks ← splitAndSpread4 7 14 5 6 (by decide) x
   pure ⟨x, chunks.s0, chunks.s1, chunks.s2, chunks.s3⟩
 
-def spreadValue (x : Sigma1Word W) : W :=
+private def spreadValue (x : Sigma1Word W) : W :=
   x.s3 + (pow2 12) • x.s2 + (pow2 22) • x.s1 + (pow2 50) • x.s0
 
-def bigSigma (x : Sigma1Word W) : Circuit P W := do
+private def bigSigma (x : Sigma1Word W) : Circuit P W := do
   let err6 :=
     x.s2 + (pow2 10) • x.s1 + (pow2 38) • x.s0 + (pow2 52) • x.s3
   let err11 :=
@@ -186,12 +190,12 @@ def bigSigma (x : Sigma1Word W) : Circuit P W := do
   let result ← unspread64 (err6 + err11 + err25)
   pure result.2
 
-def ch (e f g : Sigma1Word W) : Circuit P W := do
+private def ch (e f g : Sigma1Word W) : Circuit P W := do
   let eAndF ← unspread64 (e.spreadValue + f.spreadValue)
   let eAndG ← unspread64 (e.spreadValue + g.spreadValue)
   pure (eAndF.1 + g.packed - eAndG.1)
 
-def wrappingAdd {n : Nat}
+private def wrappingAdd {n : Nat}
     (xs : Vector W n) : Circuit P (Sigma1Word W) := do
   let result ← unsafeWrappingAdd xs
   new result

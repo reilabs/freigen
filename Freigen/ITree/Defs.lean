@@ -1,5 +1,9 @@
-import Freigen.IxPoly.Basic
-import Freigen.Eff
+module
+
+public import Freigen.IxPoly.Basic
+public import Freigen.Eff
+
+@[expose] public section
 
 namespace Freigen
 
@@ -391,7 +395,7 @@ theorem tau_bind
   simp only [tau, Eff.Step.tau]
   rw [hasOp_bind (F := Eff.Tau) (e := (Eff.TauCarrier.mk : Eff.Tau γ))]
 
-private abbrev LoopCarrier
+abbrev LoopCarrier
     (E : Γ → Type u) [Eff.Spec E]
     (α β : Type v) (i : Γ × Type v) : Type _ :=
   ((α → ITree E i.1 (α ⊕ β)) ×
@@ -399,7 +403,7 @@ private abbrev LoopCarrier
     (β → ITree E i.1 i.2)) ⊕
   ITree E i.1 i.2
 
-private def loopCo {α β : Type v} (i : Γ × Type v) :
+def loopCo {α β : Type v} (i : Γ × Type v) :
     LoopCarrier E α β i → Eff.Step Γ E (LoopCarrier E α β) i
 | .inl (body, m, f) => match m.observe with
   | ⟨.ret (.inr v), _⟩ => IxPoly.map (fun _ => .inr) _ (f v).observe

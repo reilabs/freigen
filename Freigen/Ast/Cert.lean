@@ -1,5 +1,9 @@
-import Freigen.Ast.Eval
-import Freigen.CompM.Implements
+module
+
+public import Freigen.Ast.Eval
+public import Freigen.CompM.Implements
+
+@[expose] public section
 
 /-!
 Certificates and their rules. A program is certified by correctness

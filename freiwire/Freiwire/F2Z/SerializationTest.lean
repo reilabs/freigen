@@ -1,4 +1,8 @@
-import Freiwire.F2Z.Serialization
+module
+
+import all Freiwire.F2Z.Serialization
+
+public section
 
 open Freigen
 

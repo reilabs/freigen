@@ -1,6 +1,10 @@
-import Freiwire.F2Z.Examples.Sha256.Full
-import Freiwire.F2Z.Examples.Sha256.FastWitgen
-import Freiwire.F2Z.Examples.Sha256.Proofs
+module
+
+public import Freiwire.F2Z.Examples.Sha256.Full
+public import Freiwire.F2Z.Examples.Sha256.FastWitgen
+public import Freiwire.F2Z.Examples.Sha256.Proofs
+
+@[expose] public section
 
 open Freigen
 
@@ -273,7 +277,8 @@ theorem fromWordResult_valid (s : Witgen.State) (w : Word n) :
   simp [canonicalValuation, fromWordResult]
 
 @[simp] theorem fromWordResult_bits (s : Witgen.State) (w : Word n) :
-    (fromWordResult s w).bits = w := rfl
+    (fromWordResult s w).bits = w := by
+  rfl
 
 def natBits (width value : Nat) : Vector Bool width :=
   Vector.ofFn fun i => value.testBit i
@@ -1277,8 +1282,8 @@ def Word.VectorTraceRel (s : Witgen.State) (ws : Vector (Word n) count)
   ∀ i : Fin count, Word.TraceRel s ws[i] values[i]
 
 theorem runAt_ofFnM_fromWord (s : Witgen.State) (ws : Vector (Word n) count) :
-    StateT.run (Witgen.runAt (Vector.ofFnM fun i => U.fromWord ws[i])) s =
-      some (Vector.ofFn (fun i => fromWordResult s ws[i]), s) := by
+    StateT.run (Witgen.runAt (Vector.ofFnM fun i : Fin count => U.fromWord ws[i])) s =
+      some (Vector.ofFn (fun i : Fin count => fromWordResult s ws[i]), s) := by
   induction count with
   | zero =>
       simp [Vector.ofFnM_zero, Witgen.runAt]

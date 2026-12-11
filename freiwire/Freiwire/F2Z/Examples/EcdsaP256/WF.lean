@@ -1,5 +1,9 @@
-import Freiwire.F2Z.Examples.EcdsaP256.Impl
-import Freiwire.F2Z.Examples.P256.WF
+module
+
+public import Freiwire.F2Z.Examples.EcdsaP256.Impl
+public import Freiwire.F2Z.Examples.P256.WF
+
+public section
 
 open Freigen
 
@@ -1026,7 +1030,7 @@ theorem verifyDigest_wf_aux :
       intro lv rv h
       exact h.2
 
-def VerifyDigestBits.WFRel (lv rv : WF.Valuation)
+@[expose] def VerifyDigestBits.WFRel (lv rv : WF.Valuation)
     (left right : Vector (LC Bool) verifyDigestInputBits) : Prop :=
   WF.VectorRel
     (fun lv rv left right => WF.LCEq lv.bool rv.bool left right)

@@ -1,11 +1,15 @@
-import Freigen.Eff
-import Freigen.Free.Basic
-import Freigen.CompM.Basic
-import Freigen.CompM.Implements
-import Freigen.Wheels
-import Freigen.IntSemantics
-import Freigen.Enum
-import Std.Data.ExtHashMap.Lemmas
+module
+
+public import Freigen.Eff
+public import Freigen.Free.Basic
+public import Freigen.CompM.Basic
+public import Freigen.CompM.Implements
+public import Freigen.Wheels
+public import Freigen.IntSemantics
+public import Freigen.Enum
+public import Std.Data.ExtHashMap.Lemmas
+
+@[expose] public section
 
 namespace Freigen.Ast
 

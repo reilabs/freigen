@@ -1,5 +1,9 @@
-import Freigen.Ast.JoinPoints.Rel
-import Freigen.Ast.JoinPoints.Bind
+module
+
+public import Freigen.Ast.JoinPoints.Rel
+public import Freigen.Ast.JoinPoints.Bind
+
+public section
 
 /-!
 The translation is related to its input (`Program.joinPoints_jp`), for
@@ -28,10 +32,10 @@ variable {V V' : L.Tp → Type}
 
 /-- Variables `ok` cannot tell apart: labels below `n`, and the same join
 point labels. -/
-def Compat (n : Nat) (J : List Nat) {t : L.Tp} (x : PVar V t) (y : PVar V' t) : Prop :=
+@[expose] def Compat (n : Nat) (J : List Nat) {t : L.Tp} (x : PVar V t) (y : PVar V' t) : Prop :=
   (∀ l, x = .inr l → l < n) ∧ (∀ l, y = .inr l → l < n) ∧ (∀ l ∈ J, x = .inr l ↔ y = .inr l)
 
-def CompatCtx (n : Nat) (J : List Nat) (Δ : WfCtx L (PVar V) (PVar V')) : Prop :=
+@[expose] def CompatCtx (n : Nat) (J : List Nat) (Δ : WfCtx L (PVar V) (PVar V')) : Prop :=
   ∀ {t : L.Tp} {x : PVar V t} {y : PVar V' t}, ⟨t, x, y⟩ ∈ Δ → Compat n J x y
 
 theorem Compat.free_eq {n : Nat} {J : List Nat} {t : L.Tp} {x : PVar V t} {y : PVar V' t}

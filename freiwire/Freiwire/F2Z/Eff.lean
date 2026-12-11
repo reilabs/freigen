@@ -1,8 +1,12 @@
-import Freiwire.F2Z.LC
-import Freigen.CompM.Basic
-import Freigen.Eff
-import Freigen.Free.Basic
-import Freigen.Wheels
+module
+
+public import Freiwire.F2Z.LC
+public import Freigen.CompM.Basic
+public import Freigen.Eff
+public import Freigen.Free.Basic
+public import Freigen.Wheels
+
+@[expose] public section
 
 open Freigen
 

@@ -1,4 +1,8 @@
-import Freiwire.F2Z.Examples.Modular.Impl
+module
+
+public import Freiwire.F2Z.Examples.Modular.Impl
+
+@[expose] public section
 
 open Freigen
 

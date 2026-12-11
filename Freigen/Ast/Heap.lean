@@ -1,4 +1,8 @@
-import Freigen.Ast.Defs
+module
+
+public import Freigen.Ast.Defs
+
+public section
 
 /-!
 Heap discipline: allocation extends the heap with a fresh reference, and

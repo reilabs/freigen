@@ -1,1 +1,5 @@
-import Freigen.Basic
+module
+
+public import Freigen.Basic
+
+public section

@@ -1,4 +1,8 @@
-import Freigen.Free.Defs
+module
+
+public import Freigen.Free.Defs
+
+public section
 
 /-!
 Simulation up to erasure between `Free` programs, possibly over different
@@ -101,12 +105,12 @@ inductive Free.SimSpec.IdOp (E : Γ → Type u) : Γ → Γ → Type u
 | mk {γ : Γ} (e : E γ) : IdOp E γ γ
 
 /-- The source and target of an `IdOp`: the operation. -/
-def Free.SimSpec.IdOp.op : {γ γ' : Γ} → IdOp E γ γ' → E γ
+@[expose] def Free.SimSpec.IdOp.op : {γ γ' : Γ} → IdOp E γ γ' → E γ
 | _, _, .mk e => e
 
 /-- The identity spec: each operation paired with itself, each block matched
 to itself, and identities as erasures. -/
-def Free.SimSpec.id : Free.SimSpec.{_, u, v, _, u, u} E E where
+@[expose] def Free.SimSpec.id : Free.SimSpec.{_, u, v, _, u, u} E E where
   Op := IdOp E
   src := IdOp.op
   tgt | .mk e => e

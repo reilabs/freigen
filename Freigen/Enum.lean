@@ -1,3 +1,7 @@
+module
+
+public section
+
 namespace Freigen
 
 class Enum (α : Type u) where

@@ -1,4 +1,8 @@
-import Freigen.Ast.Defs
+module
+
+public import Freigen.Ast.Defs
+
+public section
 
 /-!
 Well-formedness of PHOAS terms: two instantiations of a term, at different
@@ -92,7 +96,7 @@ inductive Program.WfIn {mainCtx : L.Ctx} {iT oT : L.DataTp} :
     WfIn Δ (.main body₁) (.main body₂)
 
 /-- A program is well-formed when any two of its instantiations are. -/
-def Program.Wf {mainCtx : L.Ctx} {iT oT : L.DataTp}
+@[expose] def Program.Wf {mainCtx : L.Ctx} {iT oT : L.DataTp}
     (p : ∀ {V : L.Tp → Type}, Program L mainCtx iT oT V) : Prop :=
   ∀ (V₁ V₂ : L.Tp → Type), Program.WfIn [] (p (V := V₁)) (p (V := V₂))
 

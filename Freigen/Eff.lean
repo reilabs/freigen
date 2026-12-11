@@ -1,4 +1,8 @@
-import Freigen.IxPoly.Basic
+module
+
+public import Freigen.IxPoly.Basic
+
+@[expose] public section
 
 namespace Freigen.Eff
 

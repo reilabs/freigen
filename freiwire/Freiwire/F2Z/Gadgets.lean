@@ -1,11 +1,15 @@
-import Freiwire.F2Z.Defs
-import Freiwire.F2Z.Correctness.Basic
-import Mathlib.Data.List.DropRight
-import Mathlib.Algebra.BigOperators.Fin
-import Mathlib.Data.List.Indexes
-import Mathlib.Data.Nat.Digits.Lemmas
-import Batteries.Data.Vector.Lemmas
-import Batteries.Data.BitVec.Lemmas
+module
+
+public import Freiwire.F2Z.Defs
+public import Freiwire.F2Z.Correctness.Basic
+public import Mathlib.Data.List.DropRight
+public import Mathlib.Algebra.BigOperators.Fin
+public import Mathlib.Data.List.Indexes
+public import Mathlib.Data.Nat.Digits.Lemmas
+public import Batteries.Data.Vector.Lemmas
+public import Batteries.Data.BitVec.Lemmas
+
+@[expose] public section
 
 open Freigen
 
@@ -34,7 +38,7 @@ structure Word (n : Nat) where
   bitsLE : Vector (LC Bool) n
 
 def Word.evalZ (ρ : WF.Valuation) (w : Word n) : ℤ :=
-  Nat.ofBits fun i => (w.bitsLE[i].eval ρ.bool)
+  Nat.ofBits fun i : Fin n => (w.bitsLE[i].eval ρ.bool)
 
 def Word.take (m : Nat) (w : Word n) : Word (min m n) :=
   { bitsLE := w.bitsLE.take m }

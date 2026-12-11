@@ -1,5 +1,9 @@
-import Freigen.CompM.Basic
-import Freigen.Free.Basic
+module
+
+public import Freigen.CompM.Basic
+public import Freigen.Free.Basic
+
+public section
 
 /-!
 Correctness of a computation over `Fail ⊕ Tau ⊕ E` against a source program

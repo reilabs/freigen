@@ -1,5 +1,9 @@
-import Freiwire.F2Z.Examples.Sha256.Model
-import Freiwire.F2Z.Correctness.U
+module
+
+public import Freiwire.F2Z.Examples.Sha256.Model
+public import Freiwire.F2Z.Correctness.U
+
+@[expose] public section
 
 open Freigen
 
@@ -812,7 +816,8 @@ def scheduleBV (m : Vector (BitVec 32) 16) : Vector (BitVec 32) 64 :=
 theorem scheduleBV_eq (m : Vector (BitVec 32) 16) :
     (16...<64).toList.foldl
         (fun w i => w.set! i (scheduleStepBV i w)) (initialSchedule m) =
-      scheduleBV m := rfl
+      scheduleBV m := by
+  rfl
 
 def initialRound (s : Vector (BitVec 32) 8) : RoundState (BitVec 32) :=
   ⟨s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]⟩
@@ -831,7 +836,8 @@ def roundsBV (w : Vector (BitVec 32) 64) (s : Vector (BitVec 32) 8) :
 theorem roundsBV_eq (w : Vector (BitVec 32) 64)
     (s : Vector (BitVec 32) 8) :
     (0...<64).toList.foldl (fun r i => roundStepBV i w r) (initialRound s) =
-      roundsBV w s := rfl
+      roundsBV w s := by
+  rfl
 
 def model (m : Vector (BitVec 32) 16) (s : Vector (BitVec 32) 8) :
     Vector (BitVec 32) 8 :=
@@ -1267,9 +1273,10 @@ def flattenOutput (out : Vector (U 32) 8) : Vector (LC Bool) 256 :=
 theorem permCirc'_eq (inp : Vector (LC Bool) 768) :
     permCirc' inp = (do
       let out ← structured (messageInput inp) (stateInput inp)
-      pure (flattenOutput out)) := rfl
+      pure (flattenOutput out)) := by
+  rfl
 
-theorem inputWords_wf (index : Fin n → Fin 32 → Fin 768)
+theorem inputWords_wf {left right : Vector (LC Bool) 768} (index : Fin n → Fin 32 → Fin 768)
     (h : WF.VectorRel (fun lv rv (l r : LC Bool) =>
       WF.LCEq lv.bool rv.bool l r) lv rv left right) :
     WF.VectorRel Word.WFRel lv rv

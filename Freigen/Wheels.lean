@@ -1,4 +1,8 @@
-import Lean
+module
+
+public import Lean
+
+@[expose] public section
 
 inductive HList {α : Type v} (β : α → Type u) : List α → Type (max u v) where
 | nil : HList β []
@@ -38,12 +42,12 @@ theorem length_elems {rep : α → Type _} {tp : α} :
 open Lean PrettyPrinter
 
 @[app_unexpander HList.nil]
-def delabNil : Unexpander
+meta def delabNil : Unexpander
 | `($(_)) => `(h![])
 
 -- Inspired by the `List.cons` unexpander
 @[app_unexpander HList.cons]
-def delabCons : Unexpander
+meta def delabCons : Unexpander
 | `($(_) $x $tail) =>
   match tail with
   | `(h![])      => `(h![$x])

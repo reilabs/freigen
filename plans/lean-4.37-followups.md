@@ -18,7 +18,6 @@ Each of these has an item below that removes it.
 
 | Where | What | Removed by |
 |---|---|---|
-| `freiwire/lakefile.lean` | `allowNonModules := true` | 9 |
 | `Freigen/Ast/Defs.lean` (`Expr.denoteCo`), `Freigen/Eff.lean` (`Step.Tag`) | rc2 match-equation workarounds | 10 |
 
 ---
@@ -220,23 +219,43 @@ scope here.
   `Gadgets` and `U` found no other multi-line proof it closes. The
   BitVec-heavy files take 3–6s each, so there is no build time to win there.
 
-## 9. Adopt the module system (core, then `freiwire`)
+## 9. Adopt the module system (core, then `freiwire`) — DONE
 
-Mathlib is built for the module system. Today every `freiwire` file imports
-it as a plain file, and only `allowNonModules := true` keeps Lake from
-emitting gigabytes of warnings, which OOM-killed the build on a 7 GB machine.
-
-- A `module` can only import modules (`cannot import non-\`module\`
-  Freigen.Eff from \`module\``), and 52 of the 58 `freiwire` files import
-  `Freigen` directly or transitively. So the core package (48 files, about
-  12.5k lines, 5 of them metaprograms) must convert first. Only
-  `Circuit/Spread`, `F2Z/{Basic,Nondet,TreeMap}` and
-  `Sha256/{Parameters,FastWitgen}` could convert today.
-- Convert file by file, leaves first, core then `freiwire`. Most of the work
-  is `@[expose]` on definitions that proofs in other files unfold; the macro
-  and `elab` files need `meta` imports.
-- This should give smaller rebuilds through clearer import boundaries.
-- Done when: `allowNonModules` is removed from `freiwire/lakefile.lean`.
+All 111 files (48 core, 60 `freiwire`, the umbrella, `Main` and the bench) are `module`s, and
+`allowNonModules` is gone. Every import is `public import`. A proof-only change in
+`Freigen/Iso` (the root) now rebuilds one module instead of the whole tree.
+- **Exposure.** Definitions files whose bodies other files unfold, evaluate or compile against
+  use `@[expose] public section` (45 files): the IxPoly/Eff/ITree/Free/CompM foundations, the
+  AST definitions and certificate/relation specs, the circuit DSL and `Lift`, the F2Z
+  semantics, gadgets and WF/U specs, every circuit `Impl`/`Reference`, and the SHA
+  fast-witgen trace chain. Other files use `public section` plus 23 per-definition
+  `@[expose]`s. Theorem proofs are never exported, so editing one never rebuilds dependents.
+- **Forced exposure.** The compiler needs the bodies of type-level definitions (`NoEff`,
+  `Sum`, `Step`, polynomial constructions, a `ZMod` modulus `P`), and `match`/instances need
+  them too, even in the same file. Instance bodies and public theorem *statements* elaborate
+  in public scope: they cannot mention `private` names, and a term-mode `:= rfl` on a public
+  theorem needs everything it unfolds exposed (`by rfl` does not). Private helpers used by
+  exposed definitions became public; leaf examples keep theirs.
+- **Public-scope elaboration.** A few `by` blocks inside exposed bodies or theorem
+  statements now run before their metavariables are solved ("goal contains metavariables");
+  fixed by stating the missing argument (`fun i : Fin n =>`, `{left right : Vector _ 768}`,
+  the coordinates in `pointOfCircuit`).
+- **`#eval`/`#guard`** in a module needs the evaluated code's modules as `meta import`s.
+  Metaprograms are `meta section`s with `meta import Lean` (`Ast/Macro`, `WFGen`,
+  `WFTactic`); unexpanders are `meta def`.
+- **`lift_program`** adds `foo.ast` with `forceExpose` (other modules unfold and evaluate
+  it), and its sources, helpers and wrappers must be `@[expose]` when they come from
+  another module; its error says so.
+- **Upstream opacity.** Std does not expose `PredTrans.apply`/`mk`, and Init does not expose
+  `StateT.failure` or the `Unit`/`Prop` lattice instances. `Nondet` is now defined with the
+  `Assertion`-derived orders that `WP` uses, and has `apply_pure`/`apply_bind`/
+  `apply_chooseWhere`/`apply_choose`/`apply_assert`/`apply_abort` computation lemmas;
+  `Semantics.run_failure` covers `StateT.failure` (via `import all Init.Control.State`).
+  `F2Z/TreeMap` uses `import all Std.Data.Internal.List.Associative` for the Std internals
+  it proves lemmas about, and imports `Std.Data.ExtTreeMap.Lemmas` explicitly (it used to
+  arrive transitively through `import Lean`).
+- `SerializationTest` uses `import all Freiwire.F2Z.Serialization`, so the serializer's
+  helpers stay private.
 
 ## 10. Report the rc2 bugs upstream, then drop the workarounds
 

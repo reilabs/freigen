@@ -1,2 +1,6 @@
-import Freigen.IxPoly.Defs
-import Freigen.IxPoly.Constructions
+module
+
+public import Freigen.IxPoly.Defs
+public import Freigen.IxPoly.Constructions
+
+public section
