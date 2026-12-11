@@ -1304,7 +1304,7 @@ def matchSumApp? (l : Lang) (e : Lean.Expr) : MetaM (Option MatchInfo) := do
       let discrIdx := ma.params.size + 1
       let remStart := ma.params.size + 2 + ma.alts.size
       let mut eqRemIdx? : Option Nat := none
-      for idx in [:ma.remaining.size] do
+      for idx in 0...<ma.remaining.size do
         let remTy ← inferType ma.remaining[idx]!
         if ← isDefEq remTy (← mkEq discr discr) then
           eqRemIdx? := some (remStart + idx)
@@ -1533,7 +1533,7 @@ partial def bindSumValue (v : Lean.Expr) (rebuild : Lean.Expr → Lean.Expr) (γ
   if let some p ← trPureMatch? v rebuild γ o R then return p
   let l := (← read).lang
   let some (ss, cs, fieldArgs) ← isSumCtorApp? l v | unsupported "value" v
-  for j in [:cs.fields.size] do
+  for j in 0...<cs.fields.size do
     let f := cs.fields[j]!
     if f.isProp then continue
     let arg := fieldArgs[j]!
@@ -1554,7 +1554,7 @@ partial def bindSumValue (v : Lean.Expr) (rebuild : Lean.Expr → Lean.Expr) (γ
           let swapT (y : Lean.Expr) := swap (arg.replace fun e => if e == t then some y else none)
           return ← bindValue t swapT γ o R
   let mut items : List (Lean.Expr × Lean.Expr × Lean.Expr × Lean.Expr) := []
-  for j in [:cs.fields.size] do
+  for j in 0...<cs.fields.size do
     let f := cs.fields[j]!
     if f.isProp then continue
     let arg := fieldArgs[j]!
@@ -2367,7 +2367,7 @@ where
       if isConst then (if e == key then some (val.beta #[mkConst ``Unit.unit]) else none)
       else if e.isApp && e.appFn! == key then some (val.beta #[e.appArg!]) else none
     let fnTp := mkApp2 (l.tpC ``Tp.fn) inp out
-    let r ← RuleInst.new ``ProgCert.define
+    let r ← RuleInst.new (if p.useRep then ``ProgCert.define else ``ProgCert'.define)
     setProgBase r p
     r.set `δ p.γ
     r.set `δ' p.γ
