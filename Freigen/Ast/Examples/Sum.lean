@@ -1,5 +1,11 @@
-import Freigen.Ast.Macro
-import Freigen.Ast.Examples.Cert
+module
+
+public import Freigen.Ast.Macro
+public import Freigen.Ast.Examples.Cert
+meta import Freigen.Ast.Macro
+meta import Freigen.Ast.Examples.Cert
+
+@[expose] public section
 
 namespace Freigen.Ast.Examples.SumTests
 
