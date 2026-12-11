@@ -1,6 +1,11 @@
-import Freiwire.F2Z.Gadgets
-import Lean.Meta.Sym.Pattern
-import Lean.Meta.Sym.Simp.DiscrTree
+module
+
+public import Freiwire.F2Z.Gadgets
+public import Lean.Meta.Sym.Pattern
+public import Lean.Meta.Sym.Simp.DiscrTree
+meta import Lean
+
+public section
 
 open Freigen
 
@@ -106,7 +111,7 @@ theorem Rel.forIn'_range_map_yield_rule
 terms.  This matters for large fixed loops: normalizing the elaborated `for`
 expression while serializing a theorem can otherwise allocate a term linear
 in the bound. -/
-def foldRange (xs : Std.Rco Nat) (init : β)
+@[expose] def foldRange (xs : Std.Rco Nat) (init : β)
     (step : (a : Nat) → a ∈ xs → β → Circuit β) : Circuit β :=
   forIn' xs init fun a h state => do
     let next ← step a h state
@@ -289,6 +294,8 @@ theorem GadgetSpec.direct_rule
   ((spec left right).frame hinput).mono fun _ _ _ _ h => h.2
 
 namespace WFGen
+
+meta section
 
 private def builtinRules : Array Name := #[
   ``HintRel.of_eq,
@@ -949,6 +956,8 @@ caller.  This is useful for wide straight-line gadgets whose local relations
 are cheaper for a domain-specific finishing tactic than for generic search. -/
 elab "wfgen_steps'" "using" "[" rules:ident,* "]" "unfold" "[" defs:ident,* "]" : tactic =>
   evalWFGen rules defs false
+
+end
 
 end WFGen
 

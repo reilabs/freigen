@@ -1,5 +1,9 @@
-import Freigen.IxPoly.Defs
-import Freigen.Eff
+module
+
+public import Freigen.IxPoly.Defs
+public import Freigen.Eff
+
+@[expose] public section
 
 namespace Freigen
 

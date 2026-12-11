@@ -1,4 +1,8 @@
-import Freigen.Iso
+module
+
+public import Freigen.Iso
+
+@[expose] public section
 
 namespace Freigen
 
@@ -109,7 +113,7 @@ private theorem Agree.same_root {n i} {x : Approx F (n + 1) i} {y : Approx F (n 
     y.root = x.root := by
   cases h; rfl
 
-private theorem M.root_consistent {n i} {m : M F i}: (m.approx (n + 1)).root = (m.approx 1).root := by
+theorem M.root_consistent {n i} {m : M F i}: (m.approx (n + 1)).root = (m.approx 1).root := by
   induction n generalizing i with
   | zero =>
     simp [M.Approx.root]
@@ -151,7 +155,7 @@ def childApprox {i} (m : M F i) (a : F.Field i m.root) (n : Nat) :
     Approx F n (F.Elem i m.root a) :=
   (m.approx (n + 1)).childAt m.root M.root_consistent a
 
-private theorem childApprox_agree {i} (m : M F i) (a : F.Field i m.root) {n} :
+theorem childApprox_agree {i} (m : M F i) (a : F.Field i m.root) {n} :
     Agree F (m.childApprox a n) (m.childApprox a (n + 1)) := by
   exact Agree.childAt (@m.agree (n + 1)) m.root
     M.root_consistent M.root_consistent a

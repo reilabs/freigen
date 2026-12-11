@@ -1,5 +1,11 @@
-import Lean
-import Mathlib.Algebra.Ring.Defs
+module
+
+public import Lean
+public import Mathlib.Algebra.Ring.Defs
+public import Std.Data.ExtTreeMap.Lemmas
+import all Std.Data.Internal.List.Associative
+
+public section
 
 /-!
 Missing extensional tree-map lemmas.

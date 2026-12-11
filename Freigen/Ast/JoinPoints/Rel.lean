@@ -1,7 +1,11 @@
-import Freigen.Ast.JoinPoints
-import Freigen.Ast.Wf
-import Freigen.Ast.Eval
-import Freigen.CompM.Eutt
+module
+
+public import Freigen.Ast.JoinPoints
+public import Freigen.Ast.Wf
+public import Freigen.Ast.Eval
+public import Freigen.CompM.Eutt
+
+@[expose] public section
 
 /-!
 What join-point elimination preserves. `JP` relates an expression to its

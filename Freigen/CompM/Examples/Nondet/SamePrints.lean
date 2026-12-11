@@ -1,7 +1,11 @@
-import Freigen.CompM.Basic
-import Freigen.CompM.Examples.Nondet.Defs
-import Freigen.ITree.Basic
-import Freigen.Eff
+module
+
+public import Freigen.CompM.Basic
+public import Freigen.CompM.Examples.Nondet.Defs
+public import Freigen.ITree.Basic
+public import Freigen.Eff
+
+public section
 
 namespace Freigen.CompM.Examples.Nondet.SamePrints
 
@@ -357,7 +361,7 @@ def ForInStep.Rel {α β} (RR : α → β → Prop) (I : α → β → Prop):
   | .yield x, .yield y => I x y
   | _, _ => False
 
-def LoopPair {α₁ β₁ α₂ β₂}
+@[expose] def LoopPair {α₁ β₁ α₂ β₂}
   (b₁ : α₁ → Nondet (α₁ ⊕ β₁))
   (b₂ : α₂ → Nondet (α₂ ⊕ β₂))
   (I : α₁ → α₂ → Prop) : Nondet β₁ → Nondet β₂ → Prop :=

@@ -1,5 +1,9 @@
-import Freiwire.F2Z.Examples.EcdsaP256.Lemmas
-import Freiwire.F2Z.Examples.EcdsaP256.WF
+module
+
+public import Freiwire.F2Z.Examples.EcdsaP256.Lemmas
+public import Freiwire.F2Z.Examples.EcdsaP256.WF
+
+public section
 
 open Freigen
 

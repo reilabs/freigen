@@ -1,6 +1,10 @@
-import Freiwire.Circuit.Defs
-import Mathlib.Data.ZMod.Basic
-import Mathlib.Algebra.Field.ZMod
+module
+
+public import Freiwire.Circuit.Defs
+public import Mathlib.Data.ZMod.Basic
+public import Mathlib.Algebra.Field.ZMod
+
+@[expose] public section
 
 open Freigen
 

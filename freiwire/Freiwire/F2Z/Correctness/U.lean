@@ -1,5 +1,9 @@
-import Freiwire.F2Z.Gadgets
-import Freiwire.F2Z.Correctness.WFGen
+module
+
+public import Freiwire.F2Z.Gadgets
+public import Freiwire.F2Z.Correctness.WFGen
+
+@[expose] public section
 
 open Freigen
 

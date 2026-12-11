@@ -1,5 +1,9 @@
-import Freigen.Free.Raw
-import Freigen.ExactCodensity
+module
+
+public import Freigen.Free.Raw
+public import Freigen.ExactCodensity
+
+@[expose] public section
 
 namespace Freigen
 
@@ -292,7 +296,7 @@ theorem Free.ofRaw_roll
   simp only [IxPoly.map, Free.toRawAt, Free.ofRawAt,
     Free.toRaw_ofRaw]
 
-private theorem Free.roll_ret
+theorem Free.roll_ret
     {γ : Γ} {α : Type v} (x : α) :
     Free.roll (E := E) (Eff.Step.ret (γ := γ) x) =
       (pure x : Free E γ α) := by
@@ -303,7 +307,7 @@ private theorem Free.roll_ret
   funext field
   exact PEmpty.elim field
 
-private theorem Free.roll_op
+theorem Free.roll_op
     {γ : Γ} {α : Type v}
     (e : E γ)
     (blocks :

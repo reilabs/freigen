@@ -1,4 +1,8 @@
-import Freiwire.F2Z.Correctness.WFGen
+module
+
+public import Freiwire.F2Z.Correctness.WFGen
+
+public section
 
 open Freigen
 

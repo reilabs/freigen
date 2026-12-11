@@ -1,6 +1,10 @@
-import Freigen.CompM.Basic
-import Freigen.ITree.Basic
-import Freigen.Eff
+module
+
+public import Freigen.CompM.Basic
+public import Freigen.ITree.Basic
+public import Freigen.Eff
+
+@[expose] public section
 
 namespace Freigen.CompM.Examples.Nondet
 

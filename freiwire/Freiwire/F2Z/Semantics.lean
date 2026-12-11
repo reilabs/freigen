@@ -1,5 +1,10 @@
-import Freiwire.F2Z.Defs
-import Freigen.Wheels
+module
+
+public import Freiwire.F2Z.Defs
+public import Freigen.Wheels
+import all Init.Control.State
+
+@[expose] public section
 
 open Freigen
 
@@ -42,6 +47,10 @@ structure CSBuilder where
   result : CS
   nextWit : Nat
 deriving Inhabited
+
+/-- Core does not expose `StateT.failure`, so its run is stated here. -/
+@[simp] theorem run_failure {σ α : Type} (s : σ) : (failure : StateT σ Option α).run s = none := by
+  rfl
 
 namespace CSBuilder
 

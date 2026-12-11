@@ -1,8 +1,12 @@
-import Mathlib.Algebra.Module.Basic
-import Mathlib.Algebra.Module.LinearMap.Defs
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import Mathlib.Data.ZMod.Basic
-import Freigen.IntSemantics
+module
+
+public import Mathlib.Algebra.Module.Basic
+public import Mathlib.Algebra.Module.LinearMap.Defs
+public import Mathlib.Algebra.BigOperators.Ring.Finset
+public import Mathlib.Data.ZMod.Basic
+public import Freigen.IntSemantics
+
+@[expose] public section
 
 open Freigen
 

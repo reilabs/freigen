@@ -1,7 +1,11 @@
-import Freigen.CompM.Basic
-import Freiwire.Circuit.Context
-import Freigen.Eff
-import Freigen.Free.Basic
+module
+
+public import Freigen.CompM.Basic
+public import Freiwire.Circuit.Context
+public import Freigen.Eff
+public import Freigen.Free.Basic
+
+@[expose] public section
 
 open Freigen
 

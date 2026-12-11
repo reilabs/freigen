@@ -1,4 +1,8 @@
-import Freigen.Iso
+module
+
+public import Freigen.Iso
+
+@[expose] public section
 
 namespace Freigen
 

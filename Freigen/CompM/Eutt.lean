@@ -1,4 +1,8 @@
-import Freigen.CompM.Implements
+module
+
+public import Freigen.CompM.Implements
+
+public section
 
 /-!
 Equivalence of computations up to silent steps (`Eutt`): the two perform the

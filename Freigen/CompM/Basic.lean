@@ -1,6 +1,10 @@
-import Freigen.ITree.Basic
-import Freigen.ExactCodensity
-import Freigen.Eff
+module
+
+public import Freigen.ITree.Basic
+public import Freigen.ExactCodensity
+public import Freigen.Eff
+
+@[expose] public section
 
 namespace Freigen
 
@@ -61,11 +65,11 @@ theorem run_bind {γ : Γ} {α β δ : Type v}
     (x >>= f).run g = x.run fun a => (f a).run g :=
   rfl
 
-private def treeEquiv {γ : Γ} {α : Type v} :
+def treeEquiv {γ : Γ} {α : Type v} :
     CompM E γ α ≃ ITree E γ α :=
   ExactCodensity.equiv
 
-private def actionEquiv
+def actionEquiv
     {I : Type ui} {O : Type uo}
     {F : IxPoly I O}
     {X : I → Type ux} {Y : I → Type uy}
@@ -156,7 +160,7 @@ def op {γ : Γ} (e : E γ)
     CompM E γ (eS.output γ e) :=
   mk (fun f => ITree.op e (fun t i => (blocks t i).run pure) f) (by simp)
 
-private def liftLCo
+def liftLCo
     {L R : Γ → Type u} [lS : Eff.Spec.{_, u, v} L] [rS : Eff.Spec.{_, u, v} R]
     (i : Γ × Type v) (x : CompM L i.1 i.2) :
     Eff.Step Γ (L ⊕ₑ R) (fun i => CompM L i.1 i.2) i :=
@@ -173,7 +177,7 @@ def liftL
     CompM (L ⊕ₑ R) γ α :=
   corec (i := (γ, α)) (liftLCo (L := L) (R := R)) x
 
-private def liftRCo
+def liftRCo
     {L R : Γ → Type u} [lS : Eff.Spec.{_, u, v} L] [rS : Eff.Spec.{_, u, v} R]
     (i : Γ × Type v) (x : CompM R i.1 i.2) :
     Eff.Step Γ (L ⊕ₑ R) (fun i => CompM R i.1 i.2) i :=
@@ -196,7 +200,7 @@ abbrev OpMap
     (X : Γ × Type v → Type w) :=
   {i : Γ × Type v} → Eff.Step Γ L X i → Eff.Step Γ R X i
 
-private def interpLCo
+def interpLCo
     {L R : Γ → Type u} [lS : Eff.Spec.{_, u, v} L] [rS : Eff.Spec.{_, u, v} R]
     (mapOp : OpMap L R (fun i => CompM (L ⊕ₑ R) i.1 i.2))
     (i : Γ × Type v) (x : CompM (L ⊕ₑ R) i.1 i.2) :
@@ -216,7 +220,7 @@ def interpL
     CompM R γ α :=
   corec (i := (γ, α)) (interpLCo mapOp) x
 
-private def interpRCo
+def interpRCo
     {L R : Γ → Type u} [lS : Eff.Spec.{_, u, v} L] [rS : Eff.Spec.{_, u, v} R]
     (mapOp : OpMap R L (fun i => CompM (L ⊕ₑ R) i.1 i.2))
     (i : Γ × Type v) (x : CompM (L ⊕ₑ R) i.1 i.2) :

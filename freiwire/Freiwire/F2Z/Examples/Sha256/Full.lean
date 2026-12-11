@@ -1,5 +1,9 @@
-import Freiwire.F2Z.Examples.Sha256.Impl
-import Freiwire.F2Z.Examples.Sha256.Parameters
+module
+
+public import Freiwire.F2Z.Examples.Sha256.Impl
+public import Freiwire.F2Z.Examples.Sha256.Parameters
+
+@[expose] public section
 
 open Freigen
 

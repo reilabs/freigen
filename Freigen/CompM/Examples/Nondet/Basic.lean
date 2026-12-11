@@ -1,7 +1,15 @@
-import Freigen.CompM.Basic
-import Freigen.CompM.Examples.Nondet.Defs
-import Freigen.CompM.Examples.Nondet.SamePrints
-import Freigen.ITree.Basic
+module
+
+public import Freigen.CompM.Basic
+public import Freigen.CompM.Examples.Nondet.Defs
+public import Freigen.CompM.Examples.Nondet.SamePrints
+public import Freigen.ITree.Basic
+meta import Freigen.CompM.Basic
+meta import Freigen.CompM.Examples.Nondet.Defs
+meta import Freigen.CompM.Examples.Nondet.SamePrints
+meta import Freigen.ITree.Basic
+
+public section
 
 namespace Freigen.CompM.Examples.Nondet
 

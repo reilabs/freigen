@@ -1,4 +1,9 @@
-import Freiwire.F2Z.Correctness.WF
+module
+
+public import Freiwire.F2Z.Correctness.WF
+meta import Lean
+
+public section
 
 open Freigen
 
@@ -435,6 +440,8 @@ theorem lceq_getElem_of_mem_range {F} [Semiring F] [DecidableEq F]
     LCEq leftVal rightVal left[i] right[i] :=
   h ⟨i, hi.2⟩
 
+meta section
+
 open Lean Elab Tactic
 
 private structure RelView where
@@ -676,5 +683,7 @@ example `wfgen [myGadget]`. -/
 elab "wfgen" : tactic => evalWfgen #[]
 
 elab "wfgen" " [" defs:ident,* "]" : tactic => evalWfgen defs
+
+end
 
 end Freiwire.F2Z.WF

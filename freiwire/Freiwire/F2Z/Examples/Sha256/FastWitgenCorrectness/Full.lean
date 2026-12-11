@@ -1,4 +1,8 @@
-import Freiwire.F2Z.Examples.Sha256.FastWitgenCorrectness.Compression
+module
+
+public import Freiwire.F2Z.Examples.Sha256.FastWitgenCorrectness.Compression
+
+@[expose] public section
 
 open Freigen
 

@@ -1,4 +1,8 @@
-import Freigen.Ast.Heap
+module
+
+public import Freigen.Ast.Heap
+
+public section
 
 /-!
 Structural facts about the evaluator: evaluation decomposes along the
@@ -26,7 +30,7 @@ def bind (st : EvalState L M (γ, R)) (f : R → EvalState L M (γ, S)) :
   bindAux st f
 
 /-- The computation a machine state evaluates to. -/
-def run (st : EvalState L M (γ, R)) : EvalM L M γ R :=
+@[expose] def run (st : EvalState L M (γ, R)) : EvalM L M γ R :=
   CompM.corec Expr.denoteCo st
 
 private theorem observe_run (st : EvalState L M (γ, R)) :

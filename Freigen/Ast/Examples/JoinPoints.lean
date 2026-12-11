@@ -1,6 +1,13 @@
-import Freigen.Ast.JoinPoints.Correct
-import Freigen.Ast.JoinPoints.Wf
-import Freigen.Ast.Examples.Macro
+module
+
+public import Freigen.Ast.JoinPoints.Correct
+public import Freigen.Ast.JoinPoints.Wf
+public import Freigen.Ast.Examples.Macro
+meta import Freigen.Ast.JoinPoints.Correct
+meta import Freigen.Ast.JoinPoints.Wf
+meta import Freigen.Ast.Examples.Macro
+
+public section
 
 /-!
 Join-point elimination on lifted programs. Each program is pinned in its

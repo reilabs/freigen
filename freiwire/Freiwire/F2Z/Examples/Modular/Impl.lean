@@ -1,4 +1,8 @@
-import Freiwire.F2Z.Correctness.U
+module
+
+public import Freiwire.F2Z.Correctness.U
+
+@[expose] public section
 
 open Freigen
 

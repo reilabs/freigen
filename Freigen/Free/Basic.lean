@@ -1,2 +1,6 @@
-import Freigen.Free.Defs
-import Freigen.Free.Sim
+module
+
+public import Freigen.Free.Defs
+public import Freigen.Free.Sim
+
+public section

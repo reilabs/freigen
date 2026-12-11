@@ -1,5 +1,9 @@
-import Freigen.Ast.Eval
-import Freigen.Ast.Examples.Basic
+module
+
+public import Freigen.Ast.Eval
+public import Freigen.Ast.Examples.Basic
+
+public section
 
 /-!
 Unfolding sample programs into silent steps, operations and binds, using the

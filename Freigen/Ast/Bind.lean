@@ -1,5 +1,9 @@
-import Freigen.Ast.Eval
-import Freigen.CompM.Eutt
+module
+
+public import Freigen.Ast.Eval
+public import Freigen.CompM.Eutt
+
+public section
 
 /-!
 Sequencing expressions: `e.bind k` runs `e`, then `k` on its value. The AST is
@@ -15,7 +19,7 @@ namespace Freigen.Ast
 variable {L : Language} {V : L.Tp → Type} {γ : L.Ctx}
 
 /-- `e`, followed by `k` on its value. -/
-def Expr.bind {a b : L.Tp} : Expr L V γ a → (V a → Expr L V γ b) → Expr L V γ b
+@[expose] def Expr.bind {a b : L.Tp} : Expr L V γ a → (V a → Expr L V γ b) → Expr L V γ b
   | .ret v, k => k v
   | .lit tp v k', k => .lit tp v fun x => (k' x).bind k
   | .builtin bi args k', k => .builtin bi args fun x => (k' x).bind k

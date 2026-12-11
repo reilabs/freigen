@@ -1,4 +1,8 @@
-import Freigen.Ast.JoinPoints.Rel
+module
+
+public import Freigen.Ast.JoinPoints.Rel
+
+public section
 
 /-!
 Related states are equivalent up to silent steps: `SR` is a simulation, once

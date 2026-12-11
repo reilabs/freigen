@@ -1,13 +1,20 @@
-import Freigen.CompM.Basic
-import Freigen.ITree.Basic
-import Freigen.Eff
+module
+
+public import Freigen.CompM.Basic
+public import Freigen.ITree.Basic
+public import Freigen.Eff
+meta import Freigen.CompM.Basic
+meta import Freigen.ITree.Basic
+meta import Freigen.Eff
+
+public section
 
 namespace Freigen.CompM.Examples
 
 structure RecurC (inp : Type) (out : Type) where
   args : inp
 
-def Recur {Γ} (i o : Type) (_γ : Γ) := RecurC i o
+@[expose] def Recur {Γ} (i o : Type) (_γ : Γ) := RecurC i o
 
 instance {Γ} {inp out : Type} : Eff.Spec (@Recur Γ inp out) where
   output := fun _ _ => out

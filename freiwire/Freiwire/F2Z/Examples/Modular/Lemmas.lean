@@ -1,4 +1,8 @@
-import Freiwire.F2Z.Examples.Modular.Impl
+module
+
+public import Freiwire.F2Z.Examples.Modular.Impl
+
+public section
 
 open Freigen
 
@@ -144,7 +148,7 @@ end Lazy
 
 namespace Aux
 
-def quotientBits (totalWidth n low high : Nat) :
+@[expose] def quotientBits (totalWidth n low high : Nat) :
     Vector Bool totalWidth :=
   Vector.ofFn fun i => if _hi : i.val < n then
     low.testBit i.val

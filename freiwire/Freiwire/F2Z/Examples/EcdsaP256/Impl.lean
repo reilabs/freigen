@@ -1,4 +1,8 @@
-import Freiwire.F2Z.Examples.EcdsaP256.Reference
+module
+
+public import Freiwire.F2Z.Examples.EcdsaP256.Reference
+
+@[expose] public section
 
 open Freigen
 
@@ -74,7 +78,7 @@ def indicators (n : Nat) (digit : LC ℤ) : Circuit (U n) := do
 def windowIndicators (digit : LC ℤ) : Circuit (U 16) :=
   indicators 16 digit
 
-private abbrev LookupArgTypes : List Eff.WitnessSide :=
+abbrev LookupArgTypes : List Eff.WitnessSide :=
   [.z, .z, .z, .z, .z, .z, .z, .z, .z,
     .z, .z, .z, .z, .z, .z, .z, .z]
 

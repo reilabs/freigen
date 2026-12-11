@@ -1,7 +1,11 @@
-import Freiwire.Circuit.Defs
-import Freigen.Ast.Macro
-import Freigen.Ast.Print
-import Freigen.Ast.JoinPoints
+module
+
+public import Freiwire.Circuit.Defs
+public import Freigen.Ast.Macro
+public import Freigen.Ast.Print
+public import Freigen.Ast.JoinPoints
+
+@[expose] public section
 
 open Freigen
 
@@ -188,7 +192,7 @@ def Base.sexp : Base → Sexp
 | .wint n => .list [.atom "wint", .atom (toString n)]
 
 /-- An operation's name and widths. -/
-private def opList (name : String) (ns : List Nat) : Sexp :=
+def opList (name : String) (ns : List Nat) : Sexp :=
   .list (.atom name :: ns.map fun n => .atom (toString n))
 
 instance : Language.Print language where

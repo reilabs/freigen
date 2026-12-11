@@ -1,4 +1,9 @@
-import Freigen.Ast.Examples.Cert
+module
+
+public import Freigen.Ast.Examples.Cert
+meta import Freigen.Ast.Examples.Cert
+
+public section
 
 /-!
 Pins the shapes of Lean's `do` elaboration that the lifter depends on. When a toolchain bump

@@ -1,4 +1,9 @@
-import Freigen.Ast.Print
+module
+
+public import Freigen.Ast.Print
+meta import Freigen.Ast.Print
+
+@[expose] public section
 
 /-!
 A small language used by AST tests, and sample programs exercising

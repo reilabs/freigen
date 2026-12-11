@@ -1,4 +1,9 @@
-import Freiwire.Circuit.Lift
+module
+
+public import Freiwire.Circuit.Lift
+meta import Freiwire.Circuit.Lift
+
+public section
 
 open Freigen
 

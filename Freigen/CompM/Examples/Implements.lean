@@ -1,4 +1,8 @@
-import Freigen.CompM.Implements
+module
+
+public import Freigen.CompM.Implements
+
+public section
 
 /-!
 Correctness of a two-step program against its source, proved from the rules

@@ -1,4 +1,8 @@
-import Std.WP
+module
+
+public import Std.WP
+
+public section
 
 namespace Freiwire.F2Z
 
@@ -49,8 +53,11 @@ macro "vcgen_trivial" : tactic => `(tactic| all_goals try first
   | with_reducible exact And.left (And.right (And.right ‹_›))
   | with_reducible exact And.right (And.right (And.right ‹_›)))
 
-/-- Universal nondeterminism as a weakest-precondition transformer. -/
-def Nondet := PredTrans Prop EStack⟨⟩
+/-- Universal nondeterminism as a weakest-precondition transformer. The orders are the ones
+`WP` derives from the `Assertion` lattices, so `wp` on `Nondet` is `PredTrans.apply` without
+unfolding the lattice instances (which `Init` does not expose). -/
+@[expose] def Nondet :=
+  @PredTrans Prop EStack⟨⟩ CompleteLattice.toPartialOrder CompleteLattice.toPartialOrder
 
 namespace Nondet
 
@@ -59,18 +66,24 @@ instance : LawfulMonad Nondet := inferInstanceAs (LawfulMonad (PredTrans Prop ES
 
 instance : WPMonad Nondet Prop EStack⟨⟩ where
   toWP _ := { trans x := x }
-  pure_le_wp_pure _ _ _ := PartialOrder.rel_refl
-  bind_le_wp_bind _ _ _ _ := PartialOrder.rel_refl
+  pure_le_wp_pure x post eposts := by
+    show post x ⊑ PredTrans.apply (pure x) post eposts
+    exact (PredTrans.apply_Pure_pure x post eposts).symm ▸ PartialOrder.rel_refl
+  bind_le_wp_bind x f post eposts := by
+    show PredTrans.apply x (fun a => PredTrans.apply (f a) post eposts) eposts ⊑
+      PredTrans.apply (x >>= f) post eposts
+    exact (PredTrans.apply_Bind_bind x f post eposts).symm ▸ PartialOrder.rel_refl
 
 theorem wp_eq (x : Nondet α) (post : α → Prop) (eposts : EStack⟨⟩) :
-    wp x post eposts = PredTrans.apply x post eposts := rfl
+    wp x post eposts = PredTrans.apply x post eposts := by
+  rfl
 
 /-- Universally choose a value satisfying `P`. -/
 def chooseWhere (P : α → Prop) : Nondet α :=
   PredTrans.mk (fun post _ => ∀ a, P a → post a)
     fun hpost _ h a ha => hpost a (h a ha)
 
-def choose (α : Type u) : Nondet α :=
+@[expose] def choose (α : Type u) : Nondet α :=
   chooseWhere fun _ => True
 
 /-- Require `P` on the current verification path. -/
@@ -80,6 +93,35 @@ def assert (P : Prop) : Nondet Unit :=
 
 def abort : Nondet α :=
   PredTrans.mk (fun _ _ => True) fun _ _ _ => True.intro
+
+/-! `PredTrans.apply` on `Nondet` computations; Std does not expose it, so these are the
+computation rules. -/
+
+@[simp] theorem apply_pure (a : α) (post : α → Prop) (eposts : EStack⟨⟩) :
+    PredTrans.apply (pure a : Nondet α) post eposts = post a :=
+  PredTrans.apply_Pure_pure a post eposts
+
+@[simp] theorem apply_bind (x : Nondet α) (f : α → Nondet β) (post : β → Prop)
+    (eposts : EStack⟨⟩) :
+    PredTrans.apply (x >>= f : Nondet β) post eposts =
+      PredTrans.apply x (fun a => PredTrans.apply (f a) post eposts) eposts :=
+  PredTrans.apply_Bind_bind x f post eposts
+
+@[simp] theorem apply_chooseWhere (P : α → Prop) (post : α → Prop) (eposts : EStack⟨⟩) :
+    PredTrans.apply (chooseWhere P) post eposts = ∀ a, P a → post a := by
+  simp [chooseWhere, PredTrans.apply_mk]
+
+@[simp] theorem apply_choose (post : α → Prop) (eposts : EStack⟨⟩) :
+    PredTrans.apply (choose α) post eposts = ∀ a, post a := by
+  simp [choose]
+
+@[simp] theorem apply_assert (P : Prop) (post : Unit → Prop) (eposts : EStack⟨⟩) :
+    PredTrans.apply (assert P) post eposts = (P ∧ post ()) := by
+  simp [assert, PredTrans.apply_mk]
+
+@[simp] theorem apply_abort (post : α → Prop) (eposts : EStack⟨⟩) :
+    PredTrans.apply (abort : Nondet α) post eposts = True := by
+  simp [abort, PredTrans.apply_mk]
 
 @[spec]
 theorem chooseWhere_spec (P : α → Prop) (post : α → Prop) (eposts : EStack⟨⟩) :

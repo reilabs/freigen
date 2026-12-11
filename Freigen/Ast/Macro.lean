@@ -1,4 +1,9 @@
-import Freigen.Ast.Loop
+module
+
+public import Freigen.Ast.Loop
+public meta import Lean
+
+public meta section
 
 /-!
 The lifting macro: `lift_program foo := src using [helpers…] ops [wrappers…]`
@@ -1541,7 +1546,7 @@ def sourceFn (c : Name) (F : Option Lean.Expr) :
   let args ← ps.mapM instantiateMVars
   if args.any (·.hasExprMVar) then
     throwError "lift: cannot determine the parameters of `{c}` from the language"
-  let some val := ci.value? | throwError "lift: `{c}` has no definition"
+  let some val := ci.value? | throwError "lift: `{c}` has no definition (a definition from another module must be `@[expose]`)"
   return (mkAppN (mkConst c) args, ← instantiateMVars τ, ← instantiateMVars γ,
     ← instantiateMVars σ, val.beta args)
 
@@ -1573,7 +1578,7 @@ def pureSourceFn (c : Name) :
   if σ.isForall then throwError "lift: `{c}` must take at most one argument"
   if ps.any (fun p => p.hasExprMVar) && !ps.isEmpty then
     throwError "lift: cannot determine the parameters of the pure definition `{c}`"
-  let some val := ci.value? | throwError "lift: `{c}` has no definition"
+  let some val := ci.value? | throwError "lift: `{c}` has no definition (a definition from another module must be `@[expose]`)"
   let key := mkConst c
   let val ← if isConst then withLocalDeclD `u τ fun u => mkLambdaFVars #[u] val
     else pure val
@@ -1767,10 +1772,12 @@ def liftWith (name entry : Name) (helpers wrappers : Array Name) (l : Lang)
   unless (← isTypeCorrect astVal) && (← isDefEq (← inferType astVal) astTy) do
     throwError "lift: internal error, the generated AST does not type-check{indentExpr astVal}"
   let astName := name ++ `ast
-  -- Compiled too, so the AST can be evaluated, e.g. printed.
-  addAndCompile <| .defnDecl
+  -- Exposed, so other modules can unfold the AST, and compiled, so it can be evaluated, e.g. printed.
+  let astDecl := Declaration.defnDecl
     { name := astName, levelParams := [], type := astTy, value := astVal
       hints := .regular 0, safety := .safe }
+  addDecl astDecl (forceExpose := true)
+  compileDecl astDecl
   let thm ← mkRule ``ProgramCert.of_progCert [(`L, l.L), (`M, l.model), (`ℓ, l.lift),
     (`γ, p.γ), (`iT, p.iT), (`oT, p.oT),
     (`r, p.rep), (`p, mkConst astName), (`t, src), (`hp, prf)]

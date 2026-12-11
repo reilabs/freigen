@@ -1,1 +1,5 @@
-import Freigen.ITree.Defs
+module
+
+public import Freigen.ITree.Defs
+
+public section

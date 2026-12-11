@@ -1,6 +1,10 @@
-import Freiwire.F2Z.Defs
-import Freiwire.F2Z.Gadgets
-import Freiwire.F2Z.Semantics
+module
+
+public import Freiwire.F2Z.Defs
+public import Freiwire.F2Z.Gadgets
+public import Freiwire.F2Z.Semantics
+
+@[expose] public section
 
 open Freigen
 

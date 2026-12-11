@@ -1,4 +1,8 @@
-import Freigen.Ast.JoinPoints.Alg
+module
+
+public import Freigen.Ast.JoinPoints.Alg
+
+public section
 
 /-!
 The translation of a well-formed program is well-formed

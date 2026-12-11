@@ -1,4 +1,8 @@
-import Freiwire.F2Z.Examples.P256.Reference
+module
+
+public import Freiwire.F2Z.Examples.P256.Reference
+
+@[expose] public section
 
 open Freigen
 

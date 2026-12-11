@@ -1,5 +1,9 @@
-import Freiwire.F2Z.LC
-import Freiwire.F2Z.Eff
+module
+
+public import Freiwire.F2Z.LC
+public import Freiwire.F2Z.Eff
+
+@[expose] public section
 
 open Freigen
 

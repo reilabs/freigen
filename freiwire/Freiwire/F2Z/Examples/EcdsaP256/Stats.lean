@@ -1,4 +1,9 @@
-import Freiwire.F2Z.Examples.EcdsaP256.Impl
+module
+
+public import Freiwire.F2Z.Examples.EcdsaP256.Impl
+meta import Freiwire.F2Z.Examples.EcdsaP256.Impl
+
+public section
 
 /-!
 # Prehashed digest verification circuit size

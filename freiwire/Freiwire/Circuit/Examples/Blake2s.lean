@@ -1,5 +1,11 @@
-import Freiwire.Circuit.Lift
-import Freigen.Ast.JoinPoints.Correct
+module
+
+public import Freiwire.Circuit.Lift
+public import Freigen.Ast.JoinPoints.Correct
+meta import Freiwire.Circuit.Lift
+meta import Freigen.Ast.JoinPoints.Correct
+
+public section
 
 open Freigen
 

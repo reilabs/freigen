@@ -1,4 +1,9 @@
-import Freiwire.Circuit.Examples.Div
+module
+
+public import Freiwire.Circuit.Examples.Div
+meta import Freiwire.Circuit.Examples.Div
+
+public section
 
 open Freigen
 

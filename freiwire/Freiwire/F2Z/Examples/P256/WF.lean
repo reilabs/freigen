@@ -1,5 +1,9 @@
-import Freiwire.F2Z.Examples.Modular
-import Freiwire.F2Z.Examples.P256.Impl
+module
+
+public import Freiwire.F2Z.Examples.Modular
+public import Freiwire.F2Z.Examples.P256.Impl
+
+public section
 
 open Freigen
 

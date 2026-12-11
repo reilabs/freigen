@@ -1,6 +1,13 @@
-import Freiwire.F2Z.Examples.Sha256.Model
-import Freiwire.F2Z.Examples.Sha256.Proofs
-import Freiwire.F2Z.Examples.Sha256.FastWitgenCorrectness.Output
+module
+
+public import Freiwire.F2Z.Examples.Sha256.Model
+public import Freiwire.F2Z.Examples.Sha256.Proofs
+public import Freiwire.F2Z.Examples.Sha256.FastWitgenCorrectness.Output
+meta import Freiwire.F2Z.Examples.Sha256.Model
+meta import Freiwire.F2Z.Examples.Sha256.Proofs
+meta import Freiwire.F2Z.Examples.Sha256.FastWitgenCorrectness.Output
+
+public section
 
 open Freigen
 

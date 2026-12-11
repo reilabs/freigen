@@ -1,4 +1,8 @@
-import Freiwire.F2Z.Examples.Modular.Lemmas
+module
+
+public import Freiwire.F2Z.Examples.Modular.Lemmas
+
+public section
 
 open Freigen
 

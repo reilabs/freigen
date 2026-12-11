@@ -1,3 +1,7 @@
+module
+
+@[expose] public section
+
 namespace Freiwire.F2Z.Examples
 
 /-- A fixed-size SHA-256 circuit for 2 KiB (2048-byte) messages. -/

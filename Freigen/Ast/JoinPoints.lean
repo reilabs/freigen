@@ -1,4 +1,8 @@
-import Freigen.Ast.Bind
+module
+
+public import Freigen.Ast.Bind
+
+@[expose] public section
 
 /-!
 Join-point elimination.

@@ -1,4 +1,8 @@
-import Freiwire.F2Z.Examples.Sha256.FastWitgenCorrectness.Interpreter
+module
+
+public import Freiwire.F2Z.Examples.Sha256.FastWitgenCorrectness.Interpreter
+
+@[expose] public section
 
 open Freigen
 

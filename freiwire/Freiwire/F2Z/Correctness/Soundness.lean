@@ -1,8 +1,12 @@
-import Freiwire.F2Z.Defs
-import Freiwire.F2Z.Semantics
-import Freiwire.F2Z.Nondet
-import Freiwire.F2Z.Correctness.Completeness
-import Std.WP
+module
+
+public import Freiwire.F2Z.Defs
+public import Freiwire.F2Z.Semantics
+public import Freiwire.F2Z.Nondet
+public import Freiwire.F2Z.Correctness.Completeness
+public import Std.WP
+
+public section
 
 open Freigen
 
@@ -14,7 +18,7 @@ universe u v w w'
 
 /-- Invariant for `Vector.ofFnM`: after `i` iterations, `xs` contains exactly
 the prefix constructed so far. -/
-@[spec_invariant_type]
+@[expose, spec_invariant_type]
 def VectorOfFnM.Invariant (α : Type u) (n : Nat) (Pred : Type w) :=
   (i : Nat) → i ≤ n → Vector α i → Pred
 
@@ -70,6 +74,12 @@ instance (priority := low) : (e: Eff.Scope) → LawfulMonad (RunnerM e)
 | .constraint => inferInstance
 | .hint       => inferInstance
 
+@[simp] theorem apply_bind (x : Nondet α) (f : α → Nondet β) (post : β → Prop)
+    (eposts : EStack⟨⟩) :
+    PredTrans.apply (x >>= f : RunnerM .constraint β) post eposts =
+      PredTrans.apply x (fun a => PredTrans.apply (f a) post eposts) eposts :=
+  Nondet.apply_bind x f post eposts
+
 def handler (valuation : WF.Valuation) :
     Freigen.Eff.Handler Eff RunnerM :=
   fun {γ} e _ => match γ, e with
@@ -84,7 +94,7 @@ def handler (valuation : WF.Valuation) :
     | .constraint, .hint _ _ n => Nondet.choose (Vector (LC Bool) n)
     | .hint, .fail _ _ => ()
 
-def interp (valuation : WF.Valuation) {α : Type}
+@[expose] def interp (valuation : WF.Valuation) {α : Type}
     (x : Circuit α) : Nondet α :=
   Free.interp (M := RunnerM) (handler valuation) x
 
@@ -210,9 +220,9 @@ theorem assertR1C (a b c : LC ℤ) (post : Unit → Prop) (eposts : EStack⟨⟩
   split
   · rename_i hconstraint
     intro hpre
-    exact hpre hconstraint
+    simpa [Nondet.wp_eq] using hpre hconstraint
   · intro _
-    exact True.intro
+    simp [Nondet.wp_eq]
 
 @[spec]
 theorem f2z {a}:
@@ -239,7 +249,7 @@ theorem hint {n : Nat} {argTps : List Eff.WitnessSide}
     (fun h a _ => h a))
 
 /-- The common valuation induced by a constraint system and a Boolean witness. -/
-def csValuation (cs : Semantics.CS)
+@[expose] def csValuation (cs : Semantics.CS)
     (wit : Nat → Bool) : WF.Valuation where
   bool := wit
   int := cs.intWitness wit
@@ -296,8 +306,7 @@ private theorem interp_runAt {a : Circuit α} {s sf : Semantics.CSBuilder}
     | constraint =>
       intro s sf wit Q hext hsat hwp
       change Q value
-      change Q value at hwp
-      exact hwp
+      simpa [interp_pure] using hwp
   · intro γ α e blocks k _ ihk
     cases γ with
     | hint => trivial
@@ -344,9 +353,10 @@ private theorem interp_runAt {a : Circuit α} {s sf : Semantics.CSBuilder}
           let s₁ : Semantics.CSBuilder := {
             s with nextWit := s.nextWit + n
           }
-          change ∀ x : Vector (LC Bool) n, True →
+          replace hwp := (Nondet.apply_choose _ _).mp hwp
+          change ∀ x : Vector (LC Bool) n,
             (interp (csValuation sf.result wit) (k x)).apply Q () at hwp
-          exact ihk out s₁ sf wit Q hext hsat (hwp out True.intro)
+          exact ihk out s₁ sf wit Q hext hsat (hwp out)
 
 /--
 A soundness proof in the nondeterministic semantics transfers to constraint
