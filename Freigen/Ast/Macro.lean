@@ -32,10 +32,11 @@ language's base types, are registered with `@[lift_rule ℓ]` and
 `@[lift_base ℓ]`. A rule's
 source pattern is read off its conclusion: `src >>= tk` for an operation
 followed by code, `src` alone in tail position, `tk v` for a value `v`.
-Helpers and the entry point take one argument. A helper may also be a pure definition (not a
-computation), of one argument or none (a constant): it becomes a definition returning its
-value, defined in the entry point's context, and its uses are values, certified at the
-definition's value so the source's facts about it stay available.
+Helpers and the entry point take one argument. A helper may also be a pure definition `g`
+(not a computation), of one argument or none (a constant): it is lifted as the computation
+`fun y => pure (g y)`, whose certificate also states that its result is `g y`, and is
+defined in the entry point's context. Its uses `g e` are ordinary calls against the source
+as it is; the call's result is traced to `g e`, so the source's facts about `g e` hold.
 
 Source values of object types are AST values. Values of other types
 (proofs of `Prop`s, values paired with proofs) are represented by their
@@ -47,6 +48,13 @@ have no AST variable of their own: their representative is their erasure (an
 atom, a
 value bound first, or a premise's AST value), and a projection that equals
 it (`w.val`) is replaced by it throughout the source.
+
+Structures are lowered to the right-nested products of their data fields,
+related by the packing `v = (a.x, a.y)`; proof fields (invariants) are dropped
+(see the Structures section). Function certificates state the packing for
+structure arguments and results; an entry point taking a structure is
+certified on the inputs that pack one (`ProgramCertRel`), and one returning a
+structure against the packing of its result.
 
 Values are bound by `let`, so the source's proofs about them (a bounds
 check's outcome) stay valid.
@@ -290,7 +298,8 @@ constructor of the lift's representation type that represents `σ`. For an
 object type, its AST type is the type's own, found first: unification
 cannot solve `M.V ?t = σ` for `?t`. -/
 def reflectRep (l : Lang) (σ : Lean.Expr) : MetaM Lean.Expr := do
-  let t ← if ← isObjType l σ then reflectData l σ
+  let obj ← isObjType l σ
+  let t ← if obj then reflectData l σ
     else mkFreshExprMVar (← mkAppM ``Language.DataTp #[l.L])
   let repTy ← whnf (← l.rep t σ)
   let mut found := #[]
@@ -300,6 +309,11 @@ def reflectRep (l : Lang) (σ : Lean.Expr) : MetaM Lean.Expr := do
         let saved ← saveState
         let c ← mkConstWithFreshMVarLevels ctor
         let (args, _, cty) ← forallMetaTelescopeReducing (← inferType c)
+        -- Values of object types represent only object types (unifying them with
+        -- another type unfolds `Tp.denote` at an unknown type).
+        if !obj && isValType cty.appArg! then
+          saved.restore
+          continue
         if ← isDefEq cty repTy then
           let s ← instantiateMVars (mkAppN c args)
           unless s.hasExprMVar do found := found.push s
@@ -321,14 +335,230 @@ def repData (l : Lang) (s : Lean.Expr) : MetaM Lean.Expr := do
     throwError "lift: internal error, not a representation{indentExpr s}"
   instantiateMVars t
 
+/-- The elements of a vector literal `#v[x₁, …, xₖ]`, if `v` is one. -/
+def vecLitElems? (v : Lean.Expr) : Option (Array Lean.Expr) := do
+  guard (v.isAppOfArity ``Vector.mk 4)
+  let arr := v.getArg! 2
+  guard (arr.isAppOfArity ``List.toArray 2)
+  let (_, xs) ← arr.appArg!.listLit?
+  return xs.toArray
+
+/-! ## Structures
+
+A source structure whose fields are data is represented by the right-nested
+product of its fields' representations (the field's own for one field). It is not an object type: its values are related to their AST
+values by the packing relation `v = (a.f₁, (a.f₂, …))`, which the certificate
+states. The source is never rewritten: an AST value standing for a structure
+is bound to its packing (`y := (a.x, a.y)`), so that the structure's fields are
+its projections definitionally, and the source's proofs about them hold as
+they are. `reps` records which atom packs which source term; projections of a
+known structure are read off its atom. Pairs of such types are represented the
+same way. -/
+
+/-- A structure type at its parameters: its constructor, applied to them, and
+its fields with their types. -/
+structure StructView where
+  name : Name
+  ctor : Lean.Expr
+  numParams : Nat
+  /-- All fields, and whether each is a proof. -/
+  fields : Array Name
+  proof : Array Bool
+
+def StructView.dataFields (v : StructView) : Array Name :=
+  (v.fields.zip v.proof).filterMap fun (f, p) => if p then none else some f
+
+/-- Whether `S` is a user structure (not a class, not declared in Lean's own
+libraries, whose structures such as `UInt32` are not data) or `Prod`. -/
+def isUserStruct (S : Name) : CoreM Bool := do
+  let env ← getEnv
+  unless isStructure env S && !isClass env S do return false
+  let some idx := env.getModuleIdxFor? S | return true
+  return S == ``Prod || ![`Init, `Std, `Lean].contains env.header.moduleNames[idx.toNat]!.getRoot
+
+/-- The view of `σ` if it is a user structure or a pair, not recursive. -/
+def structView? (σ : Lean.Expr) : MetaM (Option StructView) := do
+  let σ ← whnfR σ
+  let .const S us := σ.getAppFn | return none
+  unless ← isUserStruct S do return none
+  let env ← getEnv
+  let ctorVal ← getConstInfoCtor (getStructureCtor env S).name
+  let params := σ.getAppArgs
+  unless params.size == ctorVal.numParams do return none
+  let ctor := mkAppN (mkConst ctorVal.name us) params
+  let fields := getStructureFields env S
+  forallTelescope (← inferType ctor) fun xs _ => do
+    unless xs.size == fields.size do return none
+    let mut proof := #[]
+    for x in xs do
+      let t ← inferType x
+      if (t.find? (·.isConstOf S)).isSome then return none
+      proof := proof.push (← isProp t)
+    return some { name := S, ctor, numParams := ctorVal.numParams, fields, proof }
+
+/-- Reduce projections of constructor applications at the head, and in the
+values projected. -/
+partial def whnfStruct (e : Lean.Expr) : MetaM Lean.Expr := do
+  let e := e.consumeMData.headBeta
+  -- The `i`-th field of `s`, reduced, if it is a constructor application.
+  let field (S : Name) (s : Lean.Expr) (i : Nat) : MetaM (Lean.Expr × Option Lean.Expr) := do
+    let s ← whnfStruct s
+    let env ← getEnv
+    unless isStructure env S do return (s, none)
+    let ctor := (getStructureCtor env S).name
+    unless s.getAppFn.isConstOf ctor do return (s, none)
+    let n := (← getConstInfoCtor ctor).numParams
+    return (s, s.getAppArgs[n + i]?)
+  if let .proj S i s := e then
+    match ← field S s i with
+    | (_, some a) => return ← whnfStruct a
+    | (s, none) => return .proj S i s
+  let some f := e.getAppFn.constName? | return e
+  let some info ← getProjectionFnInfo? f | return e
+  let as := e.getAppArgs
+  unless as.size > info.numParams do return e
+  let S := (← getConstInfoCtor info.ctorName).induct
+  match ← field S as[info.numParams]! info.i with
+  | (_, some a) => whnfStruct (mkAppN a as[info.numParams + 1:])
+  | (s, none) => return mkAppN e.getAppFn (as.set! info.numParams s)
+
+/-- The right-nested tuple of `xs`. -/
+def mkTuple : List Lean.Expr → MetaM Lean.Expr
+  | [] => return mkConst ``Unit.unit
+  | [x] => return x
+  | x :: xs => do mkAppM ``Prod.mk #[x, ← mkTuple xs]
+
+/-- `(w.1, w.2) ↦ w`, bottom-up. -/
+partial def collapse (e : Lean.Expr) : Lean.Expr :=
+  if e.isAppOfArity ``Prod.mk 4 then
+    let a := collapse (e.getArg! 2)
+    let b := collapse (e.getArg! 3)
+    let pr (n : Name) (i : Nat) (x : Lean.Expr) : Option Lean.Expr :=
+      if x.isAppOfArity n 3 then some x.appArg!
+      else if let .proj ``Prod j s := x then (if i == j then some s else none) else none
+    match pr ``Prod.fst 0 a, pr ``Prod.snd 1 b with
+    | some x, some y => if x == y then x else mkApp2 e.appFn!.appFn! a b
+    | _, _ => mkApp2 e.appFn!.appFn! a b
+  else e
+
+/-- The first and the second component of a pair, reduced on a pair literal. -/
+def fstOf (w : Lean.Expr) : MetaM Lean.Expr :=
+  if w.isAppOfArity ``Prod.mk 4 then return w.getArg! 2 else mkAppM ``Prod.fst #[w]
+def sndOf (w : Lean.Expr) : MetaM Lean.Expr :=
+  if w.isAppOfArity ``Prod.mk 4 then return w.getArg! 3 else mkAppM ``Prod.snd #[w]
+
+/-- The components of a right-nested tuple `w` of `n` values. -/
+def components (w : Lean.Expr) : Nat → MetaM (List Lean.Expr)
+  | 0 => return []
+  | 1 => return [w]
+  | n + 1 => return (← fstOf w) :: (← components (← sndOf w) n)
+
+/-- The AST type of a structure: the product of its data fields' types, if each
+is an object type, such a structure, or a type the lift represents, and none
+depends on other fields (the AST has no dependent types; a field's source
+type may: `Cert (Q w)` is `unit` whatever `w`). `none` for object types and
+other types. -/
+partial def packTp? (l : Lang) (σ : Lean.Expr) : MetaM (Option Lean.Expr) := do
+  if ← isObjType l σ then return none
+  -- Arrays and vectors of structures, packed elementwise.
+  let σw ← whnfR σ
+  if σw.isAppOfArity ``Array 1 then
+    return (← packTp? l σw.appArg!).map (mkApp (l.tpC ``Tp.array))
+  if σw.isAppOfArity ``Vector 2 then
+    return (← packTp? l (σw.getArg! 0)).map (mkApp2 (l.tpC ``Tp.vec) (σw.getArg! 1))
+  let some v ← structView? σ | return none
+  let ts? ← forallTelescope (← inferType v.ctor) fun xs _ => do
+    let mut ts := #[]
+    for x in xs, isProof in v.proof do
+      if isProof then continue
+      let t ← inferType x
+      -- The lift's own representation first, as for any value (`CertW` is a structure).
+      let tp? ← if ← isObjType l t then pure (some (← reflectTp l t))
+        else match ← (try some <$> reflectRep l t catch _ => pure none) with
+          | some r => pure (some (← whnf (← mkAppM ``Subtype.val #[← repData l r])))
+          | none => packTp? l t
+      let some tp := tp? | return none
+      if xs.any (tp.containsFVar ·.fvarId!) then return none
+      ts := ts.push tp
+    return some ts
+  let some ts := ts? | return none
+  let rec tuple : List Lean.Expr → Lean.Expr
+    | [] => l.tpC ``Tp.unit
+    | [t] => t
+    | t :: ts => mkApp2 (l.tpC ``Tp.prod) t (tuple ts)
+  return some (tuple ts.toList)
+
+/-- An object type, or the product representing a structure. -/
+def reflectOrPack (l : Lang) (ty : Lean.Expr) : MetaM Lean.Expr := do
+  if let some t ← packTp? l ty then return t
+  reflectTp l ty
+
+/-- The packing of the source value `a` of a structure type `σ`: the tuple of
+its data fields, packed, read off a constructor application or projected
+(`a.f`); fields of object types are themselves, and proofs are dropped. -/
+partial def packTerm (l : Lang) (σ a : Lean.Expr) : MetaM Lean.Expr := do
+  if ← isObjType l σ then return ← whnfStruct a
+  let σw ← whnfR σ
+  -- A vector literal is the literal of its elements' packings (as its builtin computes).
+  if σw.isAppOfArity ``Vector 2 then
+    if let some xs := vecLitElems? (← whnfStruct a) then
+      let α := σw.getArg! 0
+      let ps ← xs.mapM (packTerm l α)
+      let β ← inferType ps[0]!
+      let arr ← mkAppM ``List.toArray #[← mkListLit β ps.toList]
+      return mkApp4 (mkConst ``Vector.mk [Level.zero]) β (σw.getArg! 1) arr
+        (← mkEqRefl (σw.getArg! 1))
+  if σw.isAppOfArity ``Array 1 || σw.isAppOfArity ``Vector 2 then
+    let α := σw.getArg! 0
+    let f ← withLocalDeclD `s α fun s => do mkLambdaFVars #[s] (← packTerm l α s)
+    return ← mkAppM (if σw.isAppOfArity ``Array 1 then ``Array.map else ``Vector.map) #[f, a]
+  let some v ← structView? σ | throwError "lift: internal error, not a structure{indentExpr σ}"
+  let a' ← whnfStruct a
+  let comps ← if a'.isAppOfArity v.ctor.getAppFn.constName! (v.numParams + v.fields.size) then
+      pure <| (a'.getAppArgs[v.numParams:].toArray.zip v.proof).filterMap fun (c, p) =>
+        if p then none else some c
+    else v.dataFields.mapM (mkProjection a)
+  mkTuple (← comps.toList.mapM fun c => do
+    let t ← inferType c
+    if ← isObjType l t then return ← packTerm l t c
+    -- A value the lift represents, by its erasure (a `CertW` by its wire).
+    match ← (try some <$> reflectRep l t catch _ => pure none) with
+    | some r => repOf (← mkAppOptM ``Lift.erase #[none, none, l.lift, none, none, r, c])
+    | none => packTerm l t c)
+
+/-- The leaves of a packing: its components of object types. -/
+partial def tupleLeaves (e : Lean.Expr) : Array Lean.Expr :=
+  if e.isAppOfArity ``Prod.mk 4 then tupleLeaves (e.getArg! 2) ++ tupleLeaves (e.getArg! 3)
+  else #[e]
+
+/-- Explain why a structure type that is not packed cannot be. -/
+def checkStruct (l : Lang) (σ : Lean.Expr) : MetaM Unit := do
+  if ← isObjType l σ then return
+  let σ ← whnfR σ
+  let .const S _ := σ.getAppFn | return
+  unless (← isUserStruct S) && (← packTp? l σ).isNone do return
+  throwError "lift: the structure `{S}` cannot be represented as a product: its fields must \
+    be proofs, or data (object types, such structures, or types the lift represents) whose \
+    AST types depend on no other field{indentExpr σ}"
+
+/-- The AST type of a structure type `σ` (see `packTp?`) that the lift does
+not represent itself. -/
+def structTp? (l : Lang) (σ : Lean.Expr) : MetaM (Option Lean.Expr) := do
+  let some t ← packTp? l σ | return none
+  try discard <| reflectRep l σ; return none catch _ => return some t
+
 /-- How source values of type `σ` are represented: an object type `t` and a
-relation `M.V t → σ → Prop`. Equality for object types; otherwise the graph
-of the erasure. -/
+relation `M.V t → σ → Prop`. Equality for object types; the graph of the
+erasure for the lift's representations; the packing for structures. -/
 def relFor (l : Lang) (σ : Lean.Expr) : MetaM (Lean.Expr × Lean.Expr) := do
   if ← isObjType l σ then
     let t ← reflectTp l σ
     return (t, ← mkAppOptM ``Eq #[l.val t])
-  let s ← reflectRep l σ
+  if let some t ← structTp? l σ then
+    let R ← withLocalDeclD `v (l.val t) fun v => withLocalDeclD `a σ fun a => do
+      mkLambdaFVars #[v, a] (← mkEq v (← packTerm l σ a))
+    return (t, R)
+  let s ← try reflectRep l σ catch ex => do checkStruct l σ; throw ex
   let t ← whnf (← mkAppM ``Subtype.val #[← repData l s])
   let R ← withLocalDeclD `v (l.val t) fun v => withLocalDeclD `a σ fun a => do
     mkLambdaFVars #[v, a] (← mkEq v (← mkAppOptM ``Lift.erase #[none, none, l.lift, none, none, s, a]))
@@ -353,7 +583,7 @@ function of `y`, and the eraser, unfolded. -/
 def eraserForDep (l : Lang) (τ σ : Lean.Expr) : MetaM (Lean.Expr × Lean.Expr × Lean.Expr) := do
   let n := if let .lam n .. := σ then n else `y
   withLocalDeclD n τ fun y => do
-    let s ← reflectRep l (σ.beta #[y])
+    let s ← try reflectRep l (σ.beta #[y]) catch ex => do checkStruct l (σ.beta #[y]); throw ex
     let t ← repData l s
     if t.containsFVar y.fvarId! then
       throwError "lift: the AST type of{indentExpr (σ.beta #[y])}
@@ -427,6 +657,9 @@ structure Entry where
   /-- For a registered rule: the shape of its source. Its pattern is its
   conclusion, so `pattern` and `args` are unused. -/
   kind : Option RuleKind := none
+  /-- A value that is a call (`g e`, for a definition `g` lifted as `fun y => pure (g y)`):
+  certified by the call rule, with the rest of the source as its continuation. -/
+  call : Bool := false
 
 def Entry.head (e : Entry) : MetaM Name := do
   lambdaTelescope e.pattern fun _ body => do
@@ -644,14 +877,18 @@ def vecNatEntries (l : Lang) : Term.TermElabM (Array Entry) := do
     (h : i < n) => v.set i x h))
   let getE ← lambdaTelescope get fun xs _ => do
     let arg (j : Nat) := argFn l xs fun ys _ => return ys[j]!
+    let res ← lambdaTelescope get fun ys body => argFn l xs fun _ subst =>
+      return body.replaceFVars ys subst
     return { pattern := get, isValue := true, rule := ``ExprCert.vecGetNat
              args := [(`a, ← arg 0), (`n, ← arg 1), (`v, ← arg 2), (`i, ← arg 3),
-               (`hi, ← arg 4)] : Entry }
+               (`r, res)] : Entry }
   let setE ← lambdaTelescope set fun xs _ => do
     let arg (j : Nat) := argFn l xs fun ys _ => return ys[j]!
+    let res ← lambdaTelescope set fun ys body => argFn l xs fun _ subst =>
+      return body.replaceFVars ys subst
     return { pattern := set, isValue := true, rule := ``ExprCert.vecSetNat
              args := [(`a, ← arg 0), (`n, ← arg 1), (`v, ← arg 2), (`i, ← arg 3),
-               (`x, ← arg 4), (`hi, ← arg 5)] : Entry }
+               (`x, ← arg 4), (`r, res)] : Entry }
   return #[getE, setE]
 
 /-- The built-in entries for literals and builtins. Builtins and literal types
@@ -659,14 +896,6 @@ are written as functions of the language. -/
 def staticEntries (l : Lang) : Term.TermElabM (Array Entry) :=
   return (← litsEntries l) ++ (← bvsEntries l) ++ (← checkedEntries l) ++ (← dataEntries l) ++
     (← vecNatEntries l)
-
-/-- The elements of a vector literal `#v[x₁, …, xₖ]`, if `v` is one. -/
-def vecLitElems? (v : Lean.Expr) : Option (Array Lean.Expr) := do
-  guard (v.isAppOfArity ``Vector.mk 4)
-  let arr := v.getArg! 2
-  guard (arr.isAppOfArity ``List.toArray 2)
-  let (_, xs) ← arr.appArg!.listLit?
-  return xs.toArray
 
 /-- Vector literals of length `k`: `fun {α} (x₁ … xₖ : α) => #v[x₁, …, xₖ]`, by
 `vecLit k`. -/
@@ -753,21 +982,24 @@ def callEntry (l : Lang) (key inp out αo Ro : Lean.Expr) : MetaM Entry := do
              rule := ``ExprCert.app, tailRule := ``ExprCert.app_tail
              args := (`out, ← const out) :: common, tailArgs := common }
 
-/-- Calls to a pure definition `key` of one argument, or uses of a constant `key`: values,
-certified at the definition's value (`ExprCert.appPure`, `ExprCert.appConst`). -/
-def pureEntry (l : Lang) (key inp out : Lean.Expr) (isConst : Bool) : MetaM Entry := do
+/-- Uses of a definition `key` lifted as `fun y => pure (key y)` (or of a constant,
+`fun _ => pure key`): values `key x`, certified as calls (`ExprCert.app`, or
+`ExprCert.appLit` on `()` for a constant). -/
+def valueCallEntry (l : Lang) (key src inp out αo Ro : Lean.Expr) (isConst : Bool) :
+    MetaM Entry := do
+  let common := [(`src, src), (`αo, αo), (`Ro, Ro), (`out, out)]
   if isConst then
-    let g ← withLocalDeclD `u (mkConst ``Unit) fun u => mkLambdaFVars #[u] key
-    return { pattern := key, isValue := true, rule := ``ExprCert.appConst
-             args := [(`out, out), (`g, g)] }
+    return { pattern := key, isValue := true, call := true, rule := ``ExprCert.appLit
+             args := [(`tp, l.dataC ``DataTp.unit), (`c, mkConst ``Unit.unit),
+               (`y, mkConst ``Unit.unit)] ++ common }
   let .forallE n τ _ _ ← whnfR (← inferType key) | throwError "lift: not a function{indentExpr key}"
   withLocalDeclD n τ fun x => do
     let xs := #[x]
     let const (v : Lean.Expr) := argFn l xs fun _ _ => return v
-    return { pattern := ← mkLambdaFVars xs (mkApp key x), isValue := true
-             rule := ``ExprCert.appPure
-             args := [(`inp, ← const inp), (`out, ← const out), (`g, ← const key),
-               (`y, ← argFn l xs fun ys _ => return ys[0]!)] }
+    return { pattern := ← mkLambdaFVars xs (mkApp key x), isValue := true, call := true
+             rule := ``ExprCert.app
+             args := (`inp, ← const inp) :: (`y, ← argFn l xs fun ys _ => return ys[0]!) ::
+               (← common.mapM fun (n, v) => return (n, ← const v)) }
 
 
 /-! ## Traversal state -/
@@ -776,9 +1008,9 @@ def pureEntry (l : Lang) (key inp out : Lean.Expr) (isConst : Bool) : MetaM Entr
 structure FnInfo where
   src : Lean.Expr
   cert : Lean.Expr
-  /-- For a pure definition: the definition at its parameters, and whether it is a
-  constant. Its source is `fun y => pure (key y)`. -/
-  pureDef : Option (Lean.Expr × Bool) := none
+  /-- For a definition used as a value (`key e`): the definition at its parameters, and
+  whether it is a constant. Its source is `fun y => pure (key y)`. -/
+  value : Option (Lean.Expr × Bool) := none
 
 /-- A source variable with no AST variable of its own (a proof, a
 value paired with a proof): the atom representing it, and a proof that the registered
@@ -800,6 +1032,14 @@ structure Ctx where
   /-- Hypotheses from rule premises, about source variables. -/
   hyps : Array Lean.Expr := #[]
   ghosts : Array Ghost := #[]
+  /-- Source terms of structures (and AST terms bound for packings) with an atom whose
+  value is, definitionally, their packing. -/
+  reps : Array (Lean.Expr × Lean.Expr) := #[]
+  /-- Set while binding a value only the AST needs (a packing): the binding is recorded
+  in `reps`, and the source is left as it is. -/
+  astOnly : Bool := false
+  /-- The heads of the source types the lift represents itself (`CertW`): never packed. -/
+  repHeads : Array Name := #[]
   fns : Array FnInfo := #[]
   /-- Entries, by head symbol. -/
   table : Std.HashMap Name (Array Entry)
@@ -845,6 +1085,163 @@ def withAtom (x : Lean.Expr) (k : M α) : M α :=
 def isObj (ty : Lean.Expr) : M Bool := do
   return isValType ty || (← isObjType (← read).lang ty)
 
+/-- The type of `v`, if it is a structure represented by its packing. -/
+def structTpOf? (v : Lean.Expr) : M (Option Lean.Expr) := do
+  let σ ← instantiateMVars (← inferType v)
+  -- Cheap tests first: this runs on every `let`, operand and rule argument.
+  if isValType σ then return none
+  let σ ← whnfR σ
+  let .const S _ := σ.getAppFn | return none
+  let repHeads := (← read).repHeads
+  if repHeads.contains S then return none
+  unless (← isUserStruct S) || S == ``Array || S == ``Vector do return none
+  -- Pairs, arrays and vectors only hold structures if one occurs in their type.
+  if S == ``Prod || S == ``Array || S == ``Vector then
+    let env ← getEnv
+    let user := σ.foldConsts false fun c acc => acc || (c != ``Prod && !repHeads.contains c &&
+      isStructure env c && !isClass env c &&
+      match env.getModuleIdxFor? c with
+      | some idx => ![`Init, `Std, `Lean].contains env.header.moduleNames[idx.toNat]!.getRoot
+      | none => true)
+    unless user do return none
+  if ← isObj σ then return none
+  structTp? (← read).lang σ
+
+/-- The structure and field a projection `s.f` reads. -/
+def projOf? (t : Lean.Expr) : MetaM (Option (Lean.Expr × Name)) := do
+  if let .proj S i s := t then return some (s, (getStructureFields (← getEnv) S)[i]!)
+  let some f := t.getAppFn.constName? | return none
+  let some info ← getProjectionFnInfo? f | return none
+  unless t.getAppNumArgs == info.numParams + 1 do return none
+  let S := (← getConstInfoCtor info.ctorName).induct
+  return some (t.appArg!, (getStructureFields (← getEnv) S)[info.i]!)
+
+/-- The atom recorded in `reps` for the term `t`: syntactically, or up to how its
+types are spelled (`BitVec 32` or `M.V (.int 32)`). -/
+def findRep? (t : Lean.Expr) : M (Option Lean.Expr) := do
+  let reps := (← read).reps
+  if let some (_, y) := reps.find? (·.1 == t) then return some y
+  -- All unit values are `()`, by eta, however they are written.
+  let isUnit (e : Lean.Expr) := e.isConstOf ``Unit.unit || e.isAppOfArity ``PUnit.unit 0 ||
+    e.isConstOf ``PUnit.unit
+  if isUnit t then
+    if let some (_, y) := reps.find? (isUnit ·.1) then return some y
+  -- Pairs and projections by their components: their types follow, however spelled
+  -- (`ctx.W` or `(model P).V (.base .wire)`).
+  let comps (e : Lean.Expr) : Option (Array Lean.Expr) :=
+    if e.isAppOfArity ``Prod.mk 4 then some #[e.getArg! 2, e.getArg! 3]
+    else if e.isAppOfArity ``Prod.fst 3 || e.isAppOfArity ``Prod.snd 3 then some #[e.appArg!]
+    else none
+  for (k, y) in reps.reverse do
+    unless k.getAppFn.constName? == t.getAppFn.constName? && k.getAppNumArgs == t.getAppNumArgs do
+      continue
+    if let (some ck, some ct) := (comps k, comps t) then
+      if ck == ct then return some y
+      continue
+    if ← withNewMCtxDepth (withReducible (isDefEq k t)) then return some y
+  return none
+
+/-- The AST term `P` with every pair and projection in it that has an atom
+replaced by the atom, bottom-up. -/
+partial def lookupRep (P : Lean.Expr) : M Lean.Expr := do
+  let P := collapse P
+  let P ← if P.isAppOfArity ``Prod.mk 4 then
+      pure <| collapse (mkApp2 P.appFn!.appFn! (← lookupRep (P.getArg! 2)) (← lookupRep (P.getArg! 3)))
+    else if P.isAppOfArity ``Prod.fst 3 || P.isAppOfArity ``Prod.snd 3 then
+      pure <| mkApp P.appFn! (← lookupRep P.appArg!)
+    else pure P
+  return (← findRep? P).getD P
+
+/-- The lift's representation of the value `s`, if it has one and something
+packed (a structure's field) may be it. -/
+def liftRepOf? (s : Lean.Expr) : M (Option Lean.Expr) := do
+  if (← read).reps.isEmpty then return none
+  let σ ← instantiateMVars (← inferType s)
+  if (← isProp σ) || (← isObj σ) then return none
+  try some <$> reflectRep (← read).lang σ catch _ => pure none
+
+mutual
+/-- `t` is the erasure (`s.val`) of the value `s` the lift represents: `s`'s AST term. -/
+partial def erasureOf? (t s : Lean.Expr) : M (Option Lean.Expr) := do
+  let some r ← liftRepOf? s | return none
+  let e ← repOf (← mkAppOptM ``Lift.erase #[none, none, (← read).lang.lift, none, none, r, s])
+  unless e == t do return none
+  astOf s
+
+/-- The AST term (an atom, or a tuple or projections of atoms) whose value is,
+definitionally, the packing of the source term `t`: for a structure known
+through `reps`, a field of one, or a constructor application of such terms. -/
+partial def astOf (t : Lean.Expr) : M (Option Lean.Expr) := do
+  let t := (← instantiateMVars t).consumeMData
+  if ← isAtom t then return t
+  if let some y ← findRep? t then return y
+  let t' ← whnfStruct t
+  if t' != t then return ← astOf t'
+  let l := (← read).lang
+  if let some (s, f) ← projOf? t then
+    let some _ ← structTpOf? s | return ← erasureOf? t s
+    let some v ← structView? (← inferType s) | return none
+    let some j := v.dataFields.idxOf? f | return none
+    let some P ← astOf s | return none
+    return some (← lookupRep (← components P v.dataFields.size)[j]!)
+  let σ ← instantiateMVars (← inferType t)
+  let some _ ← structTpOf? t | return none
+  let some v ← structView? σ | return none
+  unless t.isAppOfArity v.ctor.getAppFn.constName! (v.numParams + v.fields.size) do return none
+  let mut cs := #[]
+  for c in t.getAppArgs[v.numParams:].toArray, isProof in v.proof do
+    if isProof then continue
+    let some P ← astOf c | return none
+    cs := cs.push P
+  discard <| pure l
+  lookupRep (← mkTuple cs.toList)
+end
+
+/-- Whether `e` is built from atoms by pairs and projections: an AST value
+to bind, not a source term. -/
+partial def isAstTerm (e : Lean.Expr) : M Bool := do
+  if ← isAtom e then return true
+  if e.isAppOfArity ``Prod.mk 4 then
+    return (← isAstTerm (e.getArg! 2)) && (← isAstTerm (e.getArg! 3))
+  if e.isAppOfArity ``Prod.fst 3 || e.isAppOfArity ``Prod.snd 3 then return ← isAstTerm e.appArg!
+  return e.isConstOf ``Unit.unit || e.isAppOfArity ``PUnit.unit 0
+
+/-- A packing (a tuple of source terms), with every term known through `reps`
+replaced by its AST term, collapsed, and with a proof that they are equal where
+that is not by definition: a ghost's erasure (`w.val`, for a `CertW` an
+operation returned) is its representative by the ghost's proof only. -/
+partial def normPackP (e : Lean.Expr) : M (Lean.Expr × Option Lean.Expr) := do
+  let e ← whnfStruct e
+  if e.isAppOfArity ``Prod.mk 4 then
+    let (a, pa) ← normPackP (e.getArg! 2)
+    let (b, pb) ← normPackP (e.getArg! 3)
+    let pair := e.appFn!.appFn!
+    let pf ← if pa.isNone && pb.isNone then pure none else
+      let pa ← match pa with | some p => pure p | none => mkEqRefl a
+      let pb ← match pb with | some p => pure p | none => mkEqRefl b
+      pure (some (← mkAppM ``congr #[← mkAppM ``congrArg #[pair, pa], pb]))
+    return (← lookupRep (mkApp2 pair a b), pf)
+  if let some P ← astOf e then return (P, none)
+  -- The packing of an array or vector (`xs.map f`) is the atom packing `xs`.
+  if e.isAppOfArity ``Array.map 4 || e.isAppOfArity ``Vector.map 5 then
+    if let some P ← astOf e.appArg! then
+      -- A literal's atom is the literal of the packings: `vector_map_lit` relates them.
+      if e.isAppOfArity ``Vector.map 5 then
+        let T ← whnfStruct e.appArg!
+        if T.isAppOfArity ``Vector.mk 4 && (vecLitElems? T).isSome then
+          let l := (T.getArg! 2).appArg!
+          let pf ← mkAppOptM ``vector_map_lit #[none, none, none, e.getArg! 3, l, T.getArg! 3]
+          return (P, some (← mkEqSymm pf))
+      return (P, none)
+  if let some (s, _) ← projOf? e then
+    if let some g := (← read).ghosts.find? (·.var == s) then
+      let fty ← whnf (← inferType g.proof)
+      if fty.isAppOfArity ``Eq 3 && (← repOf fty.appArg!) == e then return (g.rep, some g.proof)
+  return (e, none)
+
+/-- `normPackP` without the proof. -/
+def normPack (e : Lean.Expr) : M Lean.Expr := return (← normPackP e).1
+
 /-- Move to a larger heap: every function certificate is moved along. -/
 def withHeap (h' hle : Lean.Expr) (k : M α) : M α := do
   let fns ← (← read).fns.mapM fun i => do
@@ -855,10 +1252,10 @@ def withHeap (h' hle : Lean.Expr) (k : M α) : M α := do
 def entriesFor (f : Lean.Expr) : M (Array Entry) := do
   let c ← read
   let calls ← c.fns.filterMapM fun i => do
-    if let some (key, isConst) := i.pureDef then
+    if let some (key, isConst) := i.value then
       unless key.getAppFn == f do return none
       let as := (← instantiateMVars (← inferType i.cert)).getAppArgs
-      return some (← pureEntry c.lang key as[8]! as[9]! isConst)
+      return some (← valueCallEntry c.lang key i.src as[8]! as[9]! as[11]! as[15]! isConst)
     if i.src.getAppFn == f then
       let ty ← instantiateMVars (← inferType i.cert)
       unless ty.isAppOfArity ``FnCert 17 do return none
@@ -869,6 +1266,41 @@ def entriesFor (f : Lean.Expr) : M (Array Entry) := do
     | some n => c.table.getD n #[]
     | none => #[]
   return calls ++ static
+
+/-- The structure value, read by the projections of `t`, that no atom packs: the
+innermost one. -/
+partial def structRoot? (t : Lean.Expr) : M (Option Lean.Expr) := do
+  let some (s, _) ← projOf? (← whnfStruct t) | return none
+  let some _ ← structTpOf? s | return none
+  if (← astOf s).isSome then return none
+  return (← structRoot? s).getD s
+
+/-- For a structure value that no atom packs yet: what to bind first. A
+source term among its fields (`true`: bind in the source), or else the AST
+tuple of its packing (`false`: bind for the AST only). -/
+def packBind? (v : Lean.Expr) : M (Option (Lean.Expr × Bool)) := do
+  let some _ ← structTpOf? v |
+    -- A value the lift represents, read off a packed structure (`a.w`): its AST term.
+    let some r ← liftRepOf? v | return none
+    let N ← normPack (← repOf (← mkAppOptM ``Lift.erase #[none, none, (← read).lang.lift, none, none, r, v]))
+    if (← isAtom N) || !(← isAstTerm N) then return none
+    return some (N, false)
+  let l := (← read).lang
+  if let some P ← astOf v then
+    if ← isAtom P then return none
+  let N ← normPack (← packTerm l (← instantiateMVars (← inferType v)) v)
+  if ← isAtom N then return none
+  -- A structure nothing packs (a call's result) is bound itself, as it is in the source.
+  -- A structure's constructor application is packed by its fields; any other value with an
+  -- entry (a call, an array or vector builtin, a vector literal) is bound as it is.
+  let byFields := (← isConstructorApp v) && (← structView? (← inferType v)).isSome
+  if (← astOf v).isNone && !byFields && ((vecLitElems? v).isSome ||
+      !((← entriesFor v.getAppFn).filter (·.isValue)).isEmpty) then
+    return some (v, true)
+  for leaf in tupleLeaves N do
+    unless ← isAstTerm leaf do
+      return some ((← structRoot? leaf).getD leaf, true)
+  return some (N, false)
 
 /-- Set the arguments every certificate rule shares: the context, and the
 result type when the rule states it. -/
@@ -959,6 +1391,50 @@ def substEq (d : Lean.Expr) : M (Option (Lean.Expr × Lean.Expr)) := do
   unless v.isFVar && y.isFVar && v != y && (← isAtom v) do return none
   return some (v, y)
 
+/-- A premise `v = pack y` between an atom `v` and a structure variable `y`
+not yet represented: `v`, `y` and the packing. -/
+def substPack (d : Lean.Expr) (pending : Array Lean.Expr) :
+    M (Option (Lean.Expr × Lean.Expr × Lean.Expr)) := do
+  let d ← whnfR d
+  unless d.isAppOfArity ``Eq 3 do return none
+  let v := d.appFn!.appArg!.consumeMData
+  unless v.isFVar && (← isAtom v) do return none
+  let l := (← read).lang
+  for y in pending do
+    let some _ ← structTpOf? y | continue
+    let σ ← inferType y
+    let packed ← packTerm l σ y
+    unless ← isDefEq d.appArg! packed do continue
+    return some (v, y, packed)
+  return none
+
+/-- A premise `a = t` of the current rule, between a source variable `a` it binds and a
+source term `t`. -/
+def substSrc (d : Lean.Expr) (fresh : Array Lean.Expr) : M (Option (Lean.Expr × Lean.Expr)) := do
+  let d ← whnfR d
+  unless d.isAppOfArity ``Eq 3 do return none
+  let a := d.appFn!.appArg!.consumeMData
+  let t := d.appArg!.consumeMData
+  unless a.isFVar && fresh.contains a && !t.isFVar && !t.containsFVar a.fvarId! do return none
+  if isValType (← inferType a) then return none
+  return some (a, t)
+
+/-- A premise `v = t` of the current rule, between an AST variable `v` it binds and a
+source term `t` of an object type that is no other binder's (a call's value): `v`, `t`
+and `t` as its own packing. -/
+def substVal (d : Lean.Expr) (pending fresh : Array Lean.Expr) :
+    M (Option (Lean.Expr × Lean.Expr × Lean.Expr)) := do
+  let d ← whnfR d
+  unless d.isAppOfArity ``Eq 3 do return none
+  let v := d.appFn!.appArg!.consumeMData
+  let t := d.appArg!.consumeMData
+  unless v.isFVar && fresh.contains v && (← isAtom v) && !t.isFVar do return none
+  unless isValType (← inferType v) do return none
+  if t.containsFVar v.fvarId! || pending.any (fun g => g.isFVar && t.containsFVar g.fvarId!) then
+    return none
+  unless ← isObj (← inferType t) do return none
+  return some (v, t, t)
+
 /-- `Eq.ndrec p h : motive y`, for `p : motive v` and `h : v = y`, assigning
 the AST holes of `motive v` from `p` (which `mkAppM` would not). -/
 def mkNdrec (v y motive p h : Lean.Expr) : MetaM Lean.Expr := do
@@ -993,9 +1469,10 @@ def represent (goal : Lean.Expr) : M (Except Lean.Expr Lean.Expr) := do
   let goal ← whnfR goal
   if goal.isAppOfArity ``Eq 3 then
     let xm := goal.appFn!.appArg!
-    let r ← repOf goal.appArg!
+    -- A packing, or a term known through `reps`, is its atom.
+    let (r, pf?) ← normPackP (← repOf goal.appArg!)
     if ← isAtom r then
-      if ← isDefEq xm r then return .ok (← mkEqRefl r)
+      if ← isDefEq xm r then return .ok (← match pf? with | some p => pure p | none => mkEqRefl r)
     else if !r.hasFVar then
       -- A closed value (`()`): any atom equal to it represents it.
       for a in c.atoms.reverse do
@@ -1015,11 +1492,36 @@ def builtinSucceeds (ty : Lean.Expr) : MetaM Lean.Expr := do
   if ← withConfig (fun c => { c with zetaDelta := true }) (isDefEq ty.appFn!.appArg! ty.appArg!) then
     return ← mkEqRefl ty.appArg!
   for n in [``Builtin.denote_arrGet, ``Builtin.denote_vecGet, ``Builtin.denote_arrSet,
-      ``Builtin.denote_vecSet, ``Builtin.denote_arith] do
+      ``Builtin.denote_vecSet, ``Builtin.denote_arith, ``Builtin.denote_arrGet_map,
+      ``Builtin.denote_arrSet_map, ``Builtin.denote_arrPush_map, ``Builtin.denote_arrLen_map,
+      ``Builtin.denote_arrEmpty_map, ``Builtin.denote_vecGet_map, ``Builtin.denote_vecSet_map] do
     let saved ← saveState
     let c ← mkConstWithFreshMVarLevels n
     let (args, _, concl) ← forallMetaTelescopeReducing (← inferType c)
-    if ← withConfig (fun c => { c with zetaDelta := true }) (isDefEq concl ty) then
+    -- The arguments first (they determine a packing's `f`), or else the result first (it
+    -- determines what a packed operand hides: `x` in `f x`).
+    let unify : MetaM Bool := withConfig (fun c => { c with zetaDelta := true }) do
+      let saved ← saveState
+      if ← isDefEq concl ty then return true
+      saved.restore
+      -- The builtin (and so the AST types) before the result, whose packing function's
+      -- type `β → M.V a` only unifies once `a` is known.
+      let lc := concl.appFn!.appArg!
+      let lt := ty.appFn!.appArg!
+      if lc.isAppOfArity ``Builtin.denote 6 && lt.isAppOfArity ``Builtin.denote 6 then
+        unless (← isDefEq (lc.getArg! 1) (lt.getArg! 1)) && (← isDefEq (lc.getArg! 4) (lt.getArg! 4)) do
+          return false
+        -- Then each argument that unifies on its own (an index), skipping the others.
+        let mut ac := lc.getArg! 5
+        let mut aT := lt.getArg! 5
+        while ac.isAppOf ``HList.cons && aT.isAppOf ``HList.cons do
+          let n := ac.getAppNumArgs
+          let s ← saveState
+          unless ← isDefEq (ac.getArg! (n - 2)) (aT.getArg! (aT.getAppNumArgs - 2)) do s.restore
+          ac := ac.appArg!
+          aT := aT.appArg!
+      pure ((← isDefEq concl.appArg! ty.appArg!) && (← isDefEq concl ty))
+    if ← unify then
       let p ← instantiateMVars (mkAppN c args)
       unless p.hasExprMVar do return p
     saved.restore
@@ -1072,8 +1574,18 @@ partial def trComp (s γ o R : Lean.Expr) : M Lean.Expr := do
   if let .letE n ty v b nd := s then
     if v.isLambda && (← isFree (← inferType (← etaExpand v)).getForallBody) then
       return ← trJoin n ty v b s γ o R
+    let obj ← isObj ty
+    -- A structure is substituted once its fields are atoms, so they are
+    -- computed once and its projections cost nothing.
+    if !obj then if let some _ ← structTpOf? v then
+      let l := (← read).lang
+      let T ← normPack (← packTerm l ty v)
+      for leaf in tupleLeaves T do
+        if (← isAstTerm leaf) || !(v.find? (· == leaf)).isSome then continue
+        return ← bindValue leaf (fun y => .letE n ty (v.replace fun e => if e == leaf then some y else none) b nd) γ o R
+      return ← trComp (b.instantiate1 v) γ o R
     -- Atoms, and values that are not AST values (proofs), are substituted.
-    if (← isAtom v) || !(← isObj ty) then
+    if (← isAtom v) || !obj then
       return ← trComp (b.instantiate1 v) γ o R
     -- The `let` stays until its value is a variable, so the value is bound once
     -- even when its own operands must be bound first.
@@ -1086,12 +1598,19 @@ partial def trComp (s γ o R : Lean.Expr) : M Lean.Expr := do
       return ← trStep v (fun v' => mkAppN f (as.set! 3 v')) γ o R
     let obj ← isObj (← inferType v)
     if obj && !(← isAtom v) then return ← bindValue v (mkAppN f <| as.set! 3 ·) γ o R
+    if !obj then
+      if let some (t, inSrc) ← packBind? v then
+        if !inSrc then return ← bindAst t s γ o R
+        return ← bindValue t (fun y => mkAppN f <| as.set! 3 (v.replace fun e => if e == t then some y else none)) γ o R
     let r ← RuleInst.new ``ExprCert.ret
     setBase r γ o R
     r.set `a v
     concludeIn r γ o R
-    unless obj do
-      match ← represent (← instantiateMVars (← inferType (← r.arg `hR))) with
+    -- A relation that is not an equation (a postcondition `a = g y ∧ …`) is left to
+    -- `discharge`, which splits it.
+    let hRty ← instantiateMVars (← inferType (← r.arg `hR))
+    if !obj && (← whnfR hRty).isAppOfArity ``Eq 3 then
+      match ← represent hRty with
       | .ok p => r.set `hR p
       | .error t =>
         let swap (y : Lean.Expr) := mkAppN f <| as.set! 3 (v.replace fun e => if e == t then some y else none)
@@ -1115,6 +1634,9 @@ partial def trStep (v : Lean.Expr) (rebuild : Lean.Expr → Lean.Expr) (γ o R :
   let a := v.appArg!
   let withA (y : Lean.Expr) := rebuild (mkApp v.appFn! y)
   if (← isObj (← inferType a)) && !(← isAtom a) then return ← bindValue a withA γ o R
+  if let some (t, inSrc) ← packBind? a then
+    if !inSrc then return ← bindAst t (rebuild v) γ o R
+    return ← bindValue t (fun y => withA (a.replace fun e => if e == t then some y else none)) γ o R
   let r ← RuleInst.new
     (if v.isAppOf ``ForInStep.yield then ``ExprCert.yield else ``ExprCert.done)
   setBase r γ o R
@@ -1156,6 +1678,20 @@ it. -/
 partial def bindValue (v : Lean.Expr) (rebuild : Lean.Expr → Lean.Expr) (γ o R : Lean.Expr) :
     M Lean.Expr := do
   let v := v.consumeMData
+  -- A field of a structure: of one built in the source, or one with an atom packing it.
+  let v' ← match ← (if (← read).reps.isEmpty then pure none else astOf v) with
+    | some P => pure P
+    | none => whnfStruct v
+  if v' != v then
+    if ← isAtom v' then return ← trComp (rebuild v') γ o R
+    return ← bindValue v' rebuild γ o R
+  -- A field of a structure nothing packs yet (a call's result): the structure first, as
+  -- a value the rest of the source then uses.
+  if let some root ← structRoot? v then
+    let v ← whnfStruct v
+    let swap (r : Lean.Expr) := rebuild (v.replace fun e => if e == root then some r else none)
+    for e in (← entriesFor root.getAppFn).filter (·.isValue) do
+      if let some p ← applyEntry e root swap none γ o R then return p
   let mut entries := (← entriesFor v.getAppFn).filter (·.isValue)
   if let some xs := vecLitElems? v then
     entries := entries.push (← vecLitEntry (← read).lang xs.size)
@@ -1163,6 +1699,14 @@ partial def bindValue (v : Lean.Expr) (rebuild : Lean.Expr → Lean.Expr) (γ o 
     if let some p ← applyEntry e v rebuild none γ o R then return p
   noMatch entries v
   unsupported "value" v
+
+/-- Bind the AST term `t` (a packing) for the AST only, recording it in `reps`, and
+continue with the source `src` unchanged. -/
+partial def bindAst (t src : Lean.Expr) (γ o R : Lean.Expr) : M Lean.Expr := do
+  -- Every part already bound is its atom: the source is not rebuilt, so a binding
+  -- must make progress through `reps`.
+  let t ← lookupRep t
+  withReader (fun c => { c with astOnly := true }) (bindValue t (fun _ => src) γ o R)
 
 /-- Apply a table entry to the source term `x`, or fail to match. -/
 partial def applyEntry (e : Entry) (x : Lean.Expr) (rebuild : Lean.Expr → Lean.Expr)
@@ -1174,9 +1718,15 @@ partial def applyEntry (e : Entry) (x : Lean.Expr) (rebuild : Lean.Expr → Lean
   -- Operands that are not variables are bound first, one at a time.
   for i in 0...<vals.size do
     let ty ← instantiateMVars (← inferType ms[i]!)
-    if (← isObjType (← read).lang ty) && !(← isAtom vals[i]!) then
-      let swap (y : Lean.Expr) := rebuild (e.pattern.beta (vals.set! i y))
-      return some (← bindValue vals[i]! swap γ o R)
+    if ← isObjType (← read).lang ty then
+      unless ← isAtom vals[i]! do
+        let swap (y : Lean.Expr) := rebuild (e.pattern.beta (vals.set! i y))
+        return some (← bindValue vals[i]! swap γ o R)
+    else if let some (t, inSrc) ← packBind? vals[i]! then
+      if !inSrc then return some (← bindAst t (rebuild x) γ o R)
+      let swap (y : Lean.Expr) := rebuild (e.pattern.beta
+        (vals.set! i (vals[i]!.replace fun e => if e == t then some y else none)))
+      return some (← bindValue t swap γ o R)
   let (rule, args) ← match e.isValue, cont with
     | false, none =>
       let some r := e.tailRule | throwError "lift: `{e.rule}` has no tail-position variant"
@@ -1192,18 +1742,47 @@ partial def applyEntry (e : Entry) (x : Lean.Expr) (rebuild : Lean.Expr → Lean
         return (← instantiateMVars (f.beta xs)).containsFVar xs[i].fvarId!
       return false
   let argVals ← vals.mapIdxM fun i v => do
-    if (← inferType v).isType && used[i]! then reflectTp (← read).lang v else pure v
+    if (← inferType v).isType && used[i]! then reflectOrPack (← read).lang v else pure v
+  -- Packed operands (structures, arrays of them) are their atoms, and a packed result is
+  -- the packing of the source's: the builtin computes on packings.
+  let packedOp ← vals.mapM fun v => do
+    if (← inferType v).isType then return false
+    return (← structTpOf? v).isSome
+  let builtinRule := [``ExprCert.builtin, ``ExprCert.vecGetNat, ``ExprCert.vecSetNat].contains rule
+  let packedRes := builtinRule && (← structTpOf? x).isSome
+  let packed := builtinRule && (packedRes || packedOp.any id)
+  let argVals ← if !packed then pure argVals else
+    argVals.mapIdxM fun i v => do
+      if !packedOp[i]! then return v
+      let P ← match ← astOf v with
+        | some P => pure P
+        | none => normPack (← packTerm (← read).lang (← instantiateMVars (← inferType v)) v)
+      unless ← isAtom P do throwError "lift: internal error, no atom packs{indentExpr v}"
+      return P
   for (n, f) in args do
+    if packed && n == `r then continue
     r.set n (f.beta argVals)
     r.synthInstances
-  if e.isValue then r.set `t (rebuild x)
+  if packed then
+    r.set `r (← if packedRes then packTerm (← read).lang (← instantiateMVars (← inferType x)) x
+      else pure x)
+  if e.call then
+    -- The rest of the source, as it is: `pure (g e) >>= fun _ => rest` is `rest`.
+    let .forallE n d _ _ ← whnfR (← instantiateMVars (← inferType (← r.arg `tk))) |
+      throwError "lift: internal error, `{rule}` has no continuation"
+    r.set `tk (← withLocalDeclD n d fun a => mkLambdaFVars #[a] (rebuild x))
+  else if e.isValue then r.set `t (rebuild x)
   concludeIn r γ o R
   -- The conclusion's source must be the source.
   let .app _ src := r.concl | unreachable!
   unless ← matchDefEq src (rebuild x) do
     throwError "lift: `{rule}` does not match the source{indentExpr (rebuild x)}"
   setRels r
-  if e.isValue then return some (← bindLet r x rebuild γ o R)
+  -- A packed result is recorded for the source value, which stays in the source.
+  if packedRes then
+    return some (← withReader (fun c => { c with astOnly := true })
+      (bindLet r x (fun _ => rebuild x) γ o R (val := some (← instantiateMVars (← r.arg `r)))))
+  if e.isValue && !e.call then return some (← bindLet r x rebuild γ o R)
   discharge r
   return some (← r.finish)
 
@@ -1211,15 +1790,21 @@ partial def applyEntry (e : Entry) (x : Lean.Expr) (rebuild : Lean.Expr → Lean
 source's proofs about it (an array's size) stay valid, and certify the rest
 at it: its premise `hk` is proved under the `let`. -/
 partial def bindLet (r : RuleInst) (x : Lean.Expr) (rebuild : Lean.Expr → Lean.Expr)
-    (γ o R : Lean.Expr) : M Lean.Expr := do
+    (γ o R : Lean.Expr) (val : Option Lean.Expr := none) : M Lean.Expr := do
   discharge r (skip := #[`hk])
   let k ← r.arg `k
   let .forallE kn dom _ _ ← whnfR (← instantiateMVars (← inferType k)) |
     throwError "lift: internal error, `{r.name}` has no continuation"
   -- Named after the source's `let`, if the value is one.
   let n := if let .letE n .. := rebuild x then n else `x
-  withLetDecl n (← inferType x) x fun y => do
-    let p ← withAtom y (trComp (rebuild y) γ o R)
+  -- The AST's value: the source's, or its packing for a packed result (`val`).
+  let v := val.getD x
+  withLetDecl n (← inferType v) v fun y => do
+    let reg := (← read).astOnly
+    let reps0 := (← read).reps
+    let reps := if reg then reps0.push (x.consumeMData, y) else reps0
+    let p ← withReader (fun c => { c with astOnly := false, reps })
+      (withAtom y (trComp (rebuild y) γ o R))
     let e := (← instantiateMVars (← inferType p)).getArg! 11
     unless ← isDefEq k (.lam kn dom (e.abstract #[y]) .default) do
       throwError "lift: internal error, cannot close the continuation of `{r.name}`"
@@ -1333,11 +1918,18 @@ partial def applyRule (rule : Name) (kind : RuleKind) (x : Lean.Expr)
   for (_, m, _) in r.args do
     let v ← instantiateMVars m
     if v.hasExprMVar then continue
-    if (← isObjType l (← instantiateMVars (← inferType m))) && !(← isAtom v) then
-      unless (x.find? (· == v)).isSome do
-        throwError "lift: cannot bind the operand{indentExpr v}\nof `{rule}`"
-      let swap (y : Lean.Expr) := rebuild (x.replace fun t => if t == v then some y else none)
-      return some (← bindValue v swap γ o R)
+    if ← isObjType l (← instantiateMVars (← inferType m)) then
+      unless ← isAtom v do
+        unless (x.find? (· == v)).isSome do
+          throwError "lift: cannot bind the operand{indentExpr v}\nof `{rule}`"
+        let swap (y : Lean.Expr) := rebuild (x.replace fun t => if t == v then some y else none)
+        return some (← bindValue v swap γ o R)
+    else if let some (t, inSrc) ← packBind? v then
+      if !inSrc then return some (← bindAst t (rebuild x) γ o R)
+      unless (x.find? (· == t)).isSome do
+        throwError "lift: cannot bind{indentExpr t}\nfor the operand{indentExpr v}\nof `{rule}`"
+      let swap (y : Lean.Expr) := rebuild (x.replace fun e => if e == t then some y else none)
+      return some (← bindValue t swap γ o R)
   setRels r
   if kind == .value then return some (← bindLet r x rebuild γ o R)
   discharge r
@@ -1387,8 +1979,8 @@ relation between an AST value and a source term. Binders are AST variables
 between an atom and a variable is substituted. `unfold` rewrites the source
 at the leaf (a definition's body for its name). -/
 partial def premise (ty : Lean.Expr) (unfold : Lean.Expr → Lean.Expr := id)
-    (pending : Array Lean.Expr := #[]) (rename : Name → Option Name := fun _ => none) :
-    M Lean.Expr := do
+    (pending : Array Lean.Expr := #[]) (rename : Name → Option Name := fun _ => none)
+    (fresh : Array Lean.Expr := #[]) : M Lean.Expr := do
   match ty with
   | .forallE n d b _ =>
     if ← isEmptyType d then
@@ -1396,17 +1988,41 @@ partial def premise (ty : Lean.Expr) (unfold : Lean.Expr → Lean.Expr := id)
     let n := (rename n).getD ((sourceBinder b).getD n)
     withLocalDeclD n d fun x => do
       let rest := b.instantiate1 x
+      let fresh := fresh.push x
       if ← isProp d then
+        -- A conjunction is its conjuncts, in order.
+        let dw ← whnfR d
+        if dw.isAppOfArity ``And 2 && !rest.containsFVar x.fvarId! then
+          let (p, q) := (dw.appFn!.appArg!, dw.appArg!)
+          let split := Lean.mkForall `h .default p (Lean.mkForall `h .default q rest)
+          let P ← premise split unfold pending rename fresh
+          return ← mkLambdaFVars #[x]
+            (mkApp2 P (mkApp3 (mkConst ``And.left) p q x) (mkApp3 (mkConst ``And.right) p q x))
         if let some (v, y) ← substEq d then
-          let p ← premise (rest.replaceFVar y v) unfold (pending.erase y) rename
+          let p ← premise (rest.replaceFVar y v) unfold (pending.erase y) rename fresh
           let motive ← mkLambdaFVars #[y] rest
           return ← mkLambdaFVars #[x] (← mkNdrec v y motive p x)
+        -- A source variable equal to a source term (a call's result, `a = g e`) is that
+        -- term: substituting a variable keeps the rest well-typed.
+        if let some (a, t) ← substSrc d fresh then
+          let p ← premise (rest.replaceFVar a t) unfold
+            (pending.map fun e => e.replaceFVar a t) rename fresh
+          let α ← inferType a
+          let hsym := mkApp4 (mkConst ``Eq.symm [← getLevel α]) α a t x
+          return ← mkLambdaFVars #[x] (← mkNdrec t a (← mkLambdaFVars #[a] rest) p hsym)
+        -- An AST variable equal to the packing of a source term (a structure, or a call's
+        -- value) is bound to it.
+        let rep? ← match ← substPack d pending with
+          | some r => pure (some r)
+          | none => substVal d pending fresh
+        if let some (v, a, packed) := rep? then
+          return ← mkLambdaFVars #[x] (← bindRepAt v a packed x rest unfold pending rename fresh)
         let p ← withReader (fun c => { c with hyps := c.hyps.push x })
-          (premise rest unfold pending rename)
+          (premise rest unfold pending rename fresh)
         return ← mkLambdaFVars #[x] p
       if ← isObj d then
-        return ← mkLambdaFVars #[x] (← withAtom x (premise rest unfold pending rename))
-      mkLambdaFVars #[x] (← premise rest unfold (pending.push x) rename)
+        return ← mkLambdaFVars #[x] (← withAtom x (premise rest unfold pending rename fresh))
+      mkLambdaFVars #[x] (← premise rest unfold (pending.push x) rename fresh)
   | _ =>
     -- The source is unfolded first, so ghosts' projections in it are seen.
     let ty ← instantiateMVars ty
@@ -1438,6 +2054,28 @@ partial def premise (ty : Lean.Expr) (unfold : Lean.Expr → Lean.Expr := id)
             return ← mkNdrec lhs rhs motive q p
       premise ty unfold pending[1:] rename
 
+/-- Certify `rest` (under the hypothesis `hv : v = packed`, `packed` the packing of the
+source term `a`) with the AST variable `v` bound to `packed`: `a`'s fields are then the
+atom's projections definitionally, so the source's proofs about them hold as they are. -/
+partial def bindRepAt (v a packed hv rest : Lean.Expr) (unfold : Lean.Expr → Lean.Expr)
+    (pending : Array Lean.Expr) (rename : Name → Option Name) (fresh : Array Lean.Expr) :
+    M Lean.Expr := do
+  let p ← withLetDecl `y (← inferType v) packed fun y => do
+    let rest' := rest.replaceFVar v y
+    let p ← withAtom y <| withReader (fun c => { c with reps := c.reps.push (a, y) })
+      (premise rest' unfold (pending.erase a) rename fresh)
+    -- Fix the AST holes at the variable `v`, before it is replaced by its value: a
+    -- `let` variable is no pattern for unification.
+    let pty ← instantiateMVars (← inferType p)
+    let restI ← instantiateMVars rest
+    unless pty.isAppOfArity ``ExprCert 14 && restI.isAppOfArity ``ExprCert 14 &&
+        (← isDefEq (restI.getArg! 11) ((pty.getArg! 11).replaceFVar y v)) do
+      throwError "lift: internal error, cannot certify at the packing of{indentExpr a}"
+    mkLetFVars #[y] p
+  let α ← inferType v
+  let hsym := mkApp4 (mkConst ``Eq.symm [← getLevel α]) α v packed hv
+  mkNdrec packed v (← mkLambdaFVars #[v] rest) p hsym
+
 /-- The conclusion of a premise, once its binders are introduced. -/
 partial def leaf (ty : Lean.Expr) (unfold : Lean.Expr → Lean.Expr) : M Lean.Expr := do
   if ty.isAppOfArity ``ExprCert 14 then
@@ -1448,7 +2086,7 @@ partial def leaf (ty : Lean.Expr) (unfold : Lean.Expr → Lean.Expr) : M Lean.Ex
     -- A pure definition's source is stated by the rule (`fun y => pure (g y)`), up to how
     -- its types are spelled.
     let some i ← (← read).fns.findM? fun i =>
-        return i.src == src || (i.pureDef.isSome && (← isDefEq i.src src)) |
+        return i.src == src || (i.value.isSome && (← isDefEq i.src src)) |
       throwError "lift: no function certificate for{indentExpr src}"
     return i.cert
   let tyB := (← instantiateMVars ty).headBeta
@@ -1595,6 +2233,12 @@ structure ProgCtx where
   /-- The entry point, at the language's parameters, and its body. -/
   entry : Lean.Expr
   val : Lean.Expr
+  /-- How the program's input represents the entry point's argument: equality,
+  or the packing of a structure. -/
+  Rp : Lean.Expr
+  structIn : Bool
+  /-- For an entry point returning a structure: its packing. -/
+  packOut : Option Lean.Expr := none
   γ : Lean.Expr
   iT : Lean.Expr
   oT : Lean.Expr
@@ -1611,6 +2255,7 @@ def setProgBase (r : RuleInst) (p : ProgCtx) : M Unit := do
   r.set `h c.heap
   r.set `iT p.iT
   r.set `oT p.oT
+  r.set `Rp p.Rp
   r.set `eo p.eo
   r.set `t p.entry
 
@@ -1631,8 +2276,10 @@ partial def trProgram (p : ProgCtx) : List Name → M Lean.Expr
   | [] => do
     let r ← RuleInst.new ``ProgCert.main
     setProgBase r p
+    -- The input `i` stands for the source's argument `y` (substituted by it, when equal), so
+    -- it alone takes the source's name.
     r.set `hb (← premise (← instantiateMVars (← inferType (← r.arg `hb))) (unfoldSrc p.entry p.val)
-      (rename := defNames p.val))
+      (rename := fun n => if n == `i then some (binderName p.val) else none))
     r.finish
   | c :: cs => do
     if let some d ← pureSourceFn c then return ← trPure p c d cs
@@ -1668,24 +2315,23 @@ partial def trProgram (p : ProgCtx) : List Name → M Lean.Expr
     r.set `hk hk
     r.finish
 where
-  /-- A pure definition, as a definition returning its value: `fun y => pure (g y)`, with
-  results related to `g y` itself, so its calls are values (`ExprCert.appPure`). It is
-  defined in the entry point's context. -/
+  /-- A pure definition `g`, as the computation `fun y => pure (g y)`, whose result is
+  related as any other and also stated to be `g y`, so its uses `g e` are calls whose
+  results are traced to `g e`. It is defined in the entry point's context. -/
   trPure (p : ProgCtx) (c : Name) :
       Lean.Expr × Lean.Expr × Lean.Expr × Lean.Expr × Bool → List Name → M Lean.Expr
   | (key, τ, σ, val, isConst), cs => do
     let ctx ← read
     let l := ctx.lang
-    unless ← isObjType l σ do
-      throwError "lift: the pure definition `{c}` must return an object type{indentExpr σ}"
     let (inp, Ri) ← relFor l τ
-    let out ← reflectTp l σ
+    let (out, Rσ) ← relFor l σ
     let g (y : Lean.Expr) := if isConst then key else mkApp key y
     let m ← freeMonad (← forallTelescope (← inferType p.entry) fun _ b => pure b)
     let (src, Ro) ← withLocalDeclD `y τ fun y => do
       let src ← mkLambdaFVars #[y] (← mkAppOptM ``Pure.pure #[m, none, σ, g y])
+      -- Its result is `g y`: the postcondition that lets calls trace the value.
       let Ro ← withLocalDeclD `v (l.val out) fun v => withLocalDeclD `a σ fun a => do
-        mkLambdaFVars #[y, v, a] (mkAnd (← mkEq v a) (← mkEq a (g y)))
+        mkLambdaFVars #[y, v, a] (mkAnd (← mkEq a (g y)) (Rσ.beta #[v, a]))
       return (src, Ro)
     -- The body is the definition's, at the argument.
     let unfold (t : Lean.Expr) : Lean.Expr := t.replace fun e =>
@@ -1713,7 +2359,7 @@ where
       withLocalDeclD `hc certTy fun hc => do
         let rest ← withHeap h' hle <|
           withReader (fun x =>
-              { x with fns := x.fns.push { src, cert := hc, pureDef := some (key, isConst) } })
+              { x with fns := x.fns.push { src, cert := hc, value := some (key, isConst) } })
             (trProgram p cs)
         mkLambdaFVars #[h', ref, hle, hc] rest
     r.set `hk hk
@@ -1744,16 +2390,47 @@ def liftWith (name entry : Name) (helpers wrappers : Array Name) (l : Lang)
   for (n, e) in keyed ++ loops do
     table := table.insert n ((table.getD n #[]).push e)
   let sim ← mkAppOptM ``Lift.simSpec #[none, none, l.lift]
+  -- The source types the lift represents itself: the heads its representations index.
+  let repHeads ← do
+    let repTy ← whnf (← l.rep (← mkFreshExprMVar (← mkAppM ``Language.DataTp #[l.L]))
+      (← mkFreshExprMVar (mkSort Level.one)))
+    let some I := repTy.getAppFn.constName? | pure #[]
+    let .inductInfo ii ← getConstInfo I | pure #[]
+    ii.ctors.toArray.filterMapM fun ctor => do
+      let (_, _, cty) ← forallMetaTelescopeReducing (← inferType (← mkConstWithFreshMVarLevels ctor))
+      let σ ← whnfR cty.appArg!
+      if isValType σ then return none
+      return σ.getAppFn.constName?
   let ctx : Ctx :=
-    { lang := l, Γ', F, sim, identity
+    { lang := l, Γ', F, sim, identity, repHeads
       heap := mkApp2 (mkConst ``Heap.empty) l.L l.model, table, wrappers, unfoldable }
   let (p, prf) ← (show M _ from do
-    let (oT, rep, eo) ← eraserForDep l τ σ
-    let p : ProgCtx :=
-      { entry := src, val, γ := ← astCtx γs, iT := ← reflectData l τ, oT, rep, eo }
+    -- A structure argument is related to the program's input by its packing, and a structure
+    -- result is returned packed.
+    let inTp ← structTp? l τ
+    let out ← withLocalDeclD `y τ fun y => do
+      let s := σ.beta #[y]
+      if s.containsFVar y.fvarId! then return none
+      return (← structTp? l s).map (s, ·)
+    let iT (_ : Unit) : MetaM Lean.Expr := do
+      if let some it := inTp then return ← dataOfTp l it
+      checkStruct l τ
+      reflectData l τ
+    let base (iT : Lean.Expr) : M ProgCtx := do
+      return { entry := src, val, Rp := (← relFor l τ).2, structIn := inTp.isSome
+               γ := ← astCtx γs, iT, oT := default, rep := default, eo := default }
+    let p : ProgCtx ← match out with
+      | some (s, ot) =>
+        let g ← withLocalDeclD `a s fun a => do mkLambdaFVars #[a] (← packTerm l s a)
+        let (eo, rep) ← withLocalDeclD `y τ fun y => do
+          return (← mkLambdaFVars #[y] g, ← mkLambdaFVars #[y] (← reflectRep l (l.val ot)))
+        pure { ← base (← iT ()) with oT := ← dataOfTp l ot, rep, eo, packOut := some g }
+      | none =>
+        let (oT, rep, eo) ← eraserForDep l τ σ
+        pure { ← base (← iT ()) with oT, rep, eo }
     return (p, ← instantiateMVars (← trProgram p helpers.toList))).run ctx
   -- The AST, read off the certificate and generalized over the variable type.
-  let .app (.app (.app _ astSpec) _) _ ← instantiateMVars (← inferType prf) | unreachable!
+  let .app (.app (.app (.app _ astSpec) _) _) _ ← instantiateMVars (← inferType prf) | unreachable!
   let (astVal, astTy) ←
     withLocalDecl `V .implicit (← mkArrow l.tp (mkSort Level.one)) fun V => do
       -- Values of the model, also where `Language.Model.V` was unfolded.
@@ -1778,9 +2455,23 @@ def liftWith (name entry : Name) (helpers wrappers : Array Name) (l : Lang)
       hints := .regular 0, safety := .safe }
   addDecl astDecl (forceExpose := true)
   compileDecl astDecl
-  let thm ← mkRule ``ProgramCert.of_progCert [(`L, l.L), (`M, l.model), (`ℓ, l.lift),
-    (`γ, p.γ), (`iT, p.iT), (`oT, p.oT),
-    (`r, p.rep), (`p, mkConst astName), (`t, src), (`hp, prf)]
+  -- An entry point taking a structure is certified on the inputs packing one (`ProgramCertRel`).
+  let common := [(`L, l.L), (`M, l.model), (`ℓ, l.lift), (`γ, p.γ), (`iT, p.iT), (`oT, p.oT),
+    (`r, p.rep), (`p, mkConst astName), (`t, src)] ++ (if p.structIn then [(`Ri, p.Rp)] else [])
+  let thm ← match p.packOut with
+    | none =>
+      let rule := if p.structIn then ``ProgramCertRel.of_progCert else ``ProgramCert.of_progCert
+      mkRule rule (common ++ [(`hp, prf)])
+    | some g => do
+      let r ← RuleInst.new
+        (if p.structIn then ``ProgramCertRel.of_progCert_map else ``ProgramCert.of_progCert_map)
+      for (n, v) in common ++ [(`g, g), (`hp, prf)] do
+        r.set n v
+        r.synthInstances
+      -- The representation of the packing is the identity.
+      let hrTy ← instantiateMVars (← inferType (← r.arg `hr))
+      r.set `hr (← forallTelescope hrTy fun xs _ => do mkLambdaFVars xs (← mkEqRefl xs.back!))
+      r.finish
   let thmTy ← instantiateMVars (← inferType thm)
   let thm ← mkLambdaFVars ps thm
   let thmTy ← mkForallFVars ps thmTy

@@ -66,13 +66,13 @@ end
 /-! ## Certificates -/
 
 example : ProgramCert (Lift.id language model) (fun _ => .self _) poly srcPoly :=
-  .of_progCert <| .main (fun _ =>
+  .of_progCert <| .main (fun _ _ (.refl _) =>
     .builtin rfl <|
     .builtin rfl <|
     .ret rfl)
 
 example : ProgramCert (Lift.id language model) (fun _ => .self _) branch srcBranch := by
-  refine .of_progCert <| .main (fun _ =>
+  refine .of_progCert <| .main (fun _ _ (.refl _) =>
     .lam (Ri := Eq) (Ro := fun _ => Eq) (src := fun _ => pure 3)
       (fun _ _ _ => .lit (.ret rfl))
       fun _ _ _ hjp => ?_)
@@ -83,7 +83,7 @@ example : ProgramCert (Lift.id language model) (fun _ => .self _) branch srcBran
     · exact .app_tail hjp rfl
 
 example : ProgramCert (Lift.id language model) (fun _ => .self _) hintSquare srcHintSquare :=
-  .of_progCert <| .main (fun _ =>
+  .of_progCert <| .main (fun _ _ (.refl _) =>
     .op_eq_tail fun _ _ =>
       .builtin rfl <|
       .ret rfl)
@@ -93,7 +93,7 @@ example : ProgramCert (Lift.id language model) (fun _ => .self _) doubleTwice sr
     .define (Ri := Eq) (Ro := fun _ => Eq) (src := srcDouble)
       (fun _ _ _ h => h ▸ .builtin rfl (.ret rfl))
       fun _ _ _ hd =>
-    .main (fun _ =>
+    .main (fun _ _ (.refl _) =>
       .app hd rfl fun _ _ h => h ▸
       .app_tail hd rfl)
 

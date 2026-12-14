@@ -76,6 +76,60 @@ theorem Builtin.denote_arith {n : Nat} {op : IntSemantics.IntOp} {x y : BitVec n
       some (IntSemantics.checked op x y h) := by
   simp [Builtin.denote, IntSemantics.eval_eq_checked h, Except.toOption]
 
+/-! Builtins on arrays and vectors of structures, which the AST holds packed (`xs.map f`):
+their results are the packings of the source's. -/
+
+section
+variable {a : L.Tp} {β : Type} {f : β → M.V a}
+
+theorem Builtin.denote_arrGet_map {xs : Array β} {i : BitVec 32} (h : i.toNat < xs.size) :
+    Builtin.denote M (.arrGet (a := a)) (h![xs.map f, i] : HList M.V [.array a, .int 32]) =
+      some (f (xs[i.toNat]'h)) := by
+  simp [Builtin.denote, h]
+
+theorem Builtin.denote_arrSet_map {xs : Array β} {i : BitVec 32} {x : β}
+    (h : i.toNat < xs.size) :
+    Builtin.denote M (.arrSet (a := a))
+      (h![xs.map f, i, f x] : HList M.V [.array a, .int 32, a]) =
+      some ((xs.set i.toNat x h).map f) := by
+  simp [Builtin.denote, h, Array.map_set]
+
+theorem Builtin.denote_arrPush_map {xs : Array β} {x : β} :
+    Builtin.denote M (.arrPush (a := a)) (h![xs.map f, f x] : HList M.V [.array a, a]) =
+      some ((xs.push x).map f) := by
+  simp [Builtin.denote]
+
+theorem Builtin.denote_arrLen_map {xs : Array β} :
+    Builtin.denote M (.arrLen (a := a)) (h![xs.map f] : HList M.V [.array a]) =
+      some (BitVec.ofNat 32 xs.size) := by
+  simp [Builtin.denote]
+
+theorem Builtin.denote_arrEmpty_map :
+    Builtin.denote M (.arrEmpty (a := a)) (h![] : HList M.V []) = some ((#[] : Array β).map f) := by
+  simp [Builtin.denote]
+
+theorem Builtin.denote_vecGet_map {n : Nat} {v : Vector β n} {i : BitVec 32} (h : i.toNat < n) :
+    Builtin.denote M (.vecGet (a := a) n) (h![v.map f, i] : HList M.V [.vec n a, .int 32]) =
+      some (f (v[i.toNat]'h)) := by
+  simp [Builtin.denote, h]
+
+theorem Builtin.denote_vecSet_map {n : Nat} {v : Vector β n} {i : BitVec 32} {x : β}
+    (h : i.toNat < n) :
+    Builtin.denote M (.vecSet (a := a) n)
+      (h![v.map f, i, f x] : HList M.V [.vec n a, .int 32, a]) =
+      some ((v.set i.toNat x h).map f) := by
+  simp [Builtin.denote, h, Vector.map_set]
+
+end
+
+/-- A vector literal's packing is the literal of its elements' packings. -/
+theorem vector_map_lit {α β : Type} {n : Nat} (f : α → β) (l : List α)
+    (h : l.toArray.size = n) :
+    (Vector.mk l.toArray h).map f = Vector.mk (l.map f).toArray (by simpa using h) := by
+  apply Vector.ext
+  intro i hi
+  simp
+
 /-- A 32-bit bounds check against an array's length bounds the index: lengths
 wrap modulo `2^32`, so they only shrink. -/
 theorem toNat_lt_size {α : Type} {i : BitVec 32} {xs : Array α}
@@ -113,13 +167,14 @@ def FnCert {γ : L.Ctx} {γ' : Γ'} {inp out : L.Tp} {α : Type} {β : α → Ty
     ∀ x y, Ri x y → ExprCert spec h (g x) (Ro y) (src y)
 
 /-- The rest of a program, run from heap `h`, is correct against `t` on every
-input once the final heap is dropped, with results erased by `eo` (at the end,
-the erasure at the result's representation). The result type, and so its
-erasure, may depend on the input. -/
-def ProgCert {γ : L.Ctx} {γ' : Γ'} {iT oT : L.DataTp} {β : M.V iT.val → Type} (h : Heap L M)
-    (p : Program L γ iT oT M.V) (eo : (i : M.V iT.val) → β i → M.V oT.val)
-    (t : (i : M.V iT.val) → Free F γ' (β i)) : Prop :=
-  ∀ i, Corr spec (eo i) (Prod.snd <$> Program.denote'.go i h p) (t i)
+input related by `Ri` to a source input, once the final heap is dropped, with
+results erased by `eo` (at the end, the erasure at the result's
+representation). The result type, and so its erasure, may depend on the
+input. -/
+def ProgCert {γ : L.Ctx} {γ' : Γ'} {iT oT : L.DataTp} {σ : Type} {β : σ → Type} (h : Heap L M)
+    (p : Program L γ iT oT M.V) (Rp : M.V iT.val → σ → Prop) (eo : (y : σ) → β y → M.V oT.val)
+    (t : (y : σ) → Free F γ' (β y)) : Prop :=
+  ∀ i y, Rp i y → Corr spec (eo y) (Prod.snd <$> Program.denote'.go i h p) (t y)
 
 variable {spec} {γ : L.Ctx} {γ' : Γ'} {o : L.Tp} {h : Heap L M} {α : Type}
 
@@ -360,44 +415,35 @@ theorem app_tail {inp : L.Tp} {αi : Type} {αo : αi → Type} {Ri : M.V inp �
     ExprCert spec h (.app f x fun v => .ret v : Expr L M.V γ o) (Ro y) (src y) := by
   simpa using app hf hxy fun _ _ hR => ret hR
 
-/-- Calls to a pure definition `g`: its body returns `g y`, so the continuation is certified
-at that value, and the source's facts about it stay available. -/
-theorem appPure {inp out : L.Tp} {αi : Type} {Ri : M.V inp → αi → Prop} {g : αi → M.V out}
-    {f : M.V (.fn inp out)}
-    (hf : FnCert (γ := γ) spec h f Ri (fun y v a => v = a ∧ a = g y)
-      (fun y => (pure (g y) : Free F γ' _)))
-    {x : M.V inp} {y : αi} (hxy : Ri x y) {k : M.V out → Expr L M.V γ o} {t : Free F γ' α}
-    (hk : ExprCert spec h (k (g y)) R t) :
-    ExprCert spec h (.app f x k) R t := by
-  have := app hf hxy (tk := fun _ => t) fun v a ⟨hv, ha⟩ => by subst hv ha; exact hk
-  simpa using this
-
-/-- A constant `g ()`: a pure definition of `()`. -/
-theorem appConst {out : L.Tp} {g : Unit → M.V out} {f : M.V (.fn .unit out)}
-    (hf : FnCert (γ := γ) spec h f (fun x y => x = y) (fun y v a => v = a ∧ a = g y)
-      (fun y => (pure (g y) : Free F γ' _)))
-    {k : M.V out → Expr L M.V γ o} {t : Free F γ' α} (hk : ExprCert spec h (k (g ())) R t) :
-    ExprCert spec h (.lit .unit () fun u => .app f u k) R t :=
-  lit (appPure hf rfl hk)
+/-- A call on a literal argument (`()` for a constant): the literal, then the call. -/
+theorem appLit {tp : L.DataTp} {c : tp.val.Lit} {out : L.Tp} {αi : Type} {αo : αi → Type}
+    {Ri : M.V tp.val → αi → Prop} {Ro : (y : αi) → M.V out → αo y → Prop}
+    {f : M.V (.fn tp.val out)} {src : (y : αi) → Free F γ' (αo y)}
+    (hf : FnCert (γ := γ) spec h f Ri Ro src) {y : αi} (hxy : Ri (tp.val.embed c) y)
+    {k : M.V out → Expr L M.V γ o} {tk : αo y → Free F γ' α}
+    (hk : ∀ v a, Ro y v a → ExprCert spec h (k v) R (tk a)) :
+    ExprCert spec h (.lit tp c fun u => .app f u k) R (src y >>= tk) :=
+  lit (app hf hxy hk)
 
 /-- A vector access at a natural number (`v[0]`): the index as an `int 32`
 literal, then `vecGet`. -/
-theorem vecGetNat {a : L.Tp} {n i : Nat} {hi : i < n} {v : Vector (M.V a) n}
+theorem vecGetNat {a : L.Tp} {n i : Nat} {v : Vector (M.V a) n} {r : M.V a}
     (hb : Builtin.denote M (.vecGet (a := a) n)
-      (h![v, BitVec.ofNat 32 i] : HList M.V [.vec n a, .int 32]) = some (v[i]'hi))
+      (h![v, BitVec.ofNat 32 i] : HList M.V [.vec n a, .int 32]) = some r)
     {k : M.V a → Expr L M.V γ o} {t : Free F γ' α}
-    (hk : ExprCert spec h (k (v[i]'hi)) R t) :
+    (hk : ExprCert spec h (k r) R t) :
     ExprCert spec h (.lit (.int 32) (BitVec.ofNat 32 i) fun j =>
       .builtin (.vecGet n) h![v, j] k) R t :=
   lit (builtin hb hk)
 
 /-- A vector update at a natural number (`v.set 0 x`): the index as an `int 32`
 literal, then `vecSet`. -/
-theorem vecSetNat {a : L.Tp} {n i : Nat} {hi : i < n} {v : Vector (M.V a) n} {x : M.V a}
+theorem vecSetNat {a : L.Tp} {n i : Nat} {v : Vector (M.V a) n} {x : M.V a}
+    {r : M.V (.vec n a)}
     (hb : Builtin.denote M (.vecSet (a := a) n)
-      (h![v, BitVec.ofNat 32 i, x] : HList M.V [.vec n a, .int 32, a]) = some (v.set i x hi))
+      (h![v, BitVec.ofNat 32 i, x] : HList M.V [.vec n a, .int 32, a]) = some r)
     {k : M.V (.vec n a) → Expr L M.V γ o} {t : Free F γ' α}
-    (hk : ExprCert spec h (k (v.set i x hi)) R t) :
+    (hk : ExprCert spec h (k r) R t) :
     ExprCert spec h (.lit (.int 32) (BitVec.ofNat 32 i) fun j =>
       .builtin (.vecSet n) h![v, j, x] k) R t :=
   lit (builtin hb hk)
@@ -408,15 +454,15 @@ end ExprCert
 
 namespace ProgCert
 
-variable {iT oT : L.DataTp} {β : M.V iT.val → Type} {eo : (i : M.V iT.val) → β i → M.V oT.val}
-  {t : (i : M.V iT.val) → Free F γ' (β i)}
+variable {iT oT : L.DataTp} {σ : Type} {Rp : M.V iT.val → σ → Prop} {β : σ → Type}
+  {eo : (y : σ) → β y → M.V oT.val} {t : (y : σ) → Free F γ' (β y)}
 
 theorem main {body : M.V iT.val → Expr L M.V γ oT.val}
-    (hb : ∀ i, ExprCert spec h (body i) (fun v a => v = eo i a) (t i)) :
-    ProgCert spec h (.main body) eo t := by
-  intro i
+    (hb : ∀ i y, Rp i y → ExprCert spec h (body i) (fun v a => v = eo y a) (t y)) :
+    ProgCert spec h (.main body) Rp eo t := by
+  intro i y hiy
   rw [Program.denote'_go_main]
-  exact (hb i).corr
+  exact (hb i y hiy).corr
 
 /-- A non-recursive definition. Its body is certified at the current heap, for
 any self-reference; the rest of the program is certified against every
@@ -428,12 +474,12 @@ theorem define {δ : L.Ctx} {δ' : Γ'} {inp out : L.Tp} {αi : Type} {αo : αi
     (hb : ∀ r x y, Ri x y → ExprCert spec h (body r x) (Ro y) (src y))
     {k : M.V (.fn inp out) → Program L γ iT oT M.V}
     (hk : ∀ h' r, h ≤ h' → FnCert (γ := δ) spec h' r Ri Ro src →
-      ProgCert spec h' (k r) eo t) :
-    ProgCert spec h (.define body k) eo t := by
-  intro i
+      ProgCert spec h' (k r) Rp eo t) :
+    ProgCert spec h (.define body k) Rp eo t := by
+  intro i y hiy
   rw [Program.denote'_go_define]
   have hle := Heap.le_alloc h fun f x => body f x
-  exact hk _ _ hle ⟨_, Program.lookup_define .., fun x y hxy => (hb _ x y hxy).mono hle⟩ i
+  exact hk _ _ hle ⟨_, Program.lookup_define .., fun x y hxy => (hb _ x y hxy).mono hle⟩ i y hiy
 
 end ProgCert
 
@@ -442,9 +488,41 @@ erased at its representation. -/
 theorem ProgramCert.of_progCert {ℓ : Lift.{u, w} L M} {iT oT : L.DataTp}
     {α : M.V iT.val → Type} {r : (i : M.V iT.val) → ℓ.Rep oT (α i)}
     {p : ∀ {V}, Program L γ iT oT V} {t : (i : M.V iT.val) → Free ℓ.SrcOp γ (α i)}
-    (hp : ProgCert ℓ.simSpec (Heap.empty L M) p (fun i => ℓ.erase (r i)) t) :
+    (hp : ProgCert ℓ.simSpec (Heap.empty L M) p Eq (fun i => ℓ.erase (r i)) t) :
     ProgramCert ℓ r p t := fun i => by
   rw [Program.denote_eq]
-  exact hp i
+  exact hp i i rfl
+
+/-- The public program certificate of an entry point whose result is a source
+structure: the program computes `g` (its packing into a product) of the
+source's result, which the AST type represents by itself. -/
+theorem ProgramCert.of_progCert_map {ℓ : Lift.{u, w} L M} {iT oT : L.DataTp} {α : Type}
+    {r : (i : M.V iT.val) → ℓ.Rep oT (M.V oT.val)} (hr : ∀ i v, ℓ.erase (r i) v = v)
+    {g : α → M.V oT.val} {p : ∀ {V}, Program L γ iT oT V}
+    {t : (i : M.V iT.val) → Free ℓ.SrcOp γ α}
+    (hp : ProgCert ℓ.simSpec (Heap.empty L M) p Eq (fun _ => g) t) :
+    ProgramCert ℓ r p (fun i => g <$> t i) := fun i => by
+  rw [Program.denote_eq, show ℓ.erase (r i) = id from funext (hr i)]
+  exact CompM.Corr.map (hp i i rfl)
+
+/-- The public program certificate of an entry point whose argument is a source
+structure: on every input that is the packing `Ri` of one. -/
+theorem ProgramCertRel.of_progCert {ℓ : Lift.{u, w} L M} {iT oT : L.DataTp} {σ : Type}
+    {Ri : M.V iT.val → σ → Prop} {α : σ → Type} {r : (y : σ) → ℓ.Rep oT (α y)}
+    {p : ∀ {V}, Program L γ iT oT V} {t : (y : σ) → Free ℓ.SrcOp γ (α y)}
+    (hp : ProgCert ℓ.simSpec (Heap.empty L M) p Ri (fun y => ℓ.erase (r y)) t) :
+    ProgramCertRel ℓ Ri r p t := fun i y hiy => by
+  rw [Program.denote_eq]
+  exact hp i y hiy
+
+/-- `ProgramCertRel.of_progCert` for an entry point that also returns a source structure. -/
+theorem ProgramCertRel.of_progCert_map {ℓ : Lift.{u, w} L M} {iT oT : L.DataTp} {σ α : Type}
+    {Ri : M.V iT.val → σ → Prop} {r : σ → ℓ.Rep oT (M.V oT.val)}
+    (hr : ∀ y v, ℓ.erase (r y) v = v) {g : α → M.V oT.val} {p : ∀ {V}, Program L γ iT oT V}
+    {t : σ → Free ℓ.SrcOp γ α}
+    (hp : ProgCert ℓ.simSpec (Heap.empty L M) p Ri (fun _ => g) t) :
+    ProgramCertRel ℓ Ri r p (fun y => g <$> t y) := fun i y hiy => by
+  rw [Program.denote_eq, show ℓ.erase (r y) = id from funext (hr y)]
+  exact CompM.Corr.map (hp i y hiy)
 
 end Freigen.Ast
