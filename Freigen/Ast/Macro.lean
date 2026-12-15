@@ -1461,6 +1461,13 @@ def represent (goal : Lean.Expr) : M (Except Lean.Expr Lean.Expr) := do
   for g in c.ghosts do
     if g.var == y then
       if ← isDefEq goal (← inferType g.proof) then return .ok g.proof
+  -- A term about a ghost (`o.isSome`) that its proof relates to an atom, but that was not
+  -- replaced in the source (it occurs in a type there, as in `o.get h`).
+  for g in c.ghosts do
+    if (y.find? (· == g.var)).isSome then
+      let saved ← (saveState : MetaM Meta.SavedState)
+      if ← isDefEq goal (← inferType g.proof) then return .ok g.proof
+      (saved.restore : MetaM Unit)
   if y.isFVar then
     for h in c.hyps do
       let hty ← inferType h
@@ -1816,8 +1823,8 @@ partial def bindLet (r : RuleInst) (x : Lean.Expr) (rebuild : Lean.Expr → Lean
   r.finish
 
 /-- A branch on a decidable proposition `if h : p then … else …`. Its
-condition is computed by the builtin that decides `p`, and each branch is
-certified under its side of `p`. -/
+condition is computed by the builtin that decides `p`, or is `b` itself for
+`p := b = true`, and each branch is certified under its side of `p`. -/
 partial def trDite (x : Lean.Expr) (cont : Option Lean.Expr) (rebuild : Lean.Expr → Lean.Expr)
     (γ o R : Lean.Expr) : M Lean.Expr := do
   let as := x.getAppArgs
@@ -1878,6 +1885,28 @@ partial def trDite (x : Lean.Expr) (cont : Option Lean.Expr) (rebuild : Lean.Exp
     setRels r
     discharge r
     return ← r.finish
+  -- A boolean (`if h : b then`, `p := b = true`): no builtin, the AST branches on the
+  -- atom representing `b`, so the source keeps `b` and its proofs about it.
+  if let some (_, b, tru) := as[1]!.eq? then
+    if tru.isConstOf ``Bool.true then
+      let cv ← mkFreshExprMVar (mkConst ``Bool)
+      let hc ← match ← represent (← mkEq cv b) with
+        | .ok hc => pure hc
+        | .error t =>
+          let swap (y : Lean.Expr) := rebuild (x.replace fun e => if e == t then some y else none)
+          return ← bindValue t swap γ o R
+      let r ← RuleInst.new (if cont.isSome then ``ExprCert.dite_bool else ``ExprCert.dite_bool_tail)
+      setBase r γ o R
+      r.set `c (← instantiateMVars cv)
+      r.set `b b
+      r.set `hc hc
+      concludeIn r γ o R
+      let .app _ src := r.concl | unreachable!
+      unless ← matchDefEq src (rebuild x) do
+        throwError "lift: `{r.name}` does not match the source{indentExpr (rebuild x)}"
+      setRels r
+      discharge r
+      return ← r.finish
   throwError "lift: no builtin decides the condition{indentExpr as[1]!}"
 
 /-- Apply a registered rule to the source term `x`, or fail to match. The
@@ -2050,8 +2079,11 @@ partial def premise (ty : Lean.Expr) (unfold : Lean.Expr → Lean.Expr := id)
           if body.hasLooseBVars then
             let motive ← withLocalDeclD `z (← inferType rhs) fun z => do
               mkLambdaFVars #[z] (body.instantiate1 z)
-            let q ← premise (body.instantiate1 lhs) unfold pending[1:] rename
-            return ← mkNdrec lhs rhs motive q p
+            -- Not where the term occurs in a type that needs it as it is (`o.get h`, for
+            -- `h : o.isSome = true`): the source keeps it, known through the ghost.
+            if ← isTypeCorrect motive then
+              let q ← premise (body.instantiate1 lhs) unfold pending[1:] rename
+              return ← mkNdrec lhs rhs motive q p
       premise ty unfold pending[1:] rename
 
 /-- Certify `rest` (under the hypothesis `hv : v = packed`, `packed` the packing of the
