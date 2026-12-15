@@ -598,4 +598,15 @@ def ProgramCert {L : Language} {M : L.Model} (ℓ : Lift.{u, w} L M)
     (t : (i : M.V iTp.val) → Free ℓ.SrcOp γ (α i)) : Prop :=
   ∀ i, CompM.Corr ℓ.simSpec (ℓ.erase (r i)) (p.denote i) (t i)
 
+/-- `ProgramCert` for a source whose argument is not an AST value (a structure):
+the program is correct against `t y` on every input `i` related to `y` by
+`Ri` (its packing). Inputs that represent no source argument (a packing that
+breaks the structure's invariants) are unconstrained. -/
+def ProgramCertRel {L : Language} {M : L.Model} (ℓ : Lift.{u, w} L M)
+    {iTp oTp : L.DataTp} {γ : L.Ctx} {σ : Type} {α : σ → Type}
+    (Ri : M.V iTp.val → σ → Prop) (r : (y : σ) → ℓ.Rep oTp (α y))
+    (p : ∀{V}, Program L γ iTp oTp V)
+    (t : (y : σ) → Free ℓ.SrcOp γ (α y)) : Prop :=
+  ∀ i y, Ri i y → CompM.Corr ℓ.simSpec (ℓ.erase (r y)) (p.denote i) (t y)
+
 end Freigen.Ast

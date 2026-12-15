@@ -62,6 +62,26 @@ theorem Corr.pure_of_eq {f : β → α} {a : α} {b : β} (h : a = f b) :
     Corr spec f (Pure.pure a : CompM (Fail ⊕ₑ Tau ⊕ₑ E) γ α) (Pure.pure b : Free F γ' β) :=
   h ▸ .pure b
 
+/-- Mapping the source's result moves the map into the erasure. -/
+theorem Corr.map {β' : Type} {f : β → α} {g : β' → β}
+    {x : CompM (Fail ⊕ₑ Tau ⊕ₑ E) γ α} {y : Free F γ' β'}
+    (h : Corr spec (f ∘ g) x y) : Corr spec f x (g <$> y) := by
+  suffices ∀ {γ γ' α β'} {f' : β' → α} {x : CompM (Fail ⊕ₑ Tau ⊕ₑ E) γ α} {y : Free F γ' β'},
+      Corr spec f' x y → ∀ {β : Type} (f : β → α) (g : β' → β), f' = f ∘ g →
+        Corr spec f x (g <$> y) from this h f g rfl
+  intro γ γ' α β' f' x y h
+  induction h with
+  | pure b =>
+    intro β f g hfg
+    subst hfg
+    rw [map_pure]
+    exact .pure (g b)
+  | tick _ ih => exact fun f g hfg => .tick (ih f g hfg)
+  | op o hb _ _ ih =>
+    intro β f g hfg
+    rw [map_bind]
+    exact .op o hb fun o' => ih o' f g hfg
+
 end CompM
 
 end Freigen

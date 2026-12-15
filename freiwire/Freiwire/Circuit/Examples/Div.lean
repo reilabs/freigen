@@ -58,7 +58,8 @@ def divAst {V : language.Tp → Type} : Program language Scope.constraint pairTp
     vecGetAst 1 0 qs fun q' => .ret q'
 
 theorem divCert : ProgramCert (lift P) (fun _ => Rep.self (P := P) wireTp) divAst (srcDiv (P := P)) := by
-  refine .of_progCert <| .main (fun xy => ?_)
+  refine .of_progCert <| .main (fun xy _ hxy => ?_)
+  subst hxy
   refine ExprCert.builtin (spec := simSpec P) (γ := Scope.constraint) (o := .base .wire)
     (R := Eq) (b := .fst (a := Tp.wire) (b := Tp.wire)) (args := h![xy]) (r := xy.1) rfl ?_
   refine ExprCert.builtin (spec := simSpec P) (γ := Scope.constraint) (o := .base .wire)

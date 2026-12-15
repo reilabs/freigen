@@ -171,13 +171,27 @@ arrays), which no rule does yet.
 
 ## 6b. User-extensible representations
 
-The macro represents a source value in one of two ways. A value of an object
+The macro represents a source value in one of three ways. A value of an object
 type (`BitVec n`, `Bool`, arrays, vectors and pairs of these) *is* its AST
 value: the source variable stands for the AST variable, and every rule relies
 on it. A value of another type is represented by the lift (`Lift.Rep`, with an
 injective erasure, such as `CertW` by its wire): it is a "ghost" with no AST
-variable, only at the top of a type, and only for the lift's own types. Any
-other source type is rejected, `UInt32` included (use `BitVec 32`).
+variable, only at the top of a type, and only for the lift's own types. A user
+structure whose data fields depend on no other field (and a pair of such) is
+its packing into the product of its data fields, built into the macro; proof
+fields (invariants) are dropped from the packing and carried by the source. Any other source type is
+rejected, `UInt32` included (use `BitVec 32`).
+
+Structures still missing:
+
+- **Data fields whose AST type depends on another field** (`n` and
+  `Vector α n`): the AST has no dependent types. Such a field could only be
+  lifted once `n` is static, by monomorphisation; a structure *parameter*
+  (`structure Buf (n : Nat)`) already works.
+- **Array literals** (`#[a, b]`), for structures as for any element type.
+  Vector literals of structures work.
+- **Shared packings.** A structure field read twice is read twice from its
+  atom (`snd v` twice); only packings bound for the AST alone are shared.
 
 The goal is one mechanism, open to users, so that custom data is lifted
 without changing the macro:
