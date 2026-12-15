@@ -712,4 +712,41 @@ info: (program
 -/
 #guard_msgs in #eval IO.println (liftedSumBv.ast (V := fun _ => String)).pretty
 
+/-- A branch on a boolean that keeps its proof: no builtin computes the condition (it is
+the boolean itself). The read in the first branch is in bounds by it. -/
+def srcDiteBool (p : Bool × Vector (BitVec 32) 4 × BitVec 32) : Src .main (BitVec 32) :=
+  if h : p.1 && decide (p.2.2 < 4) then
+    pure (p.2.1[p.2.2.toNat]'(by
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      have := BitVec.lt_def.mp h.2; simpa using this))
+  else pure 0
+
+lift_program liftedDiteBool := srcDiteBool
+
+/--
+info: (program
+  (main main (v0 (prod bool (prod (vec 4 (int 32)) (int 32)))) (int 32)
+    (let v1 bool (fst v0))
+    (let v2 (prod (vec 4 (int 32)) (int 32)) (snd v0))
+    (let v3 (int 32) (snd v2))
+    (let v4 (int 32) (lit 4))
+    (let v5 bool (bvULt v3 v4))
+    (let v6 bool (and v1 v5))
+    (let v7 (int 32)
+      (if v6
+        (do
+          (let v8 (prod (vec 4 (int 32)) (int 32)) (snd v0))
+          (let v9 (vec 4 (int 32)) (fst v8))
+          (let v10 (prod (vec 4 (int 32)) (int 32)) (snd v0))
+          (let v11 (int 32) (snd v10))
+          (let v12 (int 32) (vecGet v9 v11))
+          (ret v12))
+        (do (let v13 (int 32) (lit 0)) (ret v13))))
+    (ret v7)))
+-/
+#guard_msgs in #eval IO.println liftedDiteBool.ast.pretty
+
+/-- info: 'Freigen.Ast.Examples.liftedDiteBool.cert' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms liftedDiteBool.cert
+
 end Freigen.Ast.Examples

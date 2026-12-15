@@ -319,6 +319,36 @@ theorem dite_tail {inp : List L.Tp} {b : Builtin L inp .bool} {args : HList M.V 
       (_root_.dite p st se) := by
   simpa using dite hb ht he fun _ _ hR => ret hR
 
+/-- A branch on a boolean, with each branch certified under its side of it:
+the source's `if h : b then … else …` on a `Bool`, whose condition no builtin
+computes. The AST branches on a value `c` equal to it (`b` itself, or the
+representative of a source term such as `o.isSome`). -/
+theorem dite_bool {c b : Bool} (hc : c = b) [Decidable (b = true)] {out : L.Tp} {α' : Type}
+    {Ri : M.V out → α' → Prop} {t e : Expr L M.V γ out}
+    {st : b = true → Free F γ' α'} {se : ¬b = true → Free F γ' α'}
+    (ht : ∀ hp : b = true, ExprCert spec h t Ri (st hp))
+    (he : ∀ hp : ¬b = true, ExprCert spec h e Ri (se hp))
+    {k : M.V out → Expr L M.V γ o} {tk : α' → Free F γ' α}
+    (hk : ∀ v a, Ri v a → ExprCert spec h (k v) R (tk a)) :
+    ExprCert spec h (.ite c t e k) R (_root_.dite (b = true) st se >>= tk) := by
+  subst hc
+  intro h' hle β β' S K tK hK
+  rw [Expr.denote_ite]
+  simp only [bind_assoc]
+  refine .tick ?_
+  cases c
+  · rw [dite_eq_right Bool.false_ne_true]
+    exact he Bool.false_ne_true h' hle _ _ _ (cont hk hle hK)
+  · rw [dite_eq_left rfl]
+    exact ht rfl h' hle _ _ _ (cont hk hle hK)
+
+theorem dite_bool_tail {c b : Bool} (hc : c = b) [Decidable (b = true)] {t e : Expr L M.V γ o}
+    {st : b = true → Free F γ' α} {se : ¬b = true → Free F γ' α}
+    (ht : ∀ hp : b = true, ExprCert spec h t R (st hp))
+    (he : ∀ hp : ¬b = true, ExprCert spec h e R (se hp)) :
+    ExprCert spec h (.ite c t e fun v => .ret v) R (_root_.dite (b = true) st se) := by
+  simpa using dite_bool hc ht he fun _ _ hR => ret hR
+
 /-- Effects: a pair `q` of the spec, the AST's operation its source. Each
 block of the source operation is matched by the AST's on the erasure of its
 input, with results erased as the spec says (`hb`), and the continuation is
