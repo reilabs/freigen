@@ -387,13 +387,13 @@ def structView? (σ : Lean.Expr) : MetaM (Option StructView) := do
   unless params.size == ctorVal.numParams do return none
   let ctor := mkAppN (mkConst ctorVal.name us) params
   let fields := getStructureFields env S
-  -- Nested instances (`α × β × γ`) are not recursion.
-  if (← getConstInfoInduct S).isRec then return none
   forallTelescope (← inferType ctor) fun xs _ => do
     unless xs.size == fields.size do return none
     let mut proof := #[]
     for x in xs do
-      proof := proof.push (← isProp (← inferType x))
+      let t ← inferType x
+      if (t.find? (·.isConstOf S)).isSome then return none
+      proof := proof.push (← isProp t)
     return some { name := S, ctor, numParams := ctorVal.numParams, fields, proof }
 
 /-- Reduce projections of constructor applications at the head, and in the
@@ -1053,23 +1053,8 @@ structure Ctx where
   unfoldable : Array Name
   /-- Whether the lift is the identity, over the language's own operations. -/
   identity : Bool
-  /-- How source types are represented, by type: whether it is an object type
-  (`isObj`), the packing of a structure (`structTpOf?`), the lift's representation
-  (`liftRepOf?`). Each is decided by trying to elaborate a representation, which is
-  costly on large structures, and asked on every `let`, operand and rule argument; the
-  answers depend only on the type. -/
-  typeCache : IO.Ref (Std.HashMap (Nat × Lean.Expr) (Option Lean.Expr))
 
 abbrev M := ReaderT Ctx MetaM
-
-/-- `k σ`, cached by the type `σ` (without metavariables) under `tag`. -/
-def cachedByType (tag : Nat) (σ : Lean.Expr) (k : M (Option Lean.Expr)) : M (Option Lean.Expr) := do
-  if σ.hasMVar then return ← k
-  let ref := (← read).typeCache
-  if let some r := (← ref.get)[(tag, σ)]? then return r
-  let r ← k
-  ref.modify (·.insert (tag, σ) r)
-  return r
 
 /-- Unification for matching the source. It may unfold the language, the lift,
 reducible definitions, instances and structure projections, together with
@@ -1099,15 +1084,9 @@ def isAtom (x : Lean.Expr) : M Bool := return (← read).atoms.contains x.consum
 def withAtom (x : Lean.Expr) (k : M α) : M α :=
   withReader (fun c => { c with atoms := c.atoms.push x }) k
 
-/-- `isObjType`, cached by type. -/
-def isObjTypeM (ty : Lean.Expr) : M Bool := do
-  let ty ← instantiateMVars ty
-  return (← cachedByType 0 ty do
-    return if ← isObjType (← read).lang ty then some (mkConst ``True) else none).isSome
-
 /-- Whether source values of type `ty` are AST values themselves. -/
 def isObj (ty : Lean.Expr) : M Bool := do
-  return isValType ty || (← isObjTypeM ty)
+  return isValType ty || (← isObjType (← read).lang ty)
 
 /-- The type of `v`, if it is a structure represented by its packing. -/
 def structTpOf? (v : Lean.Expr) : M (Option Lean.Expr) := do
@@ -1129,7 +1108,7 @@ def structTpOf? (v : Lean.Expr) : M (Option Lean.Expr) := do
       | none => true)
     unless user do return none
   if ← isObj σ then return none
-  cachedByType 1 σ (structTp? (← read).lang σ)
+  structTp? (← read).lang σ
 
 /-- The structure and field a projection `s.f` reads. -/
 def projOf? (t : Lean.Expr) : MetaM (Option (Lean.Expr × Name)) := do
@@ -1182,7 +1161,7 @@ def liftRepOf? (s : Lean.Expr) : M (Option Lean.Expr) := do
   if (← read).reps.isEmpty then return none
   let σ ← instantiateMVars (← inferType s)
   if (← isProp σ) || (← isObj σ) then return none
-  cachedByType 2 σ do try some <$> reflectRep (← read).lang σ catch _ => pure none
+  try some <$> reflectRep (← read).lang σ catch _ => pure none
 
 mutual
 /-- `t` is the erasure (`s.val`) of the value `s` the lift represents: `s`'s AST term. -/
@@ -1749,7 +1728,7 @@ partial def applyEntry (e : Entry) (x : Lean.Expr) (rebuild : Lean.Expr → Lean
   -- Operands that are not variables are bound first, one at a time.
   for i in 0...<vals.size do
     let ty ← instantiateMVars (← inferType ms[i]!)
-    if ← isObjTypeM ty then
+    if ← isObjType (← read).lang ty then
       unless ← isAtom vals[i]! do
         let swap (y : Lean.Expr) := rebuild (e.pattern.beta (vals.set! i y))
         return some (← bindValue vals[i]! swap γ o R)
@@ -1870,7 +1849,7 @@ partial def trDite (x : Lean.Expr) (cont : Option Lean.Expr) (rebuild : Lean.Exp
     for (_, m, _) in r0.args do
       let v ← instantiateMVars m
       if v.hasExprMVar then continue
-      if (← isObjTypeM (← inferType m)) && !(← isAtom v) &&
+      if (← isObjType l (← instantiateMVars (← inferType m))) && !(← isAtom v) &&
           (x.find? (· == v)).isSome then
         let swap (y : Lean.Expr) := rebuild (x.replace fun t => if t == v then some y else none)
         return ← bindValue v swap γ o R
@@ -1892,7 +1871,7 @@ partial def trDite (x : Lean.Expr) (cont : Option Lean.Expr) (rebuild : Lean.Exp
     let vals ← ms.mapM instantiateMVars
     for i in 0...<vals.size do
       let ty ← instantiateMVars (← inferType ms[i]!)
-      if (← isObjTypeM ty) && !(← isAtom vals[i]!) then
+      if (← isObjType (← read).lang ty) && !(← isAtom vals[i]!) then
         let v := vals[i]!
         let swap (y : Lean.Expr) := rebuild (x.replace fun t => if t == v then some y else none)
         return ← bindValue v swap γ o R
@@ -1973,7 +1952,7 @@ partial def applyRule (rule : Name) (kind : RuleKind) (x : Lean.Expr)
   for (_, m, _) in r.args do
     let v ← instantiateMVars m
     if v.hasExprMVar then continue
-    if ← isObjTypeM (← inferType m) then
+    if ← isObjType l (← instantiateMVars (← inferType m)) then
       unless ← isAtom v do
         unless (x.find? (· == v)).isSome do
           throwError "lift: cannot bind the operand{indentExpr v}\nof `{rule}`"
@@ -2368,16 +2347,13 @@ def defNames (val : Lean.Expr) : Name → Option Name
 def unfoldSrc (src val : Lean.Expr) (t : Lean.Expr) : Lean.Expr :=
   if t.isApp && t.appFn! == src then val.beta #[t.appArg!] else t
 
-/-- Each definition's body is lifted with its own heartbeat budget, as if it were
-declared on its own (`withCurrHeartbeats` around its `premise`): a program's cost is
-the sum of its definitions'. -/
 partial def trProgram (p : ProgCtx) : List Name → M Lean.Expr
   | [] => do
     let r ← RuleInst.new ``ProgCert.main
     setProgBase r p
     -- The input `i` stands for the source's argument `y` (substituted by it, when equal), so
     -- it alone takes the source's name.
-    r.set `hb (← withCurrHeartbeats <| premise (← instantiateMVars (← inferType (← r.arg `hb))) (unfoldSrc p.entry p.val)
+    r.set `hb (← premise (← instantiateMVars (← inferType (← r.arg `hb))) (unfoldSrc p.entry p.val)
       (rename := fun n => if n == `i then some (binderName p.val) else none))
     r.finish
   | c :: cs => do
@@ -2399,7 +2375,7 @@ partial def trProgram (p : ProgCtx) : List Name → M Lean.Expr
     r.set `Ri Ri
     r.set `Ro Ro
     r.set `src src
-    r.set `hb (← withCurrHeartbeats <| premise (← instantiateMVars (← inferType (← r.arg `hb))) (unfoldSrc src val)
+    r.set `hb (← premise (← instantiateMVars (← inferType (← r.arg `hb))) (unfoldSrc src val)
       (rename := defNames val))
     let hk ←
       withLocalDeclD `h' (mkApp2 (mkConst ``Heap) l.L l.model) fun h' =>
@@ -2447,7 +2423,7 @@ where
     r.set `Ri Ri
     r.set `Ro Ro
     r.set `src src
-    r.set `hb (← withCurrHeartbeats <| premise (← instantiateMVars (← inferType (← r.arg `hb))) unfold
+    r.set `hb (← premise (← instantiateMVars (← inferType (← r.arg `hb))) unfold
       (rename := defNames val))
     let hk ←
       withLocalDeclD `h' (mkApp2 (mkConst ``Heap) l.L l.model) fun h' =>
@@ -2499,9 +2475,8 @@ def liftWithUnder (name entry : Name) (helpers wrappers : Array Name) (l : Lang)
       let σ ← whnfR cty.appArg!
       if isValType σ then return none
       return σ.getAppFn.constName?
-  let typeCache ← IO.mkRef {}
   let ctx : Ctx :=
-    { lang := l, typeCache, Γ', F, sim, identity, repHeads
+    { lang := l, Γ', F, sim, identity, repHeads
       heap := mkApp2 (mkConst ``Heap.empty) l.L l.model, table, wrappers, unfoldable
       assumptions := as }
   let (p, prf) ← (show M _ from do
