@@ -1,9 +1,10 @@
 (program
-  (main constraint (v0 (prod wire wire)) wire
-    (let v1 wire (fst v0))
-    (let v2 unit (op (rangeCheck 8) v1))
-    (let v3 wire (snd v0))
-    (let v4 unit (op (rangeCheck 8) v3))
-    (let v5 wire (op wAdd v1 v3))
-    (let v6 unit (op (rangeCheck 9) v5))
-    (ret v5)))
+  (main constraint (v0 (prod (wint 16) (wint 16))) (wint 9)
+    (let v1 (wint 16) (fst v0))
+    (let v2 (wint 8) (op (checked (narrow 16 8)) v1))
+    (let v3 (wint 16) (snd v0))
+    (let v4 (wint 8) (op (checked (narrow 16 8)) v3))
+    (let v5 (wint 9) (op (setWidth 8 9) v2))
+    (let v6 (wint 9) (op (setWidth 8 9) v4))
+    (let v7 (wint 9) (op (add 9) v5 v6))
+    (ret v7)))

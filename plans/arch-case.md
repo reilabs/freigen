@@ -1,6 +1,6 @@
 # Design: one portable circuit DSL
 
-Status: draft for review. Nothing is implemented.
+Status: steps 1 and 2 done; step 3 next.
 
 ## Goal
 
@@ -263,9 +263,9 @@ and is a separate PR.
 
 ### 1. Infrastructure
 
-The new DSL lives next to the old one until step 2 deletes the old one. It
-goes in `freiwire/Freiwire/Wire/` (name TBD), so `Circuit/` and its examples
-keep building.
+The new DSL lived next to the old one until step 2 deleted the old one: it
+went in `freiwire/Freiwire/Wire/`, so the old `Circuit/` and its examples kept
+building. Step 2 renamed `Wire/` to `Circuit/`.
 
 - `Wire/Context.lean`:
   - `Sort`, `Sort.Val`.
@@ -296,7 +296,7 @@ keep building.
 
 ### 2. Port the ZMod circuits, regenerate fixtures
 
-- Port `Circuit/Examples/*` to `Wire/Examples/`:
+- Port the old `Circuit/Examples/*` to `Wire/Examples/`:
   - **Int, Loop, Div:** `intOp`… become pure and checked ops; Div's hand
     certificate is redone.
   - **Gadgets** (cube, select, isZero, byteSum, pow8): field gadgets over
@@ -313,13 +313,21 @@ keep building.
   `loop`, `div` and `sha256`. Bump the fixture count in
   `rust/freiwire/tests/round_trip.rs`.
 - Delete the old DSL: `Circuit/{Context,Defs,Lift,Semantics,Basic,Spread}.lean`
-  and `Circuit/Examples/`. Then rename `Wire/` to `Circuit/` if wanted.
+  and `Circuit/Examples/`. Then rename `Wire/` to `Circuit/` (done: the
+  namespace is `Freiwire.Circuit`, the monad `Freiwire.Circuit`).
 - **Done when** every old example has a lifted counterpart with its
   certificate, and the fixtures round-trip in Rust.
+- **Status:** done. Two macro gaps were worked around in
+  `Circuit/Examples/Sha256.lean`, to fix after the functionality is in (see
+  `Freigen/Ast/ROADMAP.md` §3): list/vector literals of more than 32 elements
+  (`K` is a 4×16 table) and pure helpers with parameters such as `[Context]`
+  (`ch`, `maj` and `shift` are `Circuit` helpers). Once fixed, rewrite
+  Sha256 with a flat `K` and pure helpers, and regenerate the `sha256`
+  fixture.
 
 ### 3. Port the F2Z circuits, delete the F2Z machinery
 
-- Port the implementations to `Wire/Examples/`:
+- Port the implementations to `Circuit/Examples/`:
   - **Sha256:** `F2Z/Examples/Sha256/Impl.lean`. `Word` xor/rotate/shift
     become `WI 32` ops, and `U.fromWord`/`f2z` disappear.
   - **Modular, P256, EcdsaP256** (`…/Impl.lean`): plain `WI` versions for
@@ -328,7 +336,7 @@ keep building.
 - Keep the specifications for step 5: `P256/Reference.lean`,
   `EcdsaP256/Reference.lean`, `Sha256/Model.lean` and `Parameters.lean`. Cut
   them loose from the old `Impl` imports and move them to
-  `Wire/Examples/*/Spec.lean`.
+  `Circuit/Examples/*/Spec.lean`.
 - Lift each port; add goldens and fixtures.
 - **Delete:**
   - `F2Z/{Eff,Defs,Gadgets,LC,Semantics,Serialization,SerializationTest,TreeMap,Nondet,Basic}.lean`
@@ -337,24 +345,24 @@ keep building.
     Correctness, FastWitgen*, Full, Stats;
   - `BenchSha256FastWitgen.lean` and its `lean_exe` in
     `freiwire/lakefile.lean`.
-- **Done when** `F2Z/` is gone and every F2Z circuit has a lifted `Wire`
+- **Done when** `F2Z/` is gone and every F2Z circuit has a lifted `Circuit`
   counterpart. No correctness proofs yet: they come back in step 5.
 
 ### 4. Unified semantics
 
 - **WF** = parametricity in the certificate system. The `circuit-sem` work
   (`CertSys`, `ctx.withCerts`, `Rel`, `WF`, `circuit_wf`) isn't on main, so
-  re-establish it in `Wire/WF.lean` for the new effects. `Rel` cases cover
+  re-establish it in `Circuit/WF.lean` for the new effects. `Rel` cases cover
   `assertEq`, `checked`, `hint` (the bodies' `read`s equal), and queries
   (answers related, evidence irrelevant).
-- **Soundness:** `Wire/Sound.lean`.
+- **Soundness:** `Circuit/Sound.lean`.
   - `Sound.interp ρ`: assertions assumed at a lawful `ρ`. Certificates, hint
     outputs and query answers are chosen universally.
   - The **cert → postcondition theorem**: for a WF circuit, the assertions of
     the returned certificates hold at every lawful `ρ` that satisfies the
     circuit's assertions. Corollaries for `Cert`, `CertW` and structures of
     them.
-- **Completeness:** `Wire/Complete.lean`.
+- **Completeness:** `Circuit/Complete.lean`.
   - Witgen semantics: it extends a partial valuation; `read` is the current
     value; `fail` and a failed `checked` precondition fail.
   - Triples `⦃pre⦄ c ⦃post⦄`: witgen succeeds, the result valuation is lawful
@@ -366,6 +374,14 @@ keep building.
 
 ### 5. Correctness, unification, optimization
 
+- **Blake2s for any length.** `Circuit/Examples/Blake2s.lean` is one block,
+  `N = 32`. Make it generic in `N` (`ceil(N/64)` compressions, static zero
+  padding).
+- **Blake2s reference.** A spec `blake2s : ByteArray → ByteArray`, and
+  known-answer tests (RFC 7693, plus fixed 32-byte preimages) comparing it
+  with the source under a concrete context (`WI n := BitVec n`). So far the
+  circuit has only been checked against Python's `hashlib.blake2s` by a
+  throwaway evaluator.
 - **Correctness of every circuit against its spec:** soundness through the
   cert → postcondition theorem, completeness through triples. Blake2s,
   Sha256 (against `Spec`), Modular, P256 (against Mathlib's affine points),

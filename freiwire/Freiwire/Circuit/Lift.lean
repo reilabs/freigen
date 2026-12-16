@@ -7,34 +7,23 @@ public import Freigen.Ast.JoinPoints
 
 @[expose] public section
 
+-- The context is abstract: definitions assume an instance with no parameters.
+set_option linter.concreteInstances false
+
 open Freigen
 
 /-!
-The `Circuit` DSL as an AST language. Its effects are lifted like its types:
-the language shares the DSL's contexts (`Circuit.Scope`), and every type an
-operation mentions is a `Tp`.
+The portable circuit DSL as an AST language. It shares the DSL's contexts
+(`Circuit.Scope`); witnesses of every sort are base types, and so are the field
+elements hints compute on. Pure witness operations are primitives (`Prim.op`,
+one per `PureOp`), and so are unchecked partial operations, their certificate
+erased. The model interprets everything in an abstract context, so one AST
+serves every system.
 
-Wires and field elements are base types. A hint takes a vector of wires and
-passes their values to its block, which returns a vector of field elements,
-and the hint as many fresh wires. The model interprets them over
-`ZMod P` and a circuit context, so one AST serves every prime and context.
-
-The lift (`lift`) fixes how source values are represented (`Rep`, indexed by
-the AST type and the source type, and erased injectively): object types by
-themselves, `Cert`s by `()` (they are subsingletons, like proofs), and
-`CertW`s by their wire. It
-represents each DSL operation by an AST operation (`OpRep`), every value
-crossing between them at a `Rep`: operations that return a `Cert` in the DSL
-return `unit` in the AST.
+The lift represents source values (`Rep`): object types by themselves,
+certificates by `()`, certified witnesses by the witness, and query evidence
+by whether there is any.
 -/
-
-namespace Freiwire.Circuit
-
-/-- Division by a nonzero field element, with its proof: how a source program
-writes `fDiv` (like an array access, which carries its bounds proof). -/
-def fdiv {p : Nat} (a b : ZMod p) (_ : b ≠ 0) : ZMod p := a * b⁻¹
-
-end Freiwire.Circuit
 
 namespace Freiwire.Circuit.Lift
 
@@ -42,60 +31,50 @@ open Ast
 
 /-! ## Syntax -/
 
-inductive Base
-| field
-| wire
-/-- A witness integer of `n` bits. -/
-| wint (n : Nat)
-deriving DecidableEq
-
 abbrev Tp := Ast.Tp Base
 abbrev DataTp := Ast.DataTp Base
 
-abbrev Tp.field : Tp := .base .field
-abbrev Tp.wire : Tp := .base .wire
-abbrev Tp.wint (n : Nat) : Tp := .base (.wint n)
-abbrev DataTp.field : DataTp := .base .field
-abbrev DataTp.wire : DataTp := .base .wire
-abbrev DataTp.wint (n : Nat) : DataTp := .base (.wint n)
+/-- The AST type of a sort's witnesses. -/
+abbrev _root_.Freiwire.Circuit.Ty.tp (s : Ty) : DataTp := .base (.wit s)
 
-/-- Circuit primitives: field arithmetic, and linear combinations of wires.
-`fInv` is the inverse in `ZMod P`, with `0⁻¹ = 0`. `fDiv` is division, which
-fails on a zero divisor. `fLit n` is the field element `n`. `wOne` is the
-constant wire `1`. -/
+/-- The AST input of an operation on a list of witnesses: their tuple. -/
+abbrev argsTp : List Ty → DataTp
+| [] => .unit
+| [s] => s.tp
+| s :: t :: as => .prod s.tp (argsTp (t :: as))
+
+/-- Primitives: pure witness operations, unchecked partial operations (their
+certificate erased), witness integer and field element constants from
+values, and field arithmetic for hints. -/
 inductive Prim : List DataTp → DataTp → Type
-| fAdd : Prim [.field, .field] .field
-| fSub : Prim [.field, .field] .field
-| fMul : Prim [.field, .field] .field
-| fDiv : Prim [.field, .field] .field
-| fNeg : Prim [.field] .field
-| fInv : Prim [.field] .field
-| fEq : Prim [.field, .field] .bool
-| fLit (n : Nat) : Prim [] .field
-| wAdd : Prim [.wire, .wire] .wire
-| wSub : Prim [.wire, .wire] .wire
-| wNeg : Prim [.wire] .wire
-| wScale : Prim [.field, .wire] .wire
-| wOne : Prim [] .wire
+| op {as : List Ty} {s : Ty} (o : PureOp as s) : Prim (as.map Ty.tp) s.tp
+| unchecked {as : List Ty} {s : Ty} (o : PartialOp as s) : Prim (as.map Ty.tp) s.tp
+/-- A known integer as a witness integer. -/
+| embed (n : Nat) : Prim [.int n] (Ty.tp (.wi n))
+/-- A known field element as a native field element. -/
+| embedF : Prim [.base .field] (Ty.tp .nf)
+| fAdd : Prim [.base .field, .base .field] (.base .field)
+| fSub : Prim [.base .field, .base .field] (.base .field)
+| fMul : Prim [.base .field, .base .field] (.base .field)
+| fNeg : Prim [.base .field] (.base .field)
+| fInv : Prim [.base .field] (.base .field)
+| fEq : Prim [.base .field, .base .field] .bool
+| fLit (n : Nat) : Prim [] (.base .field)
 
-open IntSemantics in
-/-- Constraint operations. The integer ones are the checked operations on
-witness integers (`Circuit.ConstraintEff`). -/
 inductive ConstraintOp
-| assertR1C
-| rangeCheck (n : Nat)
-| assertSpread (n : Nat)
-/-- A hint over `n` wires, returning `m` fresh ones. -/
-| hint (n m : Nat)
-| intOp (op : IntOp) (n : Nat)
-| intOpC (op : IntOp) (n : Nat)
-| intCast (n m : Nat)
-| intSExt (n m : Nat)
-| intConst (n : Nat)
-| assertIntEq (n : Nat)
+| assertEq (n : Nat)
+| assertEqF
+| checked {as : List Ty} {s : Ty} (o : PartialOp as s)
+| hint (sh : Shape)
+| hasPrime
+| primeEq (k : Nat)
+| primeGt (k : Nat)
+| hasBitCommitments
 
-/-- Hint blocks have no operations (yet). -/
 inductive HintOp
+| read (n : Nat)
+| readF
+| fail (t : DataTp)
 
 abbrev Tag : Scope → Type
 | .constraint => ConstraintOp
@@ -107,311 +86,345 @@ def language : Language where
   Prim := Prim
   Op := Tag
   input := fun
-    | .constraint, .assertR1C => .prod (.base .wire) (.prod (.base .wire) (.base .wire))
-    | .constraint, .rangeCheck _ => .base .wire
-    | .constraint, .assertSpread _ => .prod (.base .wire) (.base .wire)
-    | .constraint, .hint n _ => .vec n (.base .wire)
-    | .constraint, .intOp _ n => .prod (.base (.wint n)) (.base (.wint n))
-    | .constraint, .intOpC _ n => .prod (.base (.wint n)) (.int n)
-    | .constraint, .intCast n _ => .base (.wint n)
-    | .constraint, .intSExt n _ => .base (.wint n)
-    | .constraint, .intConst n => .int n
-    | .constraint, .assertIntEq n => .prod (.base (.wint n)) (.base (.wint n))
+    | .constraint, .assertEq n => .prod (Ty.tp (.wi n)) (Ty.tp (.wi n))
+    | .constraint, .assertEqF => .prod (Ty.tp .nf) (Ty.tp .nf)
+    | .constraint, .checked (as := as) _ => argsTp as
+    | .constraint, .hint _ => .unit
+    | .constraint, .hasPrime => .unit
+    | .constraint, .primeEq k => .int k
+    | .constraint, .primeGt k => .int k
+    | .constraint, .hasBitCommitments => .unit
+    | .hint, .read n => Ty.tp (.wi n)
+    | .hint, .readF => Ty.tp .nf
+    | .hint, .fail _ => .unit
   output := fun
-    | .constraint, .assertR1C => .unit
-    | .constraint, .rangeCheck _ => .unit
-    | .constraint, .assertSpread _ => .unit
-    | .constraint, .hint _ m => .vec m (.base .wire)
-    | .constraint, .intOp _ n => .base (.wint n)
-    | .constraint, .intOpC _ n => .base (.wint n)
-    | .constraint, .intCast _ m => .base (.wint m)
-    | .constraint, .intSExt _ m => .base (.wint m)
-    | .constraint, .intConst n => .base (.wint n)
-    | .constraint, .assertIntEq _ => .unit
+    | .constraint, .assertEq _ => .unit
+    | .constraint, .assertEqF => .unit
+    | .constraint, .checked (s := s) _ => s.tp
+    | .constraint, .hint sh => sh.tp
+    | .constraint, .hasPrime => .bool
+    | .constraint, .primeEq _ => .bool
+    | .constraint, .primeGt _ => .bool
+    | .constraint, .hasBitCommitments => .bool
+    | .hint, .read n => .int n
+    | .hint, .readF => .base .field
+    | .hint, .fail t => t
   Block := fun
-    | .constraint, .hint _ _ => Unit
-    | .constraint, .intOp .. => Empty
-    | .constraint, .intOpC .. => Empty
-    | .constraint, .intCast .. => Empty
-    | .constraint, .intSExt .. => Empty
-    | .constraint, .intConst .. => Empty
-    | .constraint, .assertIntEq .. => Empty
-    | .constraint, .assertR1C => Empty
-    | .constraint, .rangeCheck _ => Empty
-    | .constraint, .assertSpread _ => Empty
+    | .constraint, .hint _ => Unit
+    | .constraint, _ => Empty
+    | .hint, _ => Empty
   blockCtx := fun
-    | .constraint, .hint _ _, _ => .hint
-    | .constraint, .assertR1C, b => nomatch b
-    | .constraint, .rangeCheck _, b => nomatch b
-    | .constraint, .assertSpread _, b => nomatch b
-    | .constraint, .intOp .., b => nomatch b
-    | .constraint, .intOpC .., b => nomatch b
-    | .constraint, .intCast .., b => nomatch b
-    | .constraint, .intSExt .., b => nomatch b
-    | .constraint, .intConst .., b => nomatch b
-    | .constraint, .assertIntEq .., b => nomatch b
+    | .constraint, .hint _, _ => .hint
+    | .constraint, .assertEq _, b => nomatch b
+    | .constraint, .assertEqF, b => nomatch b
+    | .constraint, .checked _, b => nomatch b
+    | .constraint, .hasPrime, b => nomatch b
+    | .constraint, .primeEq _, b => nomatch b
+    | .constraint, .primeGt _, b => nomatch b
+    | .constraint, .hasBitCommitments, b => nomatch b
+    | .hint, .read _, b => nomatch b
+    | .hint, .readF, b => nomatch b
+    | .hint, .fail _, b => nomatch b
   blockInputs := fun
-    | .constraint, .hint n _, _ => .vec n (.base .field)
-    | .constraint, .assertR1C, b => nomatch b
-    | .constraint, .rangeCheck _, b => nomatch b
-    | .constraint, .assertSpread _, b => nomatch b
-    | .constraint, .intOp .., b => nomatch b
-    | .constraint, .intOpC .., b => nomatch b
-    | .constraint, .intCast .., b => nomatch b
-    | .constraint, .intSExt .., b => nomatch b
-    | .constraint, .intConst .., b => nomatch b
-    | .constraint, .assertIntEq .., b => nomatch b
+    | .constraint, .hint _, _ => .unit
+    | .constraint, .assertEq _, b => nomatch b
+    | .constraint, .assertEqF, b => nomatch b
+    | .constraint, .checked _, b => nomatch b
+    | .constraint, .hasPrime, b => nomatch b
+    | .constraint, .primeEq _, b => nomatch b
+    | .constraint, .primeGt _, b => nomatch b
+    | .constraint, .hasBitCommitments, b => nomatch b
+    | .hint, .read _, b => nomatch b
+    | .hint, .readF, b => nomatch b
+    | .hint, .fail _, b => nomatch b
   blockOutputs := fun
-    | .constraint, .hint _ m, _ => .vec m (.base .field)
-    | .constraint, .assertR1C, b => nomatch b
-    | .constraint, .rangeCheck _, b => nomatch b
-    | .constraint, .assertSpread _, b => nomatch b
-    | .constraint, .intOp .., b => nomatch b
-    | .constraint, .intOpC .., b => nomatch b
-    | .constraint, .intCast .., b => nomatch b
-    | .constraint, .intSExt .., b => nomatch b
-    | .constraint, .intConst .., b => nomatch b
-    | .constraint, .assertIntEq .., b => nomatch b
+    | .constraint, .hint sh, _ => sh.valTp
+    | .constraint, .assertEq _, b => nomatch b
+    | .constraint, .assertEqF, b => nomatch b
+    | .constraint, .checked _, b => nomatch b
+    | .constraint, .hasPrime, b => nomatch b
+    | .constraint, .primeEq _, b => nomatch b
+    | .constraint, .primeGt _, b => nomatch b
+    | .constraint, .hasBitCommitments, b => nomatch b
+    | .hint, .read _, b => nomatch b
+    | .hint, .readF, b => nomatch b
+    | .hint, .fail _, b => nomatch b
   enumBlock := fun
-    | .constraint, .hint _ _ => inferInstanceAs (Enum Unit)
-    | .constraint, .assertR1C => inferInstanceAs (Enum Empty)
-    | .constraint, .rangeCheck _ => inferInstanceAs (Enum Empty)
-    | .constraint, .assertSpread _ => inferInstanceAs (Enum Empty)
-    | .constraint, .intOp .. => inferInstanceAs (Enum Empty)
-    | .constraint, .intOpC .. => inferInstanceAs (Enum Empty)
-    | .constraint, .intCast .. => inferInstanceAs (Enum Empty)
-    | .constraint, .intSExt .. => inferInstanceAs (Enum Empty)
-    | .constraint, .intConst .. => inferInstanceAs (Enum Empty)
-    | .constraint, .assertIntEq .. => inferInstanceAs (Enum Empty)
+    | .constraint, .hint _ => inferInstanceAs (Enum Unit)
+    | .constraint, .assertEq _ => inferInstanceAs (Enum Empty)
+    | .constraint, .assertEqF => inferInstanceAs (Enum Empty)
+    | .constraint, .checked _ => inferInstanceAs (Enum Empty)
+    | .constraint, .hasPrime => inferInstanceAs (Enum Empty)
+    | .constraint, .primeEq _ => inferInstanceAs (Enum Empty)
+    | .constraint, .primeGt _ => inferInstanceAs (Enum Empty)
+    | .constraint, .hasBitCommitments => inferInstanceAs (Enum Empty)
+    | .hint, .read _ => inferInstanceAs (Enum Empty)
+    | .hint, .readF => inferInstanceAs (Enum Empty)
+    | .hint, .fail _ => inferInstanceAs (Enum Empty)
 
 /-! ## Printing -/
 
-def Base.sexp : Base → Sexp
-| .field => .atom "field"
-| .wire => .atom "wire"
-| .wint n => .list [.atom "wint", .atom (toString n)]
+def Ty.sexp : Ty → Sexp
+| .wi n => .list [.atom "wint", .atom (toString n)]
+| .nf => .atom "fwire"
 
-/-- An operation's name and widths. -/
+def Shape.sexp : Shape → Sexp
+| .ty s => Ty.sexp s
+| .prod a b => .list [.atom "prod", Shape.sexp a, Shape.sexp b]
+| .vec n a => .list [.atom "vec", .atom (toString n), Shape.sexp a]
+
+/-- An operation's name and parameters. -/
 def opList (name : String) (ns : List Nat) : Sexp :=
   .list (.atom name :: ns.map fun n => .atom (toString n))
 
+def PureOp.sexp {as : List Ty} {s : Ty} : PureOp as s → Sexp
+| .add n => opList "add" [n]
+| .sub n => opList "sub" [n]
+| .mul n => opList "mul" [n]
+| .neg n => opList "neg" [n]
+| .udiv n => opList "udiv" [n]
+| .umod n => opList "umod" [n]
+| .and n => opList "and" [n]
+| .or n => opList "or" [n]
+| .xor n => opList "xor" [n]
+| .not n => opList "not" [n]
+| .shl n k => opList "shl" [n, k]
+| .lshr n k => opList "lshr" [n, k]
+| .rotr n k => opList "rotr" [n, k]
+| .extract n i k => opList "extract" [n, i, k]
+| .append n m => opList "append" [n, m]
+| .setWidth n m => opList "setWidth" [n, m]
+| .signExtend n m => opList "signExtend" [n, m]
+| .eq n => opList "eq" [n]
+| .ult n => opList "ult" [n]
+| .ule n => opList "ule" [n]
+| .select n => opList "select" [n]
+| .spread n => opList "spread" [n]
+| .evenBits n => opList "evenBits" [n]
+| .oddBits n => opList "oddBits" [n]
+| .nfAdd => .atom "nfAdd"
+| .nfSub => .atom "nfSub"
+| .nfMul => .atom "nfMul"
+| .nfNeg => .atom "nfNeg"
+| .nfInv => .atom "nfInv"
+| .toNF n => opList "toNF" [n]
+| .const n v => .list [.atom "const", .atom (toString n), .atom (toString v.toNat)]
+| .constNF k => opList "constNF" [k]
+
+def PartialOp.sexp {as : List Ty} {s : Ty} : PartialOp as s → Sexp
+| .addNoOvf n => opList "addNoOvf" [n]
+| .subNoOvf n => opList "subNoOvf" [n]
+| .mulNoOvf n => opList "mulNoOvf" [n]
+| .narrow n k => opList "narrow" [n, k]
+| .toWI n => opList "toWI" [n]
+
 instance : Language.Print language where
-  baseSexp := Base.sexp
+  baseSexp
+    | .wit s => Ty.sexp s
+    | .field => .atom "field"
   primSexp
+    | .op o => PureOp.sexp o
+    | .unchecked o => .list [.atom "unchecked", PartialOp.sexp o]
+    | .embed n => opList "embed" [n]
+    | .embedF => .atom "embedF"
     | .fAdd => .atom "fAdd"
     | .fSub => .atom "fSub"
     | .fMul => .atom "fMul"
-    | .fDiv => .atom "fDiv"
     | .fNeg => .atom "fNeg"
     | .fInv => .atom "fInv"
     | .fEq => .atom "fEq"
-    | .fLit n => .list [.atom "fLit", .atom (toString n)]
-    | .wAdd => .atom "wAdd"
-    | .wSub => .atom "wSub"
-    | .wNeg => .atom "wNeg"
-    | .wScale => .atom "wScale"
-    | .wOne => .atom "wOne"
+    | .fLit n => opList "fLit" [n]
   ctxName
     | .constraint => "constraint"
     | .hint => "hint"
   opSexp := fun
-    | .constraint, .assertR1C => .atom "assertR1C"
-    | .constraint, .rangeCheck n => .list [.atom "rangeCheck", .atom (toString n)]
-    | .constraint, .assertSpread n => .list [.atom "assertSpread", .atom (toString n)]
-    | .constraint, .hint n m => .list [.atom "hint", .atom (toString n), .atom (toString m)]
-    | .constraint, .intOp op n => opList op.name [n]
-    | .constraint, .intOpC op n => .list [.atom op.name, .atom (toString n), .atom "pure"]
-    | .constraint, .intCast n m => opList "bvCast" [n, m]
-    | .constraint, .intSExt n m => opList "bvSExt" [n, m]
-    | .constraint, .intConst n => opList "toWitness" [n]
-    | .constraint, .assertIntEq n => opList "assertEq" [n]
+    | .constraint, .assertEq n => opList "assertEq" [n]
+    | .constraint, .assertEqF => .atom "assertEqF"
+    | .constraint, .checked o => .list [.atom "checked", PartialOp.sexp o]
+    | .constraint, .hint sh => .list [.atom "hint", Shape.sexp sh]
+    | .constraint, .hasPrime => .atom "hasPrime"
+    | .constraint, .primeEq k => opList "primeEq" [k]
+    | .constraint, .primeGt k => opList "primeGt" [k]
+    | .constraint, .hasBitCommitments => .atom "hasBitCommitments"
+    | .hint, .read n => opList "read" [n]
+    | .hint, .readF => .atom "readF"
+    | .hint, .fail _ => .atom "fail"
   blockName := fun
-    | .constraint, .hint _ _, _ => "body"
-    | .constraint, .assertR1C, b => nomatch b
-    | .constraint, .rangeCheck _, b => nomatch b
-    | .constraint, .assertSpread _, b => nomatch b
-    | .constraint, .intOp .., b => nomatch b
-    | .constraint, .intOpC .., b => nomatch b
-    | .constraint, .intCast .., b => nomatch b
-    | .constraint, .intSExt .., b => nomatch b
-    | .constraint, .intConst .., b => nomatch b
-    | .constraint, .assertIntEq .., b => nomatch b
+    | .constraint, .hint _, _ => "body"
+    | .constraint, .assertEq _, b => nomatch b
+    | .constraint, .assertEqF, b => nomatch b
+    | .constraint, .checked _, b => nomatch b
+    | .constraint, .hasPrime, b => nomatch b
+    | .constraint, .primeEq _, b => nomatch b
+    | .constraint, .primeGt _, b => nomatch b
+    | .constraint, .hasBitCommitments, b => nomatch b
+    | .hint, .read _, b => nomatch b
+    | .hint, .readF, b => nomatch b
+    | .hint, .fail _, b => nomatch b
 
 /-! ## Model -/
 
 section Model
 
-variable (P : Nat) [ctx : Context P]
+variable [ctx : Context]
 
-abbrev Base.denote : Base → Type
-| .field => ZMod P
-| .wire => ctx.W
-| .wint n => ctx.WI n
+/-- The witnesses of a primitive's arguments. -/
+def ofArgs : {as : List Ty} →
+    HList (Ast.Tp.denote Base.denote) ((as.map Ty.tp).map Subtype.val) → HList ctx.W as
+| [], .nil => .nil
+| _ :: _, .cons x xs => .cons x (ofArgs xs)
 
-/-- The model over `ZMod P` and a circuit context. -/
+/-- The model in a context. -/
 def model : language.Model where
-  denote := Base.denote P
+  denote := Base.denote
   prim := fun p args => match p, args with
+    | .op o, xs => some (ctx.apply o (ofArgs xs))
+    | .unchecked o, xs => some (ctx.applyU o (ofArgs xs))
+    | .embed n, h![v] => some (ctx.apply (.const n v) h![])
+    | .embedF, h![x] => some (ctx.apply (.constNF x.val) h![])
     | .fAdd, h![a, b] => some (a + b)
     | .fSub, h![a, b] => some (a - b)
     | .fMul, h![a, b] => some (a * b)
-    | .fDiv, h![a, b] => if b = 0 then none else some (a * b⁻¹)
     | .fNeg, h![a] => some (-a)
     | .fInv, h![a] => some a⁻¹
     | .fEq, h![a, b] => some (decide (a = b))
-    | .fLit n, h![] => some (n : ZMod P)
-    | .wAdd, h![a, b] => some (a + b)
-    | .wSub, h![a, b] => some (a - b)
-    | .wNeg, h![a] => some (-a)
-    | .wScale, h![c, w] => some (c • w)
-    | .wOne, h![] => some (1 : ctx.W)
+    | .fLit n, h![] => some (n : ZMod ctx.P)
+
+/-- The AST input of an operation on witnesses. -/
+def argsVal : {as : List Ty} → HList ctx.W as → model.V (argsTp as).val
+| [], .nil => ()
+| [_], .cons x .nil => x
+| _ :: _ :: _, .cons x xs => (x, argsVal xs)
 
 /-- How source types are represented, indexed by their AST type and the
 source type. -/
 inductive Rep : DataTp → Type → Type
 /-- An object type, by itself. -/
-| self (t : DataTp) : Rep t ((model P).V t.val)
+| self (t : DataTp) : Rep t (model.V t.val)
 /-- A certificate, by `()`. -/
-| cert (A : Assertion (ZMod P) ctx.W ctx.WI) : Rep .unit (Cert A)
-/-- A wire with a certificate about it, by the wire. -/
-| certW (Q : ctx.W → Assertion (ZMod P) ctx.W ctx.WI) : Rep (.base .wire) (CertW Q)
-/-- A witness integer with a certificate about it, by the integer. -/
-| certWI (n : Nat) (Q : ctx.WI n → Assertion (ZMod P) ctx.W ctx.WI) :
-    Rep (.base (.wint n)) (CertWI n Q)
+| cert (A : Assertion) : Rep .unit (Cert A)
+/-- A witness with a certificate about it, by the witness. -/
+| certW (s : Ty) (Q : ctx.W s → Assertion) : Rep s.tp (CertW s Q)
+/-- Evidence of a query, by whether there is any. -/
+| evidence (p : Prop) : Rep .bool (Option (PLift p))
 
 /-- The erasure of represented values. By `casesOn`, which reduces on a
 constructor whatever its indices. -/
-def Rep.erase {t : DataTp} {α : Type} (r : Rep P t α) : α → (model P).V t.val :=
-  Rep.casesOn (motive := fun t α _ => α → (model P).V t.val) r
-    (fun _ v => v) (fun _ _ => ()) (fun _ w => w.val) (fun _ _ w => w.val)
+def Rep.erase {t : DataTp} {α : Type} (r : Rep t α) : α → model.V t.val :=
+  Rep.casesOn (motive := fun t α _ => α → model.V t.val) r
+    (fun _ v => v) (fun _ _ => ()) (fun _ _ w => w.val) (fun _ o => o.isSome)
 
 theorem Rep.erase_injective :
-    ∀ {t : DataTp} {α : Type} (r : Rep P t α), Function.Injective (Rep.erase P r)
+    ∀ {t : DataTp} {α : Type} (r : Rep t α), Function.Injective (Rep.erase r)
 | _, _, .self _ => fun _ _ h => h
 | _, _, .cert A => fun c₁ c₂ _ => Subsingleton.elim (α := Cert A) c₁ c₂
-| _, _, .certW _ => fun ⟨_, c₁⟩ ⟨_, c₂⟩ h => by
+| _, _, .certW _ _ => fun ⟨_, c₁⟩ ⟨_, c₂⟩ h => by
     cases h
     cases Subsingleton.elim c₁ c₂
     rfl
-| _, _, .certWI _ _ => fun ⟨_, c₁⟩ ⟨_, c₂⟩ h => by
-    cases h
-    cases Subsingleton.elim c₁ c₂
-    rfl
+| _, _, .evidence _ => fun o₁ o₂ h => by
+    cases o₁ <;> cases o₂ <;> first | rfl | exact congrArg some (Subsingleton.elim _ _) | cases h
 
 /-- How DSL operations are represented: each by its AST operation. -/
-inductive OpRep : (γ : Scope) → Circuit.Eff P ctx γ → Type 1
-| assertR1C (a b c : ctx.W) :
-    OpRep .constraint (Circuit.ConstraintEff.assertR1C a b c : Circuit.Eff P ctx .constraint)
-| rangeCheck (n : Nat) (a : ctx.W) :
-    OpRep .constraint (Circuit.ConstraintEff.rangeCheck n a : Circuit.Eff P ctx .constraint)
-| assertSpread (n : Nat) (a b : ctx.W) :
-    OpRep .constraint (Circuit.ConstraintEff.assertSpread n a b : Circuit.Eff P ctx .constraint)
-| hint (n m : Nat) (args : Vector ctx.W n) :
-    OpRep .constraint (Circuit.ConstraintEff.hint n m args : Circuit.Eff P ctx .constraint)
-| intOp (op : IntSemantics.IntOp) (n : Nat) (a b : ctx.WI n) :
-    OpRep .constraint (Circuit.ConstraintEff.intOp op n a b : Circuit.Eff P ctx .constraint)
-| intOpC (op : IntSemantics.IntOp) (n : Nat) (a : ctx.WI n) (b : BitVec n) :
-    OpRep .constraint (Circuit.ConstraintEff.intOpC op n a b : Circuit.Eff P ctx .constraint)
-| intCast (n m : Nat) (a : ctx.WI n) :
-    OpRep .constraint (Circuit.ConstraintEff.intCast n m a : Circuit.Eff P ctx .constraint)
-| intSExt (n m : Nat) (a : ctx.WI n) :
-    OpRep .constraint (Circuit.ConstraintEff.intSExt n m a : Circuit.Eff P ctx .constraint)
-| intConst (n : Nat) (c : BitVec n) :
-    OpRep .constraint (Circuit.ConstraintEff.intConst n c : Circuit.Eff P ctx .constraint)
-| assertIntEq (n : Nat) (a b : ctx.WI n) :
-    OpRep .constraint (Circuit.ConstraintEff.assertIntEq n a b : Circuit.Eff P ctx .constraint)
+inductive OpRep : (γ : Scope) → Eff ctx γ → Type
+| assertEq (n : Nat) (a b : WI n) : OpRep .constraint (ConstraintEff.assertEqWI n a b : Eff ctx .constraint)
+| assertEqF (a b : NF) : OpRep .constraint (ConstraintEff.assertEqNF a b : Eff ctx .constraint)
+| checked {as : List Ty} {s : Ty} (o : PartialOp as s) (xs : HList ctx.W as) :
+    OpRep .constraint (ConstraintEff.checked o xs : Eff ctx .constraint)
+| hint (sh : Shape) : OpRep .constraint (ConstraintEff.hint sh : Eff ctx .constraint)
+| hasPrime : OpRep .constraint (ConstraintEff.hasPrime : Eff ctx .constraint)
+| primeEq (k : Nat) (x : BitVec k) : OpRep .constraint (ConstraintEff.primeEq k x : Eff ctx .constraint)
+| primeGt (k : Nat) (x : BitVec k) : OpRep .constraint (ConstraintEff.primeGt k x : Eff ctx .constraint)
+| hasBitCommitments : OpRep .constraint (ConstraintEff.hasBitCommitments : Eff ctx .constraint)
+| read (n : Nat) (a : WI n) : OpRep .hint (HintEff.readWI n a : Eff ctx .hint)
+| readF (a : NF) : OpRep .hint (HintEff.readNF a : Eff ctx .hint)
+/-- A failure at an object type. -/
+| fail (t : DataTp) (msg : String) : OpRep .hint (HintEff.fail (model.V t.val) msg : Eff ctx .hint)
 
-/-- The `Circuit` lift, for every prime and circuit context. Arguments are
-objects, and so are a hint's inputs and results; certificates are represented
-by `()`. -/
-def lift : Lift language (model P) where
-  SrcOp := Circuit.Eff P ctx
+/-- The lift, in every context. -/
+def lift : Lift language model where
+  SrcOp := Eff ctx
   -- Found at `Scope`, which `language.Ctx` is by unfolding.
-  srcSpec := (inferInstance : Eff.Spec (Γ := Scope) (Circuit.Eff P ctx))
-  Rep := Rep P
-  erase := Rep.erase P
-  erase_injective := Rep.erase_injective P
-  OpRep := OpRep P
+  srcSpec := (inferInstance : Eff.Spec (Γ := Scope) (Eff ctx))
+  Rep := Rep
+  erase := Rep.erase
+  erase_injective := Rep.erase_injective
+  OpRep := OpRep
   op
-  | .assertR1C .. => .assertR1C
-  | .rangeCheck n _ => .rangeCheck n
-  | .assertSpread n .. => .assertSpread n
-  | .hint n m _ => .hint n m
-  | .intOp op n .. => .intOp op n
-  | .intOpC op n .. => .intOpC op n
-  | .intCast n m _ => .intCast n m
-  | .intSExt n m _ => .intSExt n m
-  | .intConst n _ => .intConst n
-  | .assertIntEq n .. => .assertIntEq n
+  | .assertEq n .. => .assertEq n
+  | .assertEqF .. => .assertEqF
+  | .checked o _ => .checked o
+  | .hint sh => .hint sh
+  | .hasPrime => .hasPrime
+  | .primeEq k _ => .primeEq k
+  | .primeGt k _ => .primeGt k
+  | .hasBitCommitments => .hasBitCommitments
+  | .read n _ => .read n
+  | .readF _ => .readF
+  | .fail t _ => .fail t
   input
-  | .assertR1C a b c => (a, (b, c))
-  | .rangeCheck _ a => a
-  | .assertSpread _ a b => (a, b)
-  | .hint _ _ args => args
-  | .intOp _ _ a b => (a, b)
-  | .intOpC _ _ a b => (a, b)
-  | .intCast _ _ a => a
-  | .intSExt _ _ a => a
-  | .intConst _ c => c
-  | .assertIntEq _ a b => (a, b)
-  block | .hint .., _ => ()
-  blockInput | .hint .., _ => .self _
-  blockOutput | .hint .., _ => .self _
+  | .assertEq _ a b => (a, b)
+  | .assertEqF a b => (a, b)
+  | .checked _ xs => argsVal xs
+  | .hint _ => ()
+  | .hasPrime => ()
+  | .primeEq _ x => x
+  | .primeGt _ x => x
+  | .hasBitCommitments => ()
+  | .read _ a => a
+  | .readF a => a
+  | .fail _ _ => ()
+  block | .hint _, _ => ()
+  blockInput | .hint _, _ => .self _
+  blockOutput | .hint _, _ => .self _
   output
-  | .assertR1C a b c => .cert (R1CSAssertion a b c)
-  | .rangeCheck n a => .cert (RangeAssertion n a)
-  | .assertSpread n a b => .cert (SpreadAssertion n a b)
-  | .hint .. => .self _
-  | .intOp op n a b => .certWI n (IntOpAssertion op a b)
-  | .intOpC op n a b => .certWI n (IntOpCAssertion op a b)
-  | .intCast _ m a => .certWI m (IntCastAssertion a)
-  | .intSExt _ m a => .certWI m (IntSExtAssertion a)
-  | .intConst n c => .certWI n (IntValueAssertion c)
-  | .assertIntEq _ a b => .cert (IntEqAssertion a b)
+  | .assertEq _ _ _ => .cert _
+  | .assertEqF _ _ => .cert _
+  | .checked (s := s) _ _ => .certW s _
+  | .hint sh => .self sh.tp
+  | .hasPrime => .evidence _
+  | .primeEq _ _ => .evidence _
+  | .primeGt _ _ => .evidence _
+  | .hasBitCommitments => .self .bool
+  | .read n _ => .self (.int n)
+  | .readF _ => .self (.base .field)
+  | .fail t _ => .self t
 
 /-- The simulation spec AST programs are compared to DSL programs by. -/
-abbrev simSpec : Free.SimSpec (language.denote (model P)) (Circuit.Eff P ctx) :=
-  (lift P).simSpec
+abbrev simSpec : Free.SimSpec (language.denote model) (Eff ctx) :=
+  lift.simSpec
 
 end Model
 
-attribute [lift_base lift] Base.field Base.wire Base.wint
+attribute [lift_base lift] Base.wit Base.field
 
 /-! ## Templates -/
 
 section
-variable {V : language.Tp → Type} {o : language.Tp} {γ : Scope}
-
-/-- Pair the wires, then assert `a * b = c`. -/
-def assertR1CAst (a b c : V (.base .wire)) (k : V .unit → Expr language V .constraint o) :
-    Expr language V .constraint o :=
-  .builtin .pair h![b, c] fun bc =>
-  .builtin .pair h![a, bc] fun abc =>
-  .op (L := language) (γ := Scope.constraint) ConstraintOp.assertR1C abc (fun b => Empty.elim b) k
-
-/-- Pair the operands of a binary integer operation, then apply it. -/
-def intOpAst (op : IntSemantics.IntOp) (n : Nat) (a b : V (.base (.wint n)))
-    (k : V (.base (.wint n)) → Expr language V .constraint o) : Expr language V .constraint o :=
-  .builtin .pair h![a, b] fun ab =>
-  .op (L := language) (γ := Scope.constraint) (ConstraintOp.intOp op n) ab (fun b => Empty.elim b) k
-
-/-- `intOpAst` with a known right operand. -/
-def intOpCAst (op : IntSemantics.IntOp) (n : Nat) (a : V (.base (.wint n))) (b : V (.int n))
-    (k : V (.base (.wint n)) → Expr language V .constraint o) : Expr language V .constraint o :=
-  .builtin .pair h![a, b] fun ab =>
-  .op (L := language) (γ := Scope.constraint) (ConstraintOp.intOpC op n) ab (fun b => Empty.elim b) k
+variable {V : language.Tp → Type} {o : language.Tp}
 
 /-- Pair two witness integers, then assert them equal. -/
-def assertIntEqAst (n : Nat) (a b : V (.base (.wint n)))
+def assertEqAst (n : Nat) (a b : V (.base (.wit (.wi n))))
     (k : V .unit → Expr language V .constraint o) : Expr language V .constraint o :=
   .builtin .pair h![a, b] fun ab =>
-  .op (L := language) (γ := Scope.constraint) (ConstraintOp.assertIntEq n) ab (fun b => Empty.elim b) k
+  .op (L := language) (γ := Scope.constraint) (ConstraintOp.assertEq n) ab (fun b => Empty.elim b) k
 
-/-- Pair the wires, then assert that `b` is the spread of `a`. -/
-def assertSpreadAst (n : Nat) (a b : V (.base .wire)) (k : V .unit → Expr language V .constraint o) :
-    Expr language V .constraint o :=
+/-- Pair two field elements, then assert them equal. -/
+def assertEqFAst (a b : V (.base (.wit .nf)))
+    (k : V .unit → Expr language V .constraint o) : Expr language V .constraint o :=
   .builtin .pair h![a, b] fun ab =>
-  .op (L := language) (γ := Scope.constraint) (ConstraintOp.assertSpread n) ab (fun b => Empty.elim b) k
+  .op (L := language) (γ := Scope.constraint) ConstraintOp.assertEqF ab (fun b => Empty.elim b) k
+
+/-- Pair the operands of a binary partial operation, then apply it, checked. -/
+def checked2Ast {n : Nat} (po : PartialOp [.wi n, .wi n] (.wi n)) (a b : V (.base (.wit (.wi n))))
+    (k : V (.base (.wit (.wi n))) → Expr language V .constraint o) : Expr language V .constraint o :=
+  .builtin .pair h![a, b] fun ab =>
+  .op (L := language) (γ := Scope.constraint) (ConstraintOp.checked po) ab (fun b => Empty.elim b) k
+
+/-- A unary partial operation, checked. -/
+def checked1Ast {s t : Ty} (po : PartialOp [s] t) (a : V (.base (.wit s)))
+    (k : V (.base (.wit t)) → Expr language V .constraint o) : Expr language V .constraint o :=
+  .op (L := language) (γ := Scope.constraint) (ConstraintOp.checked po) a (fun b => Empty.elim b) k
 
 end
 
@@ -419,372 +432,702 @@ end
 
 namespace Rules
 
-variable {P : Nat} [ctx : Context P] {h : Heap language (model P)} {o : language.Tp}
+variable [ctx : Context] {h : Heap language model} {o : language.Tp}
 
-/-- `assertR1C`: the continuation receives the `Cert`, erased. -/
-@[lift_rule lift] theorem assertR1C {a b c : ctx.W} {α : Type}
-    {R : (model P).V o → α → Prop}
-    {k : (model P).V .unit → Expr language (model P).V .constraint o}
-    {tk : Cert (R1CSAssertion a b c) → Free (Circuit.Eff P ctx) .constraint α}
-    (hk : ∀ u (r : Cert (R1CSAssertion a b c)), ExprCert (simSpec P) h (k u) R (tk r)) :
-    ExprCert (simSpec P) h (assertR1CAst a b c k) R (Circuit.assertR1C a b c >>= tk) :=
-  ExprCert.builtin (spec := simSpec P) (γ := Scope.constraint)
-    (b := @Builtin.pair language (.base .wire) (.base .wire)) (r := (b, c)) rfl <|
-  ExprCert.builtin (spec := simSpec P) (γ := Scope.constraint)
-    (b := @Builtin.pair language (.base .wire) (.prod (.base .wire) (.base .wire))) (r := (a, (b, c)))
-    rfl <|
-  ExprCert.op (spec := simSpec P) (.mk _ (.assertR1C a b c)) (blocks := fun b => Empty.elim b)
+/-! ### Assertions -/
+
+@[lift_rule lift] theorem assertEq {n : Nat} {a b : WI n} {α : Type}
+    {R : model.V o → α → Prop}
+    {k : model.V .unit → Expr language model.V .constraint o}
+    {tk : Cert (fun ρ => ρ.val a = ρ.val b) → Free (Eff ctx) .constraint α}
+    (hk : ∀ u (r : Cert (fun ρ => ρ.val a = ρ.val b)), ExprCert simSpec h (k u) R (tk r)) :
+    ExprCert simSpec h (assertEqAst n a b k) R (Circuit.assertEq a b >>= tk) :=
+  ExprCert.builtin (spec := simSpec) (γ := Scope.constraint)
+    (b := @Builtin.pair language (.base (.wit (.wi n))) (.base (.wit (.wi n)))) (r := (a, b)) rfl <|
+  ExprCert.op (spec := simSpec) (.mk _ (.assertEq n a b)) (blocks := fun b => Empty.elim b)
     (fun t => nomatch t) fun r => hk _ r
 
-/-- A hint: the block is certified for every input, against a source block
-returning the same field elements; the continuation at every result. -/
-@[lift_rule lift] theorem hint {n m : Nat}
-    {args : Vector ctx.W n} {β : Type} {R : (model P).V o → β → Prop}
-    {body : (model P).V (.vec n (.base .field)) → Expr language (model P).V .hint (.vec m (.base .field))}
-    {src : (model P).V (.vec n (.base .field)) → Hint P (Vector (ZMod P) m)}
-    (hb : ∀ xs, ExprCert (simSpec P) h (body xs) Eq (src xs))
-    {k : (model P).V (.vec m (.base .wire)) → Expr language (model P).V .constraint o}
-    {tk : Vector ctx.W m → Free (Circuit.Eff P ctx) .constraint β}
-    (hk : ∀ ws, ExprCert (simSpec P) h (k ws) R (tk ws)) :
-    ExprCert (simSpec P) h
-      (.op (L := language) (γ := Scope.constraint) (ConstraintOp.hint n m) args
-        (fun _ => body) k) R
-      (Circuit.hint args src >>= tk) :=
-  ExprCert.op (spec := simSpec P) (.mk _ (.hint n m args)) (blocks := fun _ => body)
+@[lift_rule lift] theorem assertEq_tail {n : Nat} {a b : WI n} :
+    ExprCert simSpec h (assertEqAst n a b fun u => .ret u)
+      (fun v r => v = lift.erase (Rep.cert (fun ρ => ρ.val a = ρ.val b)) r)
+      (Circuit.assertEq a b) := by
+  have := assertEq (h := h) (a := a) (b := b) (o := .unit)
+    (R := fun v r => v = lift.erase (Rep.cert (fun ρ => ρ.val a = ρ.val b)) r) (tk := pure)
+    (k := fun u => .ret u) fun _ _ => .ret rfl
+  exact bind_pure (Circuit.assertEq a b) ▸ this
+
+@[lift_rule lift] theorem assertEqF {_hP : Prime} {a b : NF} {α : Type}
+    {R : model.V o → α → Prop}
+    {k : model.V .unit → Expr language model.V .constraint o}
+    {tk : Cert (fun ρ => ρ.val a = ρ.val b) → Free (Eff ctx) .constraint α}
+    (hk : ∀ u (r : Cert (fun ρ => ρ.val a = ρ.val b)), ExprCert simSpec h (k u) R (tk r)) :
+    ExprCert simSpec h (assertEqFAst a b k) R (Circuit.assertEqF a b >>= tk) :=
+  ExprCert.builtin (spec := simSpec) (γ := Scope.constraint)
+    (b := @Builtin.pair language (.base (.wit .nf)) (.base (.wit .nf))) (r := (a, b)) rfl <|
+  ExprCert.op (spec := simSpec) (.mk _ (.assertEqF a b)) (blocks := fun b => Empty.elim b)
+    (fun t => nomatch t) fun r => hk _ r
+
+@[lift_rule lift] theorem assertEqF_tail {_hP : Prime} {a b : NF} :
+    ExprCert simSpec h (assertEqFAst a b fun u => .ret u)
+      (fun v r => v = lift.erase (Rep.cert (fun ρ => ρ.val a = ρ.val b)) r)
+      (Circuit.assertEqF a b) := by
+  have := assertEqF (_hP := _hP) (h := h) (a := a) (b := b) (o := .unit)
+    (R := fun v r => v = lift.erase (Rep.cert (fun ρ => ρ.val a = ρ.val b)) r) (tk := pure)
+    (k := fun u => .ret u) fun _ _ => .ret rfl
+  exact bind_pure (Circuit.assertEqF a b) ▸ this
+
+/-! ### Checked operations
+
+The continuation receives the fresh witness, its certificate erased. -/
+
+theorem checked2 {n : Nat} {po : PartialOp [.wi n, .wi n] (.wi n)} {a b : WI n} {α : Type}
+    {R : model.V o → α → Prop}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V .constraint o}
+    {tk : CertW (.wi n) (CheckedAssertion po h![a, b]) → Free (Eff ctx) .constraint α}
+    (hk : ∀ (v : model.V (.base (.wit (.wi n)))) (r : CertW (.wi n) (CheckedAssertion po h![a, b])),
+      v = r.val → ExprCert simSpec h (k v) R (tk r)) :
+    ExprCert simSpec h (checked2Ast po a b k) R (Circuit.checked po h![a, b] >>= tk) :=
+  ExprCert.builtin (spec := simSpec) (γ := Scope.constraint)
+    (b := @Builtin.pair language (.base (.wit (.wi n))) (.base (.wit (.wi n)))) (r := (a, b)) rfl <|
+  ExprCert.op (spec := simSpec) (.mk _ (.checked po h![a, b])) (blocks := fun b => Empty.elim b)
+    (fun t => nomatch t) fun r => hk _ r rfl
+
+theorem checked2_tail {n : Nat} {po : PartialOp [.wi n, .wi n] (.wi n)} {a b : WI n} :
+    ExprCert simSpec h (checked2Ast po a b fun v => .ret v)
+      (fun v r => v = lift.erase (Rep.certW (.wi n) (CheckedAssertion po h![a, b])) r)
+      (Circuit.checked po h![a, b]) := by
+  have := checked2 (h := h) (po := po) (a := a) (b := b) (o := .base (.wit (.wi n)))
+    (R := fun v r => v = lift.erase (Rep.certW (.wi n) (CheckedAssertion po h![a, b])) r)
+    (tk := pure) (k := fun v => .ret v) fun _ _ hv => .ret hv
+  exact bind_pure (Circuit.checked po h![a, b]) ▸ this
+
+theorem checked1 {s t : Ty} {po : PartialOp [s] t} {a : ctx.W s} {α : Type}
+    {R : model.V o → α → Prop}
+    {k : model.V (.base (.wit t)) → Expr language model.V .constraint o}
+    {tk : CertW t (CheckedAssertion po h![a]) → Free (Eff ctx) .constraint α}
+    (hk : ∀ (v : model.V (.base (.wit t))) (r : CertW t (CheckedAssertion po h![a])),
+      v = r.val → ExprCert simSpec h (k v) R (tk r)) :
+    ExprCert simSpec h (checked1Ast po a k) R (Circuit.checked po h![a] >>= tk) :=
+  ExprCert.op (spec := simSpec) (.mk _ (.checked po h![a])) (blocks := fun b => Empty.elim b)
+    (fun t => nomatch t) fun r => hk _ r rfl
+
+theorem checked1_tail {s t : Ty} {po : PartialOp [s] t} {a : ctx.W s} :
+    ExprCert simSpec h (checked1Ast po a fun v => .ret v)
+      (fun v r => v = lift.erase (Rep.certW t (CheckedAssertion po h![a])) r)
+      (Circuit.checked po h![a]) := by
+  have := checked1 (h := h) (po := po) (a := a) (o := .base (.wit t))
+    (R := fun v r => v = lift.erase (Rep.certW t (CheckedAssertion po h![a])) r)
+    (tk := pure) (k := fun v => .ret v) fun _ _ hv => .ret hv
+  exact bind_pure (Circuit.checked po h![a]) ▸ this
+
+section Checked
+variable {n : Nat} {a b : WI n} {α : Type} {R : model.V o → α → Prop}
+  {k : model.V (.base (.wit (.wi n))) → Expr language model.V .constraint o}
+
+@[lift_rule lift] theorem addChecked
+    {tk : CertW (.wi n) (CheckedAssertion (.addNoOvf n) h![a, b]) → Free (Eff ctx) .constraint α}
+    (hk : ∀ (v : model.V (.base (.wit (.wi n)))) (r : CertW (.wi n) (CheckedAssertion (.addNoOvf n) h![a, b])),
+      v = r.val → ExprCert simSpec h (k v) R (tk r)) :
+    ExprCert simSpec h (checked2Ast (.addNoOvf n) a b k) R (WI.addChecked a b >>= tk) :=
+  checked2 hk
+
+@[lift_rule lift] theorem addChecked_tail :
+    ExprCert simSpec h (checked2Ast (.addNoOvf n) a b fun v => .ret v)
+      (fun v r => v = lift.erase (Rep.certW (.wi n) (CheckedAssertion (.addNoOvf n) h![a, b])) r)
+      (WI.addChecked a b) :=
+  checked2_tail
+
+@[lift_rule lift] theorem subChecked
+    {tk : CertW (.wi n) (CheckedAssertion (.subNoOvf n) h![a, b]) → Free (Eff ctx) .constraint α}
+    (hk : ∀ (v : model.V (.base (.wit (.wi n)))) (r : CertW (.wi n) (CheckedAssertion (.subNoOvf n) h![a, b])),
+      v = r.val → ExprCert simSpec h (k v) R (tk r)) :
+    ExprCert simSpec h (checked2Ast (.subNoOvf n) a b k) R (WI.subChecked a b >>= tk) :=
+  checked2 hk
+
+@[lift_rule lift] theorem subChecked_tail :
+    ExprCert simSpec h (checked2Ast (.subNoOvf n) a b fun v => .ret v)
+      (fun v r => v = lift.erase (Rep.certW (.wi n) (CheckedAssertion (.subNoOvf n) h![a, b])) r)
+      (WI.subChecked a b) :=
+  checked2_tail
+
+@[lift_rule lift] theorem mulChecked
+    {tk : CertW (.wi n) (CheckedAssertion (.mulNoOvf n) h![a, b]) → Free (Eff ctx) .constraint α}
+    (hk : ∀ (v : model.V (.base (.wit (.wi n)))) (r : CertW (.wi n) (CheckedAssertion (.mulNoOvf n) h![a, b])),
+      v = r.val → ExprCert simSpec h (k v) R (tk r)) :
+    ExprCert simSpec h (checked2Ast (.mulNoOvf n) a b k) R (WI.mulChecked a b >>= tk) :=
+  checked2 hk
+
+@[lift_rule lift] theorem mulChecked_tail :
+    ExprCert simSpec h (checked2Ast (.mulNoOvf n) a b fun v => .ret v)
+      (fun v r => v = lift.erase (Rep.certW (.wi n) (CheckedAssertion (.mulNoOvf n) h![a, b])) r)
+      (WI.mulChecked a b) :=
+  checked2_tail
+
+end Checked
+
+@[lift_rule lift] theorem narrow {n m : Nat} {a : WI n} {α : Type} {R : model.V o → α → Prop}
+    {k : model.V (.base (.wit (.wi m))) → Expr language model.V .constraint o}
+    {tk : CertW (.wi m) (CheckedAssertion (.narrow n m) h![a]) → Free (Eff ctx) .constraint α}
+    (hk : ∀ (v : model.V (.base (.wit (.wi m)))) (r : CertW (.wi m) (CheckedAssertion (.narrow n m) h![a])),
+      v = r.val → ExprCert simSpec h (k v) R (tk r)) :
+    ExprCert simSpec h (checked1Ast (.narrow n m) a k) R (WI.narrow m a >>= tk) :=
+  checked1 hk
+
+@[lift_rule lift] theorem narrow_tail {n m : Nat} {a : WI n} :
+    ExprCert simSpec h (checked1Ast (.narrow n m) a fun v => .ret v)
+      (fun v r => v = lift.erase (Rep.certW (.wi m) (CheckedAssertion (.narrow n m) h![a])) r)
+      (WI.narrow m a) :=
+  checked1_tail
+
+@[lift_rule lift] theorem toWI {_hP : Prime} {n : Nat} {a : NF} {α : Type} {R : model.V o → α → Prop}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V .constraint o}
+    {tk : CertW (.wi n) (CheckedAssertion (.toWI n) h![a]) → Free (Eff ctx) .constraint α}
+    (hk : ∀ (v : model.V (.base (.wit (.wi n)))) (r : CertW (.wi n) (CheckedAssertion (.toWI n) h![a])),
+      v = r.val → ExprCert simSpec h (k v) R (tk r)) :
+    ExprCert simSpec h (checked1Ast (.toWI n) a k) R (NF.toWI n a >>= tk) :=
+  checked1 hk
+
+@[lift_rule lift] theorem toWI_tail {_hP : Prime} {n : Nat} {a : NF} :
+    ExprCert simSpec h (checked1Ast (.toWI n) a fun v => .ret v)
+      (fun v r => v = lift.erase (Rep.certW (.wi n) (CheckedAssertion (.toWI n) h![a])) r)
+      (NF.toWI n a) :=
+  checked1_tail
+
+/-! ### Hints -/
+
+/-- A hint: its block is certified against the source's, the continuation at
+every result. The source is stated at the values of the shape, which its value
+type is by unfolding. -/
+@[lift_rule lift] theorem hint {sh : Shape} [WitnessOf sh.Val sh] {β : Type}
+    {R : model.V o → β → Prop}
+    {body : model.V .unit → Expr language model.V .hint sh.valTp.val}
+    {src : Hint sh.Val}
+    (hb : ∀ u, ExprCert simSpec h (body u) Eq src)
+    {k : model.V sh.tp.val → Expr language model.V .constraint o}
+    {tk : sh.W → Free (Eff ctx) .constraint β}
+    (hk : ∀ ws, ExprCert simSpec h (k ws) R (tk ws)) :
+    ExprCert simSpec h
+      (.lit .unit () fun u => .op (L := language) (γ := Scope.constraint) (ConstraintOp.hint sh) u (fun _ => body) k) R
+      (Circuit.hint src >>= tk) :=
+  ExprCert.lit <| ExprCert.op (spec := simSpec) (.mk _ (.hint sh)) (blocks := fun _ => body)
     (fun _ y => hb y) hk
 
-/-- `rangeCheck`: the continuation receives the checked wire, its `Cert`
-erased. -/
-@[lift_rule lift] theorem rangeCheck {n : Nat} {a : ctx.W} {α : Type}
-    {R : (model P).V o → α → Prop}
-    {k : (model P).V .unit → Expr language (model P).V .constraint o}
-    {tk : WUInt P n → Free (Circuit.Eff P ctx) .constraint α}
-    (hk : ∀ u (w : WUInt P n), a = w.val → ExprCert (simSpec P) h (k u) R (tk w)) :
-    ExprCert (simSpec P) h
-      (.op (L := language) (γ := Scope.constraint) (ConstraintOp.rangeCheck n) a
+@[lift_rule lift] theorem hint_tail {sh : Shape} [WitnessOf sh.Val sh]
+    {body : model.V .unit → Expr language model.V .hint sh.valTp.val}
+    {src : Hint sh.Val}
+    (hb : ∀ u, ExprCert simSpec h (body u) Eq src) :
+    ExprCert simSpec h
+      (.lit .unit () fun u => .op (L := language) (γ := Scope.constraint) (ConstraintOp.hint sh) u (fun _ => body)
+        fun ws => .ret ws) Eq
+      (Circuit.hint src) := by
+  have := hint (h := h) (sh := sh) (o := sh.tp.val) (R := Eq) (tk := pure)
+    (k := fun ws => .ret ws) hb fun _ => .ret rfl
+  exact bind_pure (Circuit.hint src) ▸ this
+
+@[lift_rule lift] theorem read {n : Nat} {a : WI n} {α : Type} {R : model.V o → α → Prop}
+    {k : model.V (.int n) → Expr language model.V .hint o}
+    {tk : BitVec n → Free (Eff ctx) .hint α}
+    (hk : ∀ v, ExprCert simSpec h (k v) R (tk v)) :
+    ExprCert simSpec h
+      (.op (L := language) (γ := Scope.hint) (HintOp.read n) a (fun b => Empty.elim b) k) R
+      (Circuit.read a >>= tk) :=
+  ExprCert.op (spec := simSpec) (.mk _ (.read n a)) (blocks := fun b => Empty.elim b)
+    (fun t => nomatch t) hk
+
+@[lift_rule lift] theorem read_tail {n : Nat} {a : WI n} :
+    ExprCert simSpec h
+      (.op (L := language) (γ := Scope.hint) (HintOp.read n) a (fun b => Empty.elim b)
+        fun v => .ret v) Eq
+      (Circuit.read a) := by
+  have := read (h := h) (a := a) (o := .int n) (R := Eq) (tk := pure) (k := fun v => .ret v)
+    fun _ => .ret rfl
+  exact bind_pure (Circuit.read a) ▸ this
+
+@[lift_rule lift] theorem readF {a : NF} {α : Type} {R : model.V o → α → Prop}
+    {k : model.V (.base .field) → Expr language model.V .hint o}
+    {tk : ZMod ctx.P → Free (Eff ctx) .hint α}
+    (hk : ∀ v, ExprCert simSpec h (k v) R (tk v)) :
+    ExprCert simSpec h
+      (.op (L := language) (γ := Scope.hint) HintOp.readF a (fun b => Empty.elim b) k) R
+      (Circuit.readF a >>= tk) :=
+  ExprCert.op (spec := simSpec) (.mk _ (.readF a)) (blocks := fun b => Empty.elim b)
+    (fun t => nomatch t) hk
+
+@[lift_rule lift] theorem readF_tail {a : NF} :
+    ExprCert simSpec h
+      (.op (L := language) (γ := Scope.hint) HintOp.readF a (fun b => Empty.elim b)
+        fun v => .ret v) Eq
+      (Circuit.readF a) := by
+  have := readF (h := h) (a := a) (o := .base .field) (R := Eq) (tk := pure)
+    (k := fun v => .ret v) fun _ => .ret rfl
+  exact bind_pure (Circuit.readF a) ▸ this
+
+/-- A failing hint, in tail position, at an object type. -/
+@[lift_rule lift] theorem fail_tail {t : DataTp} {msg : String} :
+    ExprCert simSpec h
+      (.lit .unit () fun u => .op (L := language) (γ := Scope.hint) (HintOp.fail t) u (fun b => Empty.elim b)
+        fun v => .ret v) Eq
+      (Circuit.fail (α := model.V t.val) msg) := by
+  have : ExprCert simSpec h
+      (.lit .unit () fun u => .op (L := language) (γ := Scope.hint) (HintOp.fail t) u (fun b => Empty.elim b)
+        fun v => .ret v) Eq
+      (Circuit.fail (α := model.V t.val) msg >>= pure) :=
+    ExprCert.lit <| ExprCert.op (spec := simSpec) (.mk _ (.fail t msg)) (blocks := fun b => Empty.elim b)
+      (fun t => nomatch t) fun _ => .ret rfl
+  exact bind_pure (Circuit.fail (α := model.V t.val) msg) ▸ this
+
+/-! ### Queries
+
+The continuation receives the answer; evidence is erased to whether there is
+any. -/
+
+@[lift_rule lift] theorem hasPrime {α : Type} {R : model.V o → α → Prop}
+    {k : model.V .bool → Expr language model.V .constraint o}
+    {tk : Option (PLift ctx.HasPrime) → Free (Eff ctx) .constraint α}
+    (hk : ∀ (v : model.V .bool) (r : Option (PLift ctx.HasPrime)), v = r.isSome → ExprCert simSpec h (k v) R (tk r)) :
+    ExprCert simSpec h
+      (.lit .unit () fun u => .op (L := language) (γ := Scope.constraint) ConstraintOp.hasPrime u (fun b => Empty.elim b) k) R
+      (Circuit.hasPrime >>= tk) :=
+  ExprCert.lit <| ExprCert.op (spec := simSpec) (.mk _ .hasPrime) (blocks := fun b => Empty.elim b)
+    (fun t => nomatch t) fun r => hk _ r rfl
+
+@[lift_rule lift] theorem hasPrime_tail :
+    ExprCert simSpec h
+      (.lit .unit () fun u => .op (L := language) (γ := Scope.constraint) ConstraintOp.hasPrime u (fun b => Empty.elim b)
+        fun v => .ret v)
+      (fun v r => v = lift.erase (Rep.evidence ctx.HasPrime) r)
+      Circuit.hasPrime := by
+  have := hasPrime (h := h) (o := .bool) (R := fun v r => v = lift.erase (Rep.evidence ctx.HasPrime) r)
+    (tk := pure) (k := fun v => .ret v) fun _ _ hv => .ret hv
+  exact bind_pure Circuit.hasPrime ▸ this
+
+@[lift_rule lift] theorem primeEq {k' : Nat} {x : BitVec k'} {α : Type} {R : model.V o → α → Prop}
+    {k : model.V .bool → Expr language model.V .constraint o}
+    {tk : Option (PLift (ctx.HasPrime ∧ ctx.P = x.toNat)) → Free (Eff ctx) .constraint α}
+    (hk : ∀ (v : model.V .bool) (r : Option (PLift (ctx.HasPrime ∧ ctx.P = x.toNat))), v = r.isSome →
+      ExprCert simSpec h (k v) R (tk r)) :
+    ExprCert simSpec h
+      (.op (L := language) (γ := Scope.constraint) (ConstraintOp.primeEq k') x
         (fun b => Empty.elim b) k) R
-      (Circuit.rangeCheck n a >>= tk) := by
-  simp only [Circuit.rangeCheck]
-  exact ExprCert.op (spec := simSpec P) (.mk _ (.rangeCheck n a)) (blocks := fun b => Empty.elim b)
-    (fun t => nomatch t)
-    fun c => hk _ ⟨a, c⟩ rfl
-
-/-- `assertSpread`: the continuation receives the `Cert`, erased. -/
-@[lift_rule lift] theorem assertSpread {n : Nat} {a b : ctx.W} {α : Type}
-    {R : (model P).V o → α → Prop}
-    {k : (model P).V .unit → Expr language (model P).V .constraint o}
-    {tk : Cert (SpreadAssertion n a b) → Free (Circuit.Eff P ctx) .constraint α}
-    (hk : ∀ u (r : Cert (SpreadAssertion n a b)), ExprCert (simSpec P) h (k u) R (tk r)) :
-    ExprCert (simSpec P) h (assertSpreadAst n a b k) R (Circuit.assertSpread n a b >>= tk) :=
-  ExprCert.builtin (spec := simSpec P) (γ := Scope.constraint)
-    (b := @Builtin.pair language (.base .wire) (.base .wire)) (r := (a, b)) rfl <|
-  ExprCert.op (spec := simSpec P) (.mk _ (.assertSpread n a b)) (blocks := fun b => Empty.elim b)
-    (fun t => nomatch t) fun r => hk _ r
-
-/-- `assertR1C` in tail position: the certificate is the result. -/
-@[lift_rule lift] theorem assertR1C_tail {a b c : ctx.W} :
-    ExprCert (simSpec P) h (assertR1CAst a b c fun u => .ret u)
-      (fun v r => v = (lift P).erase (Rep.cert (P := P) (R1CSAssertion a b c)) r)
-      (Circuit.assertR1C a b c) := by
-  have := assertR1C (h := h) (a := a) (b := b) (c := c) (o := .unit)
-    (R := fun v r => v = (lift P).erase (Rep.cert (P := P) (R1CSAssertion a b c)) r) (tk := pure)
-    (k := fun u => .ret u) fun _ _ => .ret rfl
-  exact bind_pure (Circuit.assertR1C a b c) ▸ this
-
-/-- `rangeCheck` in tail position: the result is the checked wire. -/
-@[lift_rule lift] theorem rangeCheck_tail {n : Nat} {a : ctx.W} :
-    ExprCert (simSpec P) h
-      (.op (L := language) (γ := Scope.constraint) (ConstraintOp.rangeCheck n) a
-        (fun b => Empty.elim b) fun _ => .ret a)
-      (fun v w => v = (lift P).erase (Rep.certW (P := P) (RangeAssertion n)) w)
-      (Circuit.rangeCheck n a) := by
-  have := rangeCheck (h := h) (n := n) (a := a)
-    (R := fun v w => v = (lift P).erase (Rep.certW (P := P) (RangeAssertion n)) w) (tk := pure)
-    (k := fun _ => .ret a) fun _ _ hw => .ret hw
-  exact bind_pure (Circuit.rangeCheck n a) ▸ this
-
-/-- `assertSpread` in tail position: the certificate is the result. -/
-@[lift_rule lift] theorem assertSpread_tail {n : Nat} {a b : ctx.W} :
-    ExprCert (simSpec P) h (assertSpreadAst n a b fun u => .ret u)
-      (fun v r => v = (lift P).erase (Rep.cert (P := P) (SpreadAssertion n a b)) r)
-      (Circuit.assertSpread n a b) := by
-  have := assertSpread (h := h) (n := n) (a := a) (b := b) (o := .unit)
-    (R := fun v r => v = (lift P).erase (Rep.cert (P := P) (SpreadAssertion n a b)) r) (tk := pure)
-    (k := fun u => .ret u) fun _ _ => .ret rfl
-  exact bind_pure (Circuit.assertSpread n a b) ▸ this
-
-
-/-! ### Witness integers
-
-Each operation's continuation receives the fresh witness integer, its
-certificate erased. -/
-
-@[lift_rule lift] theorem intOp {op : IntSemantics.IntOp} {n : Nat} {a b : ctx.WI n} {α : Type}
-    {R : (model P).V o → α → Prop}
-    {k : (model P).V (.base (.wint n)) → Expr language (model P).V .constraint o}
-    {tk : CertWI n (IntOpAssertion op a b) → Free (Circuit.Eff P ctx) .constraint α}
-    (hk : ∀ (v : (model P).V (.base (.wint n))) (r : CertWI n (IntOpAssertion op a b)), v = r.val → ExprCert (simSpec P) h (k v) R (tk r)) :
-    ExprCert (simSpec P) h (intOpAst op n a b k) R (Circuit.intOp op a b >>= tk) :=
-  ExprCert.builtin (spec := simSpec P) (γ := Scope.constraint)
-    (b := @Builtin.pair language (.base (.wint n)) (.base (.wint n))) (r := (a, b)) rfl <|
-  ExprCert.op (spec := simSpec P) (.mk _ (.intOp op n a b)) (blocks := fun b => Empty.elim b)
+      (Circuit.primeEq x >>= tk) :=
+  ExprCert.op (spec := simSpec) (.mk _ (.primeEq k' x)) (blocks := fun b => Empty.elim b)
     (fun t => nomatch t) fun r => hk _ r rfl
 
-@[lift_rule lift] theorem intOp_tail {op : IntSemantics.IntOp} {n : Nat} {a b : ctx.WI n} :
-    ExprCert (simSpec P) h (intOpAst op n a b fun v => .ret v)
-      (fun v r => v = (lift P).erase (Rep.certWI (P := P) n (IntOpAssertion op a b)) r)
-      (Circuit.intOp op a b) := by
-  have := intOp (h := h) (o := .base (.wint n))
-    (R := fun v r => v = (lift P).erase (Rep.certWI (P := P) n (IntOpAssertion op a b)) r) (tk := pure)
-    (k := fun v => .ret v) fun _ _ hv => .ret hv
-  exact bind_pure (Circuit.intOp op a b) ▸ this
+@[lift_rule lift] theorem primeEq_tail {k' : Nat} {x : BitVec k'} :
+    ExprCert simSpec h
+      (.op (L := language) (γ := Scope.constraint) (ConstraintOp.primeEq k') x
+        (fun b => Empty.elim b) fun v => .ret v)
+      (fun v r => v = lift.erase (Rep.evidence (ctx.HasPrime ∧ ctx.P = x.toNat)) r)
+      (Circuit.primeEq x) := by
+  have := primeEq (h := h) (x := x) (o := .bool)
+    (R := fun v r => v = lift.erase (Rep.evidence (ctx.HasPrime ∧ ctx.P = x.toNat)) r)
+    (tk := pure) (k := fun v => .ret v) fun _ _ hv => .ret hv
+  exact bind_pure (Circuit.primeEq x) ▸ this
 
-@[lift_rule lift] theorem intOpC {op : IntSemantics.IntOp} {n : Nat} {a : ctx.WI n} {b : BitVec n} {α : Type}
-    {R : (model P).V o → α → Prop}
-    {k : (model P).V (.base (.wint n)) → Expr language (model P).V .constraint o}
-    {tk : CertWI n (IntOpCAssertion op a b) → Free (Circuit.Eff P ctx) .constraint α}
-    (hk : ∀ (v : (model P).V (.base (.wint n))) (r : CertWI n (IntOpCAssertion op a b)), v = r.val → ExprCert (simSpec P) h (k v) R (tk r)) :
-    ExprCert (simSpec P) h (intOpCAst op n a b k) R (Circuit.intOpC op a b >>= tk) :=
-  ExprCert.builtin (spec := simSpec P) (γ := Scope.constraint)
-    (b := @Builtin.pair language (.base (.wint n)) (.int n)) (r := (a, b)) rfl <|
-  ExprCert.op (spec := simSpec P) (.mk _ (.intOpC op n a b)) (blocks := fun b => Empty.elim b)
+@[lift_rule lift] theorem primeGt {k' : Nat} {x : BitVec k'} {α : Type} {R : model.V o → α → Prop}
+    {k : model.V .bool → Expr language model.V .constraint o}
+    {tk : Option (PLift (ctx.HasPrime ∧ x.toNat < ctx.P)) → Free (Eff ctx) .constraint α}
+    (hk : ∀ (v : model.V .bool) (r : Option (PLift (ctx.HasPrime ∧ x.toNat < ctx.P))), v = r.isSome →
+      ExprCert simSpec h (k v) R (tk r)) :
+    ExprCert simSpec h
+      (.op (L := language) (γ := Scope.constraint) (ConstraintOp.primeGt k') x
+        (fun b => Empty.elim b) k) R
+      (Circuit.primeGt x >>= tk) :=
+  ExprCert.op (spec := simSpec) (.mk _ (.primeGt k' x)) (blocks := fun b => Empty.elim b)
     (fun t => nomatch t) fun r => hk _ r rfl
 
-@[lift_rule lift] theorem intOpC_tail {op : IntSemantics.IntOp} {n : Nat} {a : ctx.WI n} {b : BitVec n} :
-    ExprCert (simSpec P) h (intOpCAst op n a b fun v => .ret v)
-      (fun v r => v = (lift P).erase (Rep.certWI (P := P) n (IntOpCAssertion op a b)) r)
-      (Circuit.intOpC op a b) := by
-  have := intOpC (h := h) (o := .base (.wint n))
-    (R := fun v r => v = (lift P).erase (Rep.certWI (P := P) n (IntOpCAssertion op a b)) r) (tk := pure)
-    (k := fun v => .ret v) fun _ _ hv => .ret hv
-  exact bind_pure (Circuit.intOpC op a b) ▸ this
+@[lift_rule lift] theorem primeGt_tail {k' : Nat} {x : BitVec k'} :
+    ExprCert simSpec h
+      (.op (L := language) (γ := Scope.constraint) (ConstraintOp.primeGt k') x
+        (fun b => Empty.elim b) fun v => .ret v)
+      (fun v r => v = lift.erase (Rep.evidence (ctx.HasPrime ∧ x.toNat < ctx.P)) r)
+      (Circuit.primeGt x) := by
+  have := primeGt (h := h) (x := x) (o := .bool)
+    (R := fun v r => v = lift.erase (Rep.evidence (ctx.HasPrime ∧ x.toNat < ctx.P)) r)
+    (tk := pure) (k := fun v => .ret v) fun _ _ hv => .ret hv
+  exact bind_pure (Circuit.primeGt x) ▸ this
 
-@[lift_rule lift] theorem intCast {n m : Nat} {a : ctx.WI n} {α : Type}
-    {R : (model P).V o → α → Prop}
-    {k : (model P).V (.base (.wint m)) → Expr language (model P).V .constraint o}
-    {tk : CertWI m (IntCastAssertion a) → Free (Circuit.Eff P ctx) .constraint α}
-    (hk : ∀ (v : (model P).V (.base (.wint m))) (r : CertWI m (IntCastAssertion a)), v = r.val → ExprCert (simSpec P) h (k v) R (tk r)) :
-    ExprCert (simSpec P) h (.op (L := language) (γ := Scope.constraint) (ConstraintOp.intCast n m) a (fun b => Empty.elim b) k) R (Circuit.intCast m a >>= tk) :=
-  ExprCert.op (spec := simSpec P) (.mk _ (.intCast n m a)) (blocks := fun b => Empty.elim b)
-    (fun t => nomatch t) fun r => hk _ r rfl
+@[lift_rule lift] theorem hasBitCommitments {α : Type} {R : model.V o → α → Prop}
+    {k : model.V .bool → Expr language model.V .constraint o}
+    {tk : Bool → Free (Eff ctx) .constraint α}
+    (hk : ∀ v, ExprCert simSpec h (k v) R (tk v)) :
+    ExprCert simSpec h
+      (.lit .unit () fun u => .op (L := language) (γ := Scope.constraint) ConstraintOp.hasBitCommitments u
+        (fun b => Empty.elim b) k) R
+      (Circuit.hasBitCommitments >>= tk) :=
+  ExprCert.lit <| ExprCert.op (spec := simSpec) (.mk _ .hasBitCommitments) (blocks := fun b => Empty.elim b)
+    (fun t => nomatch t) hk
 
-@[lift_rule lift] theorem intCast_tail {n m : Nat} {a : ctx.WI n} :
-    ExprCert (simSpec P) h (.op (L := language) (γ := Scope.constraint) (ConstraintOp.intCast n m) a (fun b => Empty.elim b) fun v => .ret v)
-      (fun v r => v = (lift P).erase (Rep.certWI (P := P) m (IntCastAssertion a)) r)
-      (Circuit.intCast m a) := by
-  have := intCast (h := h) (o := .base (.wint m))
-    (R := fun v r => v = (lift P).erase (Rep.certWI (P := P) m (IntCastAssertion a)) r) (tk := pure)
-    (k := fun v => .ret v) fun _ _ hv => .ret hv
-  exact bind_pure (Circuit.intCast m a) ▸ this
+@[lift_rule lift] theorem hasBitCommitments_tail :
+    ExprCert simSpec h
+      (.lit .unit () fun u => .op (L := language) (γ := Scope.constraint) ConstraintOp.hasBitCommitments u
+        (fun b => Empty.elim b) fun v => .ret v) Eq
+      Circuit.hasBitCommitments := by
+  have := hasBitCommitments (h := h) (o := .bool) (R := Eq) (tk := pure) (k := fun v => .ret v)
+    fun _ => .ret rfl
+  exact bind_pure Circuit.hasBitCommitments ▸ this
 
-@[lift_rule lift] theorem intSExt {n m : Nat} {a : ctx.WI n} {α : Type}
-    {R : (model P).V o → α → Prop}
-    {k : (model P).V (.base (.wint m)) → Expr language (model P).V .constraint o}
-    {tk : CertWI m (IntSExtAssertion a) → Free (Circuit.Eff P ctx) .constraint α}
-    (hk : ∀ (v : (model P).V (.base (.wint m))) (r : CertWI m (IntSExtAssertion a)), v = r.val → ExprCert (simSpec P) h (k v) R (tk r)) :
-    ExprCert (simSpec P) h (.op (L := language) (γ := Scope.constraint) (ConstraintOp.intSExt n m) a (fun b => Empty.elim b) k) R (Circuit.intSExt m a >>= tk) :=
-  ExprCert.op (spec := simSpec P) (.mk _ (.intSExt n m a)) (blocks := fun b => Empty.elim b)
-    (fun t => nomatch t) fun r => hk _ r rfl
+/-! ### Primitives
 
-@[lift_rule lift] theorem intSExt_tail {n m : Nat} {a : ctx.WI n} :
-    ExprCert (simSpec P) h (.op (L := language) (γ := Scope.constraint) (ConstraintOp.intSExt n m) a (fun b => Empty.elim b) fun v => .ret v)
-      (fun v r => v = (lift P).erase (Rep.certWI (P := P) m (IntSExtAssertion a)) r)
-      (Circuit.intSExt m a) := by
-  have := intSExt (h := h) (o := .base (.wint m))
-    (R := fun v r => v = (lift P).erase (Rep.certWI (P := P) m (IntSExtAssertion a)) r) (tk := pure)
-    (k := fun v => .ret v) fun _ _ hv => .ret hv
-  exact bind_pure (Circuit.intSExt m a) ▸ this
-
-@[lift_rule lift] theorem intConst {n : Nat} {c : BitVec n} {α : Type}
-    {R : (model P).V o → α → Prop}
-    {k : (model P).V (.base (.wint n)) → Expr language (model P).V .constraint o}
-    {tk : CertWI n (IntValueAssertion (P := P) c) → Free (Circuit.Eff P ctx) .constraint α}
-    (hk : ∀ (v : (model P).V (.base (.wint n))) (r : CertWI n (IntValueAssertion (P := P) c)), v = r.val → ExprCert (simSpec P) h (k v) R (tk r)) :
-    ExprCert (simSpec P) h (.op (L := language) (γ := Scope.constraint) (ConstraintOp.intConst n) c (fun b => Empty.elim b) k) R (Circuit.intConst c >>= tk) :=
-  ExprCert.op (spec := simSpec P) (.mk _ (.intConst n c)) (blocks := fun b => Empty.elim b)
-    (fun t => nomatch t) fun r => hk _ r rfl
-
-@[lift_rule lift] theorem intConst_tail {n : Nat} {c : BitVec n} :
-    ExprCert (simSpec P) h (.op (L := language) (γ := Scope.constraint) (ConstraintOp.intConst n) c (fun b => Empty.elim b) fun v => .ret v)
-      (fun v r => v = (lift P).erase (Rep.certWI (P := P) n (IntValueAssertion (P := P) c)) r)
-      (Circuit.intConst c) := by
-  have := intConst (h := h) (o := .base (.wint n))
-    (R := fun v r => v = (lift P).erase (Rep.certWI (P := P) n (IntValueAssertion (P := P) c)) r) (tk := pure)
-    (k := fun v => .ret v) fun _ _ hv => .ret hv
-  exact bind_pure (Circuit.intConst (P := P) c) ▸ this
-
-@[lift_rule lift] theorem assertIntEq {n : Nat} {a b : ctx.WI n} {α : Type}
-    {R : (model P).V o → α → Prop}
-    {k : (model P).V .unit → Expr language (model P).V .constraint o}
-    {tk : Cert (IntEqAssertion a b) → Free (Circuit.Eff P ctx) .constraint α}
-    (hk : ∀ u (r : Cert (IntEqAssertion a b)), ExprCert (simSpec P) h (k u) R (tk r)) :
-    ExprCert (simSpec P) h (assertIntEqAst n a b k) R (Circuit.assertIntEq a b >>= tk) :=
-  ExprCert.builtin (spec := simSpec P) (γ := Scope.constraint)
-    (b := @Builtin.pair language (.base (.wint n)) (.base (.wint n))) (r := (a, b)) rfl <|
-  ExprCert.op (spec := simSpec P) (.mk _ (.assertIntEq n a b)) (blocks := fun b => Empty.elim b)
-    (fun t => nomatch t) fun r => hk _ r
-
-@[lift_rule lift] theorem assertIntEq_tail {n : Nat} {a b : ctx.WI n} :
-    ExprCert (simSpec P) h (assertIntEqAst n a b fun u => .ret u)
-      (fun v r => v = (lift P).erase (Rep.cert (P := P) (IntEqAssertion a b)) r)
-      (Circuit.assertIntEq a b) := by
-  have := assertIntEq (h := h) (a := a) (b := b) (o := .unit)
-    (R := fun v r => v = (lift P).erase (Rep.cert (P := P) (IntEqAssertion a b)) r) (tk := pure)
-    (k := fun u => .ret u) fun _ _ => .ret rfl
-  exact bind_pure (Circuit.assertIntEq a b) ▸ this
-
-/-! ### Primitives -/
+The continuation is certified at the result, so the source's facts about it
+carry over. As in every rule, the AST's binders (here the continuation's) are
+typed as values of object types, `model.V t`: the AST is read off the
+conclusion, and must not mention the context. -/
 
 section Prims
 
-variable {γ : Scope} {α : Type} {R : (model P).V o → α → Prop}
+variable {γ : Scope} {α : Type} {R : model.V o → α → Prop} {n m : Nat}
 
-/-- Primitives: the continuation is certified at the result, so the source's
-facts about it carry over.
-
-As in every rule, the AST's binders (here the continuation's) are typed as
-values of object types, `(model P).V t`: the AST is read off the conclusion,
-and must not mention the model's parameters. -/
-@[lift_rule lift] theorem fAdd {a b : ZMod P}
-    {k : (model P).V (.base .field) → Expr language (model P).V γ o}
-    {tk : (model P).V (.base .field) → Free (Circuit.Eff P ctx) γ α}
-    (hk : ExprCert (simSpec P) h (k (a + b)) R (tk (a + b))) :
-    ExprCert (simSpec P) h (.builtin (.prim .fAdd) h![a, b] k) R (tk (a + b)) :=
+@[lift_rule lift] theorem add {a b : WI n}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a + b)) R (tk (a + b))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.add n))) h![a, b] k) R (tk (a + b)) :=
   ExprCert.builtin rfl hk
 
-@[lift_rule lift] theorem fSub {a b : ZMod P}
-    {k : (model P).V (.base .field) → Expr language (model P).V γ o}
-    {tk : (model P).V (.base .field) → Free (Circuit.Eff P ctx) γ α}
-    (hk : ExprCert (simSpec P) h (k (a - b)) R (tk (a - b))) :
-    ExprCert (simSpec P) h (.builtin (.prim .fSub) h![a, b] k) R (tk (a - b)) :=
+@[lift_rule lift] theorem sub {a b : WI n}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a - b)) R (tk (a - b))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.sub n))) h![a, b] k) R (tk (a - b)) :=
   ExprCert.builtin rfl hk
 
-@[lift_rule lift] theorem fMul {a b : ZMod P}
-    {k : (model P).V (.base .field) → Expr language (model P).V γ o}
-    {tk : (model P).V (.base .field) → Free (Circuit.Eff P ctx) γ α}
-    (hk : ExprCert (simSpec P) h (k (a * b)) R (tk (a * b))) :
-    ExprCert (simSpec P) h (.builtin (.prim .fMul) h![a, b] k) R (tk (a * b)) :=
+@[lift_rule lift] theorem mul {a b : WI n}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a * b)) R (tk (a * b))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.mul n))) h![a, b] k) R (tk (a * b)) :=
   ExprCert.builtin rfl hk
 
-@[lift_rule lift] theorem fNeg {a : ZMod P}
-    {k : (model P).V (.base .field) → Expr language (model P).V γ o}
-    {tk : (model P).V (.base .field) → Free (Circuit.Eff P ctx) γ α}
-    (hk : ExprCert (simSpec P) h (k (-a)) R (tk (-a))) :
-    ExprCert (simSpec P) h (.builtin (.prim .fNeg) h![a] k) R (tk (-a)) :=
+@[lift_rule lift] theorem udiv {a b : WI n}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a / b)) R (tk (a / b))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.udiv n))) h![a, b] k) R (tk (a / b)) :=
   ExprCert.builtin rfl hk
 
-@[lift_rule lift] theorem fInv {a : ZMod P}
-    {k : (model P).V (.base .field) → Expr language (model P).V γ o}
-    {tk : (model P).V (.base .field) → Free (Circuit.Eff P ctx) γ α}
-    (hk : ExprCert (simSpec P) h (k (a⁻¹ : ZMod P)) R (tk (a⁻¹ : ZMod P))) :
-    ExprCert (simSpec P) h (.builtin (.prim .fInv) h![a] k) R (tk (a⁻¹ : ZMod P)) :=
+@[lift_rule lift] theorem umod {a b : WI n}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a % b)) R (tk (a % b))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.umod n))) h![a, b] k) R (tk (a % b)) :=
   ExprCert.builtin rfl hk
 
-/-- Division by a nonzero element, as the source writes it (`Circuit.fdiv`). -/
-@[lift_rule lift] theorem fDiv {a b : ZMod P} {hb : b ≠ 0}
-    {k : (model P).V (.base .field) → Expr language (model P).V γ o}
-    {tk : (model P).V (.base .field) → Free (Circuit.Eff P ctx) γ α}
-    (hk : ExprCert (simSpec P) h (k (Circuit.fdiv a b hb)) R (tk (Circuit.fdiv a b hb))) :
-    ExprCert (simSpec P) h (.builtin (.prim .fDiv) h![a, b] k) R (tk (Circuit.fdiv a b hb)) :=
-  ExprCert.builtin (by
-    show (if b = 0 then none else some (a * b⁻¹)) = some (a * b⁻¹)
-    simp [hb]) hk
-
-/-- Field numerals. `0` and `1` are not casts of naturals when `P` is a
-variable, so they have rules of their own. -/
-@[lift_rule lift] theorem fLit {n : Nat} [n.AtLeastTwo]
-    {k : (model P).V (.base .field) → Expr language (model P).V γ o}
-    {tk : (model P).V (.base .field) → Free (Circuit.Eff P ctx) γ α}
-    (hk : ExprCert (simSpec P) h (k (OfNat.ofNat n : ZMod P)) R (tk (OfNat.ofNat n : ZMod P))) :
-    ExprCert (simSpec P) h (.builtin (.prim (.fLit n)) h![] k) R (tk (OfNat.ofNat n : ZMod P)) :=
+@[lift_rule lift] theorem and {a b : WI n}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a &&& b)) R (tk (a &&& b))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.and n))) h![a, b] k) R (tk (a &&& b)) :=
   ExprCert.builtin rfl hk
 
+@[lift_rule lift] theorem or {a b : WI n}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a ||| b)) R (tk (a ||| b))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.or n))) h![a, b] k) R (tk (a ||| b)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem xor {a b : WI n}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a ^^^ b)) R (tk (a ^^^ b))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.xor n))) h![a, b] k) R (tk (a ^^^ b)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem neg {a : WI n}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (-a)) R (tk (-a))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.neg n))) h![a] k) R (tk (-a)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem not {a : WI n}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (~~~a : WI n)) R (tk (~~~a : WI n))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.not n))) h![a] k) R (tk (~~~a : WI n)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem shl {a : WI n} {j : Nat}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a <<< j)) R (tk (a <<< j))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.shl n j))) h![a] k) R (tk (a <<< j)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem lshr {a : WI n} {j : Nat}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a >>> j)) R (tk (a >>> j))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.lshr n j))) h![a] k) R (tk (a >>> j)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem rotateRight {a : WI n} {j : Nat}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a.rotateRight j)) R (tk (a.rotateRight j))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.rotr n j))) h![a] k) R (tk (a.rotateRight j)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem extractLsb' {a : WI n} {i j : Nat}
+    {k : model.V (.base (.wit (.wi j))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi j))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a.extractLsb' i j)) R (tk (a.extractLsb' i j))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.extract n i j))) h![a] k) R (tk (a.extractLsb' i j)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem append {a : WI n} {b : WI m}
+    {k : model.V (.base (.wit (.wi (n + m)))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi (n + m)))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a ++ b)) R (tk (a ++ b))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.append n m))) h![a, b] k) R (tk (a ++ b)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem setWidth {a : WI n}
+    {k : model.V (.base (.wit (.wi m))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi m))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a.setWidth m)) R (tk (a.setWidth m))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.setWidth n m))) h![a] k) R (tk (a.setWidth m)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem signExtend {a : WI n}
+    {k : model.V (.base (.wit (.wi m))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi m))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a.signExtend m)) R (tk (a.signExtend m))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.signExtend n m))) h![a] k) R (tk (a.signExtend m)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem eqv {a b : WI n}
+    {k : model.V (.base (.wit (.wi 1))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi 1))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a.eqv b)) R (tk (a.eqv b))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.eq n))) h![a, b] k) R (tk (a.eqv b)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem ult {a b : WI n}
+    {k : model.V (.base (.wit (.wi 1))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi 1))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a.ult b)) R (tk (a.ult b))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.ult n))) h![a, b] k) R (tk (a.ult b)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem ule {a b : WI n}
+    {k : model.V (.base (.wit (.wi 1))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi 1))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a.ule b)) R (tk (a.ule b))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.ule n))) h![a, b] k) R (tk (a.ule b)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem select {c : WI 1} {a b : WI n}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (WI.select c a b)) R (tk (WI.select c a b))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.select n))) h![c, a, b] k) R (tk (WI.select c a b)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem spread {a : WI n}
+    {k : model.V (.base (.wit (.wi (2 * n)))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi (2 * n)))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a.spread)) R (tk (a.spread))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.spread n))) h![a] k) R (tk (a.spread)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem evenBits {a : WI (2 * n)}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (WI.evenBits a)) R (tk (WI.evenBits a))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.evenBits n))) h![a] k) R (tk (WI.evenBits a)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem oddBits {a : WI (2 * n)}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (WI.oddBits a)) R (tk (WI.oddBits a))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.oddBits n))) h![a] k) R (tk (WI.oddBits a)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem toNF {a : WI n}
+    {k : model.V (.base (.wit .nf)) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit .nf)) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a.toNF)) R (tk (a.toNF))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.toNF n))) h![a] k) R (tk (a.toNF)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem ofBV {v : BitVec n}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (WI.ofBV v)) R (tk (WI.ofBV v))) :
+    ExprCert simSpec h (.builtin (.prim (.embed n)) h![v] k) R (tk (WI.ofBV v)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem ofNat {j : Nat}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k ((OfNat.ofNat j : WI n))) R (tk ((OfNat.ofNat j : WI n)))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.const n (BitVec.ofNat n j)))) h![] k) R (tk ((OfNat.ofNat j : WI n))) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem addNoOvf {a b : WI n} {hc : Cert fun ρ => (PartialOp.addNoOvf n).pre ctx.P (ρ.vals' h![a, b])}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (WI.addNoOvf a b hc)) R (tk (WI.addNoOvf a b hc))) :
+    ExprCert simSpec h (.builtin (.prim (.unchecked (.addNoOvf n))) h![a, b] k) R (tk (WI.addNoOvf a b hc)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem subNoOvf {a b : WI n} {hc : Cert fun ρ => (PartialOp.subNoOvf n).pre ctx.P (ρ.vals' h![a, b])}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (WI.subNoOvf a b hc)) R (tk (WI.subNoOvf a b hc))) :
+    ExprCert simSpec h (.builtin (.prim (.unchecked (.subNoOvf n))) h![a, b] k) R (tk (WI.subNoOvf a b hc)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem mulNoOvf {a b : WI n} {hc : Cert fun ρ => (PartialOp.mulNoOvf n).pre ctx.P (ρ.vals' h![a, b])}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (WI.mulNoOvf a b hc)) R (tk (WI.mulNoOvf a b hc))) :
+    ExprCert simSpec h (.builtin (.prim (.unchecked (.mulNoOvf n))) h![a, b] k) R (tk (WI.mulNoOvf a b hc)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem narrowU {a : WI n} {j : Nat} {hc : Cert fun ρ => (PartialOp.narrow n j).pre ctx.P (ρ.vals' h![a])}
+    {k : model.V (.base (.wit (.wi j))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi j))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (WI.narrowU j a hc)) R (tk (WI.narrowU j a hc))) :
+    ExprCert simSpec h (.builtin (.prim (.unchecked (.narrow n j))) h![a] k) R (tk (WI.narrowU j a hc)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem toWIU {_hP : Prime} {a : NF} {hc : Cert fun ρ => (PartialOp.toWI n).pre ctx.P (ρ.vals' h![a])}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (NF.toWIU n a hc)) R (tk (NF.toWIU n a hc))) :
+    ExprCert simSpec h (.builtin (.prim (.unchecked (.toWI n))) h![a] k) R (tk (NF.toWIU n a hc)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem nfAdd {a b : NF}
+    {k : model.V (.base (.wit .nf)) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit .nf)) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a + b)) R (tk (a + b))) :
+    ExprCert simSpec h (.builtin (.prim (.op .nfAdd)) h![a, b] k) R (tk (a + b)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem nfSub {a b : NF}
+    {k : model.V (.base (.wit .nf)) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit .nf)) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a - b)) R (tk (a - b))) :
+    ExprCert simSpec h (.builtin (.prim (.op .nfSub)) h![a, b] k) R (tk (a - b)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem nfMul {a b : NF}
+    {k : model.V (.base (.wit .nf)) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit .nf)) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a * b)) R (tk (a * b))) :
+    ExprCert simSpec h (.builtin (.prim (.op .nfMul)) h![a, b] k) R (tk (a * b)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem nfNeg {a : NF}
+    {k : model.V (.base (.wit .nf)) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit .nf)) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (-a)) R (tk (-a))) :
+    ExprCert simSpec h (.builtin (.prim (.op .nfNeg)) h![a] k) R (tk (-a)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem nfInv {a : NF}
+    {k : model.V (.base (.wit .nf)) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit .nf)) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a⁻¹ : NF)) R (tk (a⁻¹ : NF))) :
+    ExprCert simSpec h (.builtin (.prim (.op .nfInv)) h![a] k) R (tk (a⁻¹ : NF)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem nfOfNat {j : Nat}
+    {k : model.V (.base (.wit .nf)) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit .nf)) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k ((OfNat.ofNat j : NF))) R (tk ((OfNat.ofNat j : NF)))) :
+    ExprCert simSpec h (.builtin (.prim (.op (.constNF j))) h![] k) R (tk ((OfNat.ofNat j : NF))) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem ofVal {x : ZMod ctx.P}
+    {k : model.V (.base (.wit .nf)) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit .nf)) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (NF.ofVal x)) R (tk (NF.ofVal x))) :
+    ExprCert simSpec h (.builtin (.prim .embedF) h![x] k) R (tk (NF.ofVal x)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem fAdd {a b : ZMod ctx.P}
+    {k : model.V (.base .field) → Expr language model.V γ o}
+    {tk : model.V (.base .field) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a + b)) R (tk (a + b))) :
+    ExprCert simSpec h (.builtin (.prim .fAdd) h![a, b] k) R (tk (a + b)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem fSub {a b : ZMod ctx.P}
+    {k : model.V (.base .field) → Expr language model.V γ o}
+    {tk : model.V (.base .field) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a - b)) R (tk (a - b))) :
+    ExprCert simSpec h (.builtin (.prim .fSub) h![a, b] k) R (tk (a - b)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem fMul {a b : ZMod ctx.P}
+    {k : model.V (.base .field) → Expr language model.V γ o}
+    {tk : model.V (.base .field) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (a * b)) R (tk (a * b))) :
+    ExprCert simSpec h (.builtin (.prim .fMul) h![a, b] k) R (tk (a * b)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem fNeg {a : ZMod ctx.P}
+    {k : model.V (.base .field) → Expr language model.V γ o}
+    {tk : model.V (.base .field) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (-a)) R (tk (-a))) :
+    ExprCert simSpec h (.builtin (.prim .fNeg) h![a] k) R (tk (-a)) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem fInv {a : ZMod ctx.P}
+    {k : model.V (.base .field) → Expr language model.V γ o}
+    {tk : model.V (.base .field) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k ((a⁻¹ : ZMod ctx.P))) R (tk ((a⁻¹ : ZMod ctx.P)))) :
+    ExprCert simSpec h (.builtin (.prim .fInv) h![a] k) R (tk ((a⁻¹ : ZMod ctx.P))) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem fEq {a b : ZMod ctx.P}
+    {k : model.V .bool → Expr language model.V γ o}
+    {tk : model.V .bool → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (decide (a = b))) R (tk (decide (a = b)))) :
+    ExprCert simSpec h (.builtin (.prim .fEq) h![a, b] k) R (tk (decide (a = b))) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem fLit {j : Nat} [j.AtLeastTwo]
+    {k : model.V (.base .field) → Expr language model.V γ o}
+    {tk : model.V (.base .field) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k ((OfNat.ofNat j : ZMod ctx.P))) R (tk ((OfNat.ofNat j : ZMod ctx.P)))) :
+    ExprCert simSpec h (.builtin (.prim (.fLit j)) h![] k) R (tk ((OfNat.ofNat j : ZMod ctx.P))) :=
+  ExprCert.builtin rfl hk
+
+@[lift_rule lift] theorem fNatCast {j : Nat}
+    {k : model.V (.base .field) → Expr language model.V γ o}
+    {tk : model.V (.base .field) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k ((j : ZMod ctx.P))) R (tk ((j : ZMod ctx.P)))) :
+    ExprCert simSpec h (.builtin (.prim (.fLit j)) h![] k) R (tk ((j : ZMod ctx.P))) :=
+  ExprCert.builtin rfl hk
+
+/-- Field numerals `0` and `1`: not casts of naturals when `P` is a variable. -/
 @[lift_rule lift] theorem fZero
-    {k : (model P).V (.base .field) → Expr language (model P).V γ o}
-    {tk : (model P).V (.base .field) → Free (Circuit.Eff P ctx) γ α}
-    (hk : ExprCert (simSpec P) h (k (0 : ZMod P)) R (tk (0 : ZMod P))) :
-    ExprCert (simSpec P) h (.builtin (.prim (.fLit 0)) h![] k) R (tk (0 : ZMod P)) :=
+    {k : model.V (.base .field) → Expr language model.V γ o}
+    {tk : model.V (.base .field) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (0 : ZMod ctx.P)) R (tk (0 : ZMod ctx.P))) :
+    ExprCert simSpec h (.builtin (.prim (.fLit 0)) h![] k) R (tk (0 : ZMod ctx.P)) :=
   ExprCert.builtin (by simp only [Builtin.denote, model, Nat.cast_zero]) hk
 
 @[lift_rule lift] theorem fOne
-    {k : (model P).V (.base .field) → Expr language (model P).V γ o}
-    {tk : (model P).V (.base .field) → Free (Circuit.Eff P ctx) γ α}
-    (hk : ExprCert (simSpec P) h (k (1 : ZMod P)) R (tk (1 : ZMod P))) :
-    ExprCert (simSpec P) h (.builtin (.prim (.fLit 1)) h![] k) R (tk (1 : ZMod P)) :=
+    {k : model.V (.base .field) → Expr language model.V γ o}
+    {tk : model.V (.base .field) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (1 : ZMod ctx.P)) R (tk (1 : ZMod ctx.P))) :
+    ExprCert simSpec h (.builtin (.prim (.fLit 1)) h![] k) R (tk (1 : ZMod ctx.P)) :=
   ExprCert.builtin (by simp only [Builtin.denote, model, Nat.cast_one]) hk
-
-/-- Casts of natural numbers, as `1` elaborates in `1 - x`. -/
-@[lift_rule lift] theorem fNatCast {n : Nat}
-    {k : (model P).V (.base .field) → Expr language (model P).V γ o}
-    {tk : (model P).V (.base .field) → Free (Circuit.Eff P ctx) γ α}
-    (hk : ExprCert (simSpec P) h (k (n : ZMod P)) R (tk (n : ZMod P))) :
-    ExprCert (simSpec P) h (.builtin (.prim (.fLit n)) h![] k) R (tk (n : ZMod P)) :=
-  ExprCert.builtin rfl hk
-
-/-- Equality of field elements. -/
-@[lift_rule lift] theorem fEq {a b : ZMod P}
-    {k : (model P).V .bool → Expr language (model P).V γ o}
-    {tk : Bool → Free (Circuit.Eff P ctx) γ α}
-    (hk : ExprCert (simSpec P) h (k (decide (a = b))) R (tk (decide (a = b)))) :
-    ExprCert (simSpec P) h (.builtin (.prim .fEq) h![a, b] k) R (tk (decide (a = b))) :=
-  ExprCert.builtin rfl hk
-
-@[lift_rule lift] theorem wAdd {a b : ctx.W}
-    {k : (model P).V (.base .wire) → Expr language (model P).V γ o}
-    {tk : (model P).V (.base .wire) → Free (Circuit.Eff P ctx) γ α}
-    (hk : ExprCert (simSpec P) h (k (a + b)) R (tk (a + b))) :
-    ExprCert (simSpec P) h (.builtin (.prim .wAdd) h![a, b] k) R (tk (a + b)) :=
-  ExprCert.builtin rfl hk
-
-@[lift_rule lift] theorem wSub {a b : ctx.W}
-    {k : (model P).V (.base .wire) → Expr language (model P).V γ o}
-    {tk : (model P).V (.base .wire) → Free (Circuit.Eff P ctx) γ α}
-    (hk : ExprCert (simSpec P) h (k (a - b)) R (tk (a - b))) :
-    ExprCert (simSpec P) h (.builtin (.prim .wSub) h![a, b] k) R (tk (a - b)) :=
-  ExprCert.builtin rfl hk
-
-@[lift_rule lift] theorem wNeg {a : ctx.W}
-    {k : (model P).V (.base .wire) → Expr language (model P).V γ o}
-    {tk : (model P).V (.base .wire) → Free (Circuit.Eff P ctx) γ α}
-    (hk : ExprCert (simSpec P) h (k (-a)) R (tk (-a))) :
-    ExprCert (simSpec P) h (.builtin (.prim .wNeg) h![a] k) R (tk (-a)) :=
-  ExprCert.builtin rfl hk
-
-/-- The constant wire. -/
-@[lift_rule lift] theorem wOne
-    {k : (model P).V (.base .wire) → Expr language (model P).V γ o}
-    {tk : (model P).V (.base .wire) → Free (Circuit.Eff P ctx) γ α}
-    (hk : ExprCert (simSpec P) h (k (1 : ctx.W)) R (tk (1 : ctx.W))) :
-    ExprCert (simSpec P) h (.builtin (.prim .wOne) h![] k) R (tk (1 : ctx.W)) :=
-  ExprCert.builtin rfl hk
-
-@[lift_rule lift] theorem wScale {c : ZMod P} {w : ctx.W}
-    {k : (model P).V (.base .wire) → Expr language (model P).V γ o}
-    {tk : (model P).V (.base .wire) → Free (Circuit.Eff P ctx) γ α}
-    (hk : ExprCert (simSpec P) h (k (c • w)) R (tk (c • w))) :
-    ExprCert (simSpec P) h (.builtin (.prim .wScale) h![c, w] k) R (tk (c • w)) :=
-  ExprCert.builtin rfl hk
-
-/-- Scaling by a natural number: `n • w` is `(n : ZMod P) • w`, with the
-field element as a literal. -/
-@[lift_rule lift] theorem wNSMul {n : Nat} {w : ctx.W}
-    {k : (model P).V (.base .wire) → Expr language (model P).V γ o}
-    {tk : (model P).V (.base .wire) → Free (Circuit.Eff P ctx) γ α}
-    (hk : ExprCert (simSpec P) h (k (n • w)) R (tk (n • w))) :
-    ExprCert (simSpec P) h
-      (.builtin (.prim (.fLit n)) h![] fun c => .builtin (.prim .wScale) h![c, w] k)
-      R (tk (n • w)) :=
-  ExprCert.builtin rfl (ExprCert.builtin (by
-    show some ((n : ZMod P) • w) = some (n • w)
-    rw [Nat.cast_smul_eq_nsmul]) hk)
 
 end Prims
 
 end Rules
 
-/-- A lifted program as handed to mavros: join points eliminated (`Program.joinPoints`), then
-printed. A branch followed by more code prints as the branch and then the code, not as a local
-function called at the end of each arm. -/
+/-- A lifted program as handed to the backend: join points eliminated
+(`Program.joinPoints`), then printed. -/
 def emit {γ i o} (p : ∀ {V : language.Tp → Type}, Program language γ i o V) : String :=
   (Program.joinPoints p).pretty
 
