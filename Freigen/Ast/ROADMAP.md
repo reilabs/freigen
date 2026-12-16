@@ -134,9 +134,8 @@ The macro rejects constructs that ordinary source code produces:
   Lean's `[…]` (and so `#v[…]`) elaborates as `%[…]`: chunks joined by
   non-dependent `have`s (`Init/Data/List/Notation.lean`). The lift rejects a
   `have` in a value ("unsupported value"). Zeta-reduce non-dependent `have`s
-  in values before walking them. Worked around in
-  `freiwire/Freiwire/Circuit/Examples/Sha256.lean`: `K` is a 4×16 table, indexed
-  with `row_lt`/`col_lt`, instead of a flat 64-element vector.
+  in values before walking them. (SHA-256's round constants hit it, as of
+  commit `10add0c`: a 4×16 table instead of a flat 64-element vector.)
 - **`if` as a value.** `x ^^^ WI.ofBV (if f then 0xFFFFFFFF else 0)` fails
   with "unsupported value": only a monadic `if` lifts. Worked around in
   `Circuit/Examples/Blake2s.lean` (the last-block flag picks between two
@@ -148,8 +147,8 @@ The macro rejects constructs that ordinary source code produces:
   unify with the language's, so nothing determines them ("cannot determine the
   parameters of the pure definition"). Fill them from the entry point's
   parameters and assumptions by type, as `assumeParams` does for assumptions.
-  Worked around in `Sha256.lean`: `ch`, `maj` and `shift` are written as
-  `Circuit` helpers instead of pure functions on `WI 32`.
+  Worked around in `Circuit/Examples/Paths.lean`: `majBits` and `majPortable`
+  are `Circuit` helpers instead of pure functions on `WI 8`.
 
 ## 4. Macro scaling and ergonomics
 
@@ -171,8 +170,7 @@ The macro rejects constructs that ordinary source code produces:
     (`Init/Data/Range/Polymorphic/GetElemTactic.lean`) runs nine
     `rw [Std.R*.mem_iff] at *` over every hypothesis for each bounds proof,
     which is slow inside `do` blocks (4.1s vs 0.2s on Blake2s's round loop).
-    `Blake2s.lean` and `Sha256.lean` add a `local macro_rules` trying `decide`
-    first.
+    `Blake2s.lean` adds a `local macro_rules` trying `decide` first.
   - Index proofs by tactic inside dependent binds make the new `do`
     elaborator roughly double its work per bind (0.17s, 0.45s, 1.52s for 2,
     4, 6 binds; out of memory at 8). Term-mode proofs avoid it. Not

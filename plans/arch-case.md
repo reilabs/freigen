@@ -317,19 +317,22 @@ building. Step 2 renamed `Wire/` to `Circuit/`.
   namespace is `Freiwire.Circuit`, the monad `Freiwire.Circuit`).
 - **Done when** every old example has a lifted counterpart with its
   certificate, and the fixtures round-trip in Rust.
-- **Status:** done. Two macro gaps were worked around in
-  `Circuit/Examples/Sha256.lean`, to fix after the functionality is in (see
-  `Freigen/Ast/ROADMAP.md` §3): list/vector literals of more than 32 elements
-  (`K` is a 4×16 table) and pure helpers with parameters such as `[Context]`
-  (`ch`, `maj` and `shift` are `Circuit` helpers). Once fixed, rewrite
-  Sha256 with a flat `K` and pure helpers, and regenerate the `sha256`
-  fixture.
+- **Status:** done. Two macro gaps found on the way are in
+  `Freigen/Ast/ROADMAP.md` §3: list/vector literals of more than 32 elements
+  and pure helpers with parameters such as `[Context]`.
 
 ### 3. Port the F2Z circuits, delete the F2Z machinery
 
 - Port the implementations to `Circuit/Examples/`:
-  - **Sha256:** `F2Z/Examples/Sha256/Impl.lean`. `Word` xor/rotate/shift
-    become `WI 32` ops, and `U.fromWord`/`f2z` disappear.
+  - **Sha256:** deferred to the optimization work (step 5). For now
+    `Circuit/Examples/Paths.lean` shows the ways of writing it on a small
+    function (`maj` and an addition of bytes): bits (`hasBitCommitments`),
+    spread (`primeGt`, hint plus one equation with unchecked additions),
+    portable. A full three-path SHA-256 (bits with `2·ch`/`2·maj` through
+    xors; mavros' BN254 spread circuit) is in commit `10add0c`; a variant
+    for primes above `2^44` (Goldilocks) cuts each spread equation in two
+    pieces at a slot boundary, with words in six chunks (cuts at the
+    rotation amounts `r` and at `k + r`), every value at most 44 bits.
   - **Modular, P256, EcdsaP256** (`…/Impl.lean`): plain `WI` versions for
     now, with modular arithmetic via checked ops and hints. The `NF`
     branches come in step 5.
@@ -387,8 +390,8 @@ building. Step 2 renamed `Wire/` to `Circuit/`.
   Sha256 (against `Spec`), Modular, P256 (against Mathlib's affine points),
   EcdsaP256.
 - **One implementation per algorithm:**
-  - **Sha256** (two copies today): `hasBitCommitments` picks the bit path
-    (`^^^` on `WI 32`), and otherwise the spread path.
+  - **Sha256:** one copy with bits, spread (wide and Goldilocks) and
+    portable paths; see step 3.
   - **Modular / P256 / ECDSA:** a `FieldOps` library with an `NF` instance
     (under `primeEq` of the curve's base or scalar field) and a `WIMod N`
     instance. Each algorithm is written once over `FieldOps`.

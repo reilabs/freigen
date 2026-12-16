@@ -298,6 +298,12 @@ def addNoOvf (a b : WI n)
     (h : Cert fun ρ => (PartialOp.addNoOvf n).pre ctx.P (ρ.vals' h![a, b])) : WI n :=
   unchecked (.addNoOvf n) h![a, b] h
 
+/-- `a + b`, given that it fits for every valuation: typically by the operands' widths.
+The unchecked addition, with its certificate built from the proof. -/
+def addFits (a b : WI n) (h : ∀ ρ : Valuation, (ρ.val a).toNat + (ρ.val b).toNat < 2 ^ n) :
+    WI n :=
+  addNoOvf a b (Cert.triv h)
+
 /-- `a - b`, given that it does not underflow. -/
 def subNoOvf (a b : WI n)
     (h : Cert fun ρ => (PartialOp.subNoOvf n).pre ctx.P (ρ.vals' h![a, b])) : WI n :=
@@ -407,6 +413,13 @@ variable (ρ : Valuation) {n m : Nat}
 @[simp] theorem val_toNF (a : WI n) : ρ.val a.toNF = ((ρ.val a).toNat : ZMod ctx.P) :=
   ρ.lawful (.toNF n) h![a]
 
+@[simp] theorem val_addFits (a b : WI n) (h) : ρ.val (WI.addFits a b h) = ρ.val a + ρ.val b :=
+  ρ.lawfulU (.addNoOvf n) h![a, b] (h ρ)
+
+@[simp] theorem toNat_val_addFits (a b : WI n) (h) :
+    (ρ.val (WI.addFits a b h)).toNat = (ρ.val a).toNat + (ρ.val b).toNat := by
+  rw [val_addFits, BitVec.toNat_add, Nat.mod_eq_of_lt (h ρ)]
+
 @[simp] theorem val_nfAdd (a b : NF) : ρ.val (a + b) = ρ.val a + ρ.val b := ρ.lawful .nfAdd h![a, b]
 @[simp] theorem val_nfSub (a b : NF) : ρ.val (a - b) = ρ.val a - ρ.val b := ρ.lawful .nfSub h![a, b]
 @[simp] theorem val_nfMul (a b : NF) : ρ.val (a * b) = ρ.val a * ρ.val b := ρ.lawful .nfMul h![a, b]
@@ -420,5 +433,13 @@ variable (ρ : Valuation) {n m : Nat}
   ρ.lawful (.constNF x.val) h![]
 
 end Valuation
+
+/-- Proves the bound of `WI.addFits` from the widths of its operands: a sum of
+widened values, of sums that fit, and of other witness integers. -/
+macro "wi_fits" : tactic => `(tactic| (
+  intro ρ
+  simp only [Valuation.toNat_val_addFits, Valuation.val_setWidth, BitVec.toNat_setWidth,
+    Nat.reduceAdd, Nat.reduceMul, Nat.reducePow]
+  bv_omega))
 
 end Freiwire.Circuit
