@@ -65,7 +65,7 @@ def srcRound (x : Vector (WI 32) 8 × WI 32 × BitVec 32) : Circuit (Vector (WI 
   let e := s[4]
   let a := s[0]
   let bigSigma1 := e.rotateRight 6 ^^^ e.rotateRight 11 ^^^ e.rotateRight 25
-  let t1 := s[7] + bigSigma1 + (← ch (e, s[5], s[6])) + WI.ofBV x.2.2 + x.2.1
+  let t1 := s[7] + bigSigma1 + (← ch (e, s[5], s[6])) + x.2.2 + x.2.1
   let bigSigma0 := a.rotateRight 2 ^^^ a.rotateRight 13 ^^^ a.rotateRight 22
   let t2 := bigSigma0 + (← maj (a, s[1], s[2]))
   pure #v[t1 + t2, a, s[1], s[2], s[3] + t1, e, s[5], s[6]]
