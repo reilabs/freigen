@@ -1,7 +1,7 @@
 module
 
-public import Freiwire.Wire.Lift
-meta import Freiwire.Wire.Lift
+public import Freiwire.Circuit.Lift
+meta import Freiwire.Circuit.Lift
 
 public section
 
@@ -14,7 +14,7 @@ One lifted program per feature of the DSL: assertions, pure arithmetic,
 checked and unchecked operations, hints, queries and native field elements.
 -/
 
-namespace Freiwire.Wire.Examples.Smoke
+namespace Freiwire.Circuit.Examples.Smoke
 
 open Ast Lift
 
@@ -46,7 +46,7 @@ info: (program
 #guard_msgs in #eval IO.println (Lift.emit liftedArith.ast)
 
 /--
-info: 'Freiwire.Wire.Examples.Smoke.liftedArith.cert' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Freiwire.Circuit.Examples.Smoke.liftedArith.cert' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms liftedArith.cert
 
@@ -72,7 +72,7 @@ info: (program
 #guard_msgs in #eval IO.println (Lift.emit liftedChecked.ast)
 
 /--
-info: 'Freiwire.Wire.Examples.Smoke.liftedChecked.cert' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Freiwire.Circuit.Examples.Smoke.liftedChecked.cert' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms liftedChecked.cert
 
@@ -101,7 +101,7 @@ info: (program
 #guard_msgs in #eval IO.println (Lift.emit liftedUnchecked.ast)
 
 /--
-info: 'Freiwire.Wire.Examples.Smoke.liftedUnchecked.cert' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Freiwire.Circuit.Examples.Smoke.liftedUnchecked.cert' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms liftedUnchecked.cert
 
@@ -145,7 +145,7 @@ info: (program
 #guard_msgs in #eval IO.println (Lift.emit liftedHint.ast)
 
 /--
-info: 'Freiwire.Wire.Examples.Smoke.liftedHint.cert' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Freiwire.Circuit.Examples.Smoke.liftedHint.cert' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms liftedHint.cert
 
@@ -177,7 +177,7 @@ info: (program
 #guard_msgs in #eval IO.println (Lift.emit liftedBits.ast)
 
 /--
-info: 'Freiwire.Wire.Examples.Smoke.liftedBits.cert' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Freiwire.Circuit.Examples.Smoke.liftedBits.cert' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms liftedBits.cert
 
@@ -196,7 +196,7 @@ info: (program
 #guard_msgs in #eval IO.println (Lift.emit liftedPrimeGt.ast)
 
 /--
-info: 'Freiwire.Wire.Examples.Smoke.liftedPrimeGt.cert' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Freiwire.Circuit.Examples.Smoke.liftedPrimeGt.cert' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms liftedPrimeGt.cert
 
@@ -218,7 +218,7 @@ info: (program
 #guard_msgs in #eval IO.println (Lift.emit liftedNF.ast)
 
 /--
-info: 'Freiwire.Wire.Examples.Smoke.liftedNF.cert' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Freiwire.Circuit.Examples.Smoke.liftedNF.cert' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms liftedNF.cert
 
@@ -252,8 +252,8 @@ info: (program
 #guard_msgs in #eval IO.println (Lift.emit liftedPrimeEq.ast)
 
 /--
-info: 'Freiwire.Wire.Examples.Smoke.liftedPrimeEq.cert' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Freiwire.Circuit.Examples.Smoke.liftedPrimeEq.cert' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms liftedPrimeEq.cert
 
-end Freiwire.Wire.Examples.Smoke
+end Freiwire.Circuit.Examples.Smoke

@@ -1045,6 +1045,9 @@ structure Ctx where
   table : Std.HashMap Name (Array Entry)
   /-- Operation wrappers, unfolded to raw operations. -/
   wrappers : Array Name
+  /-- The entry point's assumptions (`[Prime]`): parameters that are propositions the
+  language's parameters do not determine, which the certificate is stated under. -/
+  assumptions : Array Lean.Expr := #[]
   /-- Definitions matching may unfold besides reducible ones and instances: the
   language and the lift, with their auxiliary definitions. -/
   unfoldable : Array Name
@@ -1921,9 +1924,10 @@ partial def applyRule (rule : Name) (kind : RuleKind) (x : Lean.Expr)
   -- The result relation is fixed only once the source is matched: a source
   -- whose result type mentions an operand (`Circuit.intOp op a b`) states it
   -- with the operand as the program wrote it, which may since have been bound
-  -- to a variable.
+  -- to a variable. So is the result type: a tail rule may state it through an
+  -- index of the source (a hint's shape, `sh.tp`), which only the source fixes.
   let fixed := #[(0, l.L), (1, l.model), (2, c.Γ'), (3, c.F), (5, c.sim), (6, γ), (7, γ),
-    (8, o), (10, c.heap)]
+    (10, c.heap)]
   for (i, v) in fixed do
     unless ← isDefEq as[i]! v do return none
   r.synthInstances
@@ -1942,6 +1946,7 @@ partial def applyRule (rule : Name) (kind : RuleKind) (x : Lean.Expr)
     reflectResult r (if kind == .bind then src.getArg! 4 else src) x
   let src ← instantiateMVars r.concl.appArg!
   unless ← matchDefEq src (rebuild x) do return none
+  unless ← isDefEq as[8]! o do return none
   unless ← isDefEq as[12]! R do return none
   -- Operands that are not variables are bound first.
   for (_, m, _) in r.args do
@@ -2182,12 +2187,49 @@ end
 
 /-! ## Programs -/
 
+/-- Assign the parameters `ps` left undetermined that are propositions from the
+assumptions, by their types. -/
+def assumeParams (ps assumptions : Array Lean.Expr) : MetaM Unit := do
+  for m in ps do
+    let m ← instantiateMVars m
+    unless m.isMVar do continue
+    for a in assumptions do
+      if ← isDefEq (← inferType m) (← inferType a) then
+        m.mvarId!.assign a
+        break
+
+/-- The parameters of the source definition `c` that its effects `F` leave
+undetermined and that are propositions: names, types and binder infos. These
+become the assumptions the certificate is stated under. -/
+def sourceAssumptions (c : Name) (F : Lean.Expr) :
+    MetaM (Array (Name × Lean.Expr × BinderInfo)) := do
+  let ci ← getConstInfo c
+  let mut ty := ci.type
+  let mut ps := #[]
+  repeat
+    let .forallE n d b bi ← whnfR ty | break
+    if bi.isExplicit then break
+    let m ← mkFreshExprMVar d (userName := n)
+    ps := ps.push (m, n, bi)
+    ty := b.instantiate1 m
+  let .forallE n τ body _ ← whnfR ty | return #[]
+  let E ← withLocalDeclD n τ fun x => do return (← asFree (body.instantiate1 x)).1
+  unless ← isDefEq E F do return #[]
+  let mut out := #[]
+  for (m, n, bi) in ps do
+    let m ← instantiateMVars m
+    unless m.isMVar do continue
+    let t ← instantiateMVars (← inferType m)
+    unless (← isProp t) && !t.hasExprMVar do continue
+    out := out.push (n, t, bi)
+  return out
+
 /-- A source definition `c`, instantiated at the language's parameters: the
 term, its input type, its context, its result type as a function of the
 argument, and its body. Parameters
 are the binders before the argument; they are found by unifying the source's
 effects with the language's `F`. -/
-def sourceFn (c : Name) (F : Option Lean.Expr) :
+def sourceFn (c : Name) (F : Option Lean.Expr) (assumptions : Array Lean.Expr := #[]) :
     MetaM (Lean.Expr × Lean.Expr × Lean.Expr × Lean.Expr × Lean.Expr) := do
   let ci ← getConstInfo c
   unless ci.levelParams.isEmpty do throwError "lift: `{c}` is universe polymorphic"
@@ -2213,6 +2255,7 @@ def sourceFn (c : Name) (F : Option Lean.Expr) :
       throwError "lift: `{c}` is not over the language's effects{indentExpr E}"
   | none =>
     unless ps.isEmpty do throwError "lift: `{c}` takes parameters, but no language is given"
+  assumeParams ps assumptions
   let args ← ps.mapM instantiateMVars
   if args.any (·.hasExprMVar) then
     throwError "lift: cannot determine the parameters of `{c}` from the language"
@@ -2318,6 +2361,7 @@ partial def trProgram (p : ProgCtx) : List Name → M Lean.Expr
     let ctx ← read
     let l := ctx.lang
     let (src, τ, γs, σ, val) ← sourceFn c (if ctx.identity then none else some ctx.F)
+      ctx.assumptions
     let δ ← astCtx γs
     let (inp, Ri) ← relFor l τ
     let (out, Ro) ← relForDep l τ σ
@@ -2400,14 +2444,12 @@ where
 /-- The constant at the head of `e`, if any. -/
 def headConst (e : Lean.Expr) : Array Name := e.getAppFn.constName?.toArray
 
-/-- Lift `entry`, with the given helpers in dependency order and operation
-wrappers, by the lift `l.lift` (with its parameters `ps` as free variables),
-or the identity lift. Adds `name.ast` and `name.cert`. -/
-def liftWith (name entry : Name) (helpers wrappers : Array Name) (l : Lang)
-    (F : Lean.Expr) (identity : Bool) (ps : Array Lean.Expr)
+/-- `liftWith` (below), under the entry point's assumptions `as`. -/
+def liftWithUnder (name entry : Name) (helpers wrappers : Array Name) (l : Lang)
+    (F : Lean.Expr) (identity : Bool) (ps : Array Lean.Expr) (as : Array Lean.Expr)
     (extra : Array Entry) (keyed : Array (Name × Entry)) (unfoldable : Array Name) :
     Term.TermElabM Unit := do
-  let (src, τ, γs, σ, val) ← sourceFn entry (if identity then none else some F)
+  let (src, τ, γs, σ, val) ← sourceFn entry (if identity then none else some F) as
   -- The language's contexts, as the source's effects state them, so their
   -- instances are found.
   let Γ' := (← whnf (← inferType F)).bindingDomain!
@@ -2435,7 +2477,8 @@ def liftWith (name entry : Name) (helpers wrappers : Array Name) (l : Lang)
       return σ.getAppFn.constName?
   let ctx : Ctx :=
     { lang := l, Γ', F, sim, identity, repHeads
-      heap := mkApp2 (mkConst ``Heap.empty) l.L l.model, table, wrappers, unfoldable }
+      heap := mkApp2 (mkConst ``Heap.empty) l.L l.model, table, wrappers, unfoldable
+      assumptions := as }
   let (p, prf) ← (show M _ from do
     -- A structure argument is related to the program's input by its packing, and a structure
     -- result is returned packed.
@@ -2505,12 +2548,25 @@ def liftWith (name entry : Name) (helpers wrappers : Array Name) (l : Lang)
       r.set `hr (← forallTelescope hrTy fun xs _ => do mkLambdaFVars xs (← mkEqRefl xs.back!))
       r.finish
   let thmTy ← instantiateMVars (← inferType thm)
-  let thm ← mkLambdaFVars ps thm
-  let thmTy ← mkForallFVars ps thmTy
+  let thm ← mkLambdaFVars (ps ++ as) thm
+  let thmTy ← mkForallFVars (ps ++ as) thmTy
   try
     addDecl <| .thmDecl { name := name ++ `cert, levelParams := [], type := thmTy, value := thm }
   catch ex =>
     throwError "lift: internal error, the generated certificate does not check:\n{ex.toMessageData}"
+
+/-- Lift `entry`, with the given helpers in dependency order and operation
+wrappers, by the lift `l.lift` (with its parameters `ps` as free variables),
+or the identity lift. Adds `name.ast` and `name.cert`. -/
+def liftWith (name entry : Name) (helpers wrappers : Array Name) (l : Lang)
+    (F : Lean.Expr) (identity : Bool) (ps : Array Lean.Expr)
+    (extra : Array Entry) (keyed : Array (Name × Entry)) (unfoldable : Array Name) :
+    Term.TermElabM Unit := do
+  -- The entry point's assumptions, as hypotheses (local instances, if classes) for the
+  -- whole lift: the certificate is stated under them.
+  let hyps ← if identity then pure #[] else sourceAssumptions entry F
+  withLocalDecls (hyps.map fun (n, t, bi) => (n, bi, fun _ => pure t)) fun as =>
+    liftWithUnder name entry helpers wrappers l F identity ps as extra keyed unfoldable
 
 /-- Lift with the identity lift: the source is over a language's own
 operations. -/

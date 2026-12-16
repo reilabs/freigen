@@ -130,6 +130,26 @@ The macro rejects constructs that ordinary source code produces:
   supported, with `BitVec 32` indices and a bounds proof. Missing: `xs[i]!` and
   `getD` (a builtin with a default, or a bounds check in the AST), indices
   of other types, and array literals (`#[a, b]`).
+- **List and vector literals of more than 32 elements.** From 33 elements,
+  Lean's `[…]` (and so `#v[…]`) elaborates as `%[…]`: chunks joined by
+  non-dependent `have`s (`Init/Data/List/Notation.lean`). The lift rejects a
+  `have` in a value ("unsupported value"). Zeta-reduce non-dependent `have`s
+  in values before walking them. Worked around in
+  `freiwire/Freiwire/Circuit/Examples/Sha256.lean`: `K` is a 4×16 table, indexed
+  with `row_lt`/`col_lt`, instead of a flat 64-element vector.
+- **`if` as a value.** `x ^^^ WI.ofBV (if f then 0xFFFFFFFF else 0)` fails
+  with "unsupported value": only a monadic `if` lifts. Worked around in
+  `Circuit/Examples/Blake2s.lean` (the last-block flag picks between two
+  constants with `if … then pure … else pure …`).
+- **Bounds conditions on `toNat`.** `if h : i.toNat < n` fails with "no
+  builtin decides the condition"; only `if h : i < n` on `BitVec`s lifts.
+- **Pure helpers with parameters.** `pureSourceFn` gives up on any implicit or
+  instance parameter (e.g. `[ctx : Context]`): a pure helper has no effects to
+  unify with the language's, so nothing determines them ("cannot determine the
+  parameters of the pure definition"). Fill them from the entry point's
+  parameters and assumptions by type, as `assumeParams` does for assumptions.
+  Worked around in `Sha256.lean`: `ch`, `maj` and `shift` are written as
+  `Circuit` helpers instead of pure functions on `WI 32`.
 
 ## 4. Macro scaling and ergonomics
 
@@ -139,6 +159,24 @@ The macro rejects constructs that ordinary source code produces:
 - **Lazy certificate moves.** `withHeap` moves every function certificate
   at every new heap, so the cost grows with the number of definitions times
   the number of closures. Move only the certificates a body actually uses.
+- **`bindLet` is quadratic in the body length.** Each `let` wraps the
+  certificate of the whole rest of the body (`mkLetFVars #[y] p`), traversing
+  a term the size of the rest. On the old Blake2s compression function this
+  was 6.3s of 17s over 511 `let`s (`builtinSucceeds` another 1.3s). Fixing it
+  needs a different way to bind atoms in the certificate. Its cost also
+  depended on what was lifted earlier in the same file (some cache carries
+  over; not pinned down).
+- **Lean core slowness, worked around in sources; report upstream.**
+  - `get_elem_tactic`'s range extension
+    (`Init/Data/Range/Polymorphic/GetElemTactic.lean`) runs nine
+    `rw [Std.R*.mem_iff] at *` over every hypothesis for each bounds proof,
+    which is slow inside `do` blocks (4.1s vs 0.2s on Blake2s's round loop).
+    `Blake2s.lean` and `Sha256.lean` add a `local macro_rules` trying `decide`
+    first.
+  - Index proofs by tactic inside dependent binds make the new `do`
+    elaborator roughly double its work per bind (0.17s, 0.45s, 1.52s for 2,
+    4, 6 binds; out of memory at 8). Term-mode proofs avoid it. Not
+    reproduced in plain `Id`; needs a minimal repro.
 - **Scale tests.** Pin elaboration time and proof size on large generated
   inputs: long definition lists, many call sites, deep binds, and long chains
   of sequential branches.
@@ -254,16 +292,29 @@ Still needed:
   array lengths modulo 2^32, and when evaluation fails (out-of-bounds access,
   and checked operations where they reject, `Freigen/IntSemantics.lean`).
 - A parser and a round-trip test, since the printer promises the format
-  can be parsed back.
+  can be parsed back. (Done in Rust: `rust/freigen-ast`, with round-trip tests
+  on every fixture.)
+- **The version header.** `; freigen-sexp v1 <commit>` as the first line of
+  every printed program. The Rust parser reads it (`Program::header`), but
+  `Lift.emit` does not print it yet.
+- **A reference interpreter in Rust.** An `Eval` extension of `Language` in
+  `freigen-ast`, mirroring `Ast/Eval`: values for base types, primitive
+  results (`Option`, for failure), handlers for operations. `freiwire`
+  implements it: witness integers as bigints, fields from a modulus,
+  assertions checked, hints run. Test: each fixture's result agrees with
+  Lean's. Mavros' tests can use it as the reference for witness generation.
 
 ## 9. Passes
 
 Join-point elimination (`Program.joinPoints`) is proved to preserve
 `CompM.Eutt`, and so certificates, for well-formed programs. Still missing:
 
-- **Running it.** Nothing applies the pass: lifted programs are printed
-  as the macro emits them. The macro could prove `Program.Wf` (`ast_wf`)
-  and state the certificate of the translation.
+- **Proving `Wf` for lifted programs.** freiwire's `Lift.emit` runs the
+  pass before printing, but its correctness needs `Program.Wf`, which nothing
+  proves for lifted programs: `blake2s32_emit_correct` takes it as a
+  hypothesis. `ast_wf` reaches the maximum recursion depth on Blake2s, by
+  `simp only` unfolding and by `delta` alike. Needs a different tactic, or
+  `Wf` established by the lift itself.
 - **Closures that stay.** A join point with an early-return path, or one
   called more than once outside tail position, stays a closure. Single-use
   closures could be inlined; join points with several arguments (from
