@@ -974,6 +974,14 @@ variable {γ : Scope} {α : Type} {R : model.V o → α → Prop} {n m : Nat}
     ExprCert simSpec h (.builtin (.prim (.unchecked (.addNoOvf n))) h![a, b] k) R (tk (WI.addNoOvf a b hc)) :=
   ExprCert.builtin rfl hk
 
+@[lift_rule lift] theorem addFits {a b : WI n}
+    {hf : ∀ ρ : Valuation, (ρ.val a).toNat + (ρ.val b).toNat < 2 ^ n}
+    {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
+    {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}
+    (hk : ExprCert simSpec h (k (WI.addFits a b hf)) R (tk (WI.addFits a b hf))) :
+    ExprCert simSpec h (.builtin (.prim (.unchecked (.addNoOvf n))) h![a, b] k) R (tk (WI.addFits a b hf)) :=
+  ExprCert.builtin rfl hk
+
 @[lift_rule lift] theorem subNoOvf {a b : WI n} {hc : Cert fun ρ => (PartialOp.subNoOvf n).pre ctx.P (ρ.vals' h![a, b])}
     {k : model.V (.base (.wit (.wi n))) → Expr language model.V γ o}
     {tk : model.V (.base (.wit (.wi n))) → Free (Eff ctx) γ α}

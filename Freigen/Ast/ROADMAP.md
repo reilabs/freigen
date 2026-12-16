@@ -177,6 +177,21 @@ The macro rejects constructs that ordinary source code produces:
     elaborator roughly double its work per bind (0.17s, 0.45s, 1.52s for 2,
     4, 6 binds; out of memory at 8). Term-mode proofs avoid it. Not
     reproduced in plain `Id`; needs a minimal repro.
+- **Large definitions.** Profiled on `freiwire/.../Examples/Sha256.lean`
+  (temporary `profileitM` sections around every function of the macro;
+  exclusive times). The SHA-256 lift took about 2 minutes, `roundSpread`
+  alone about 45s: 33s of it deciding how source types are represented
+  (`structTpOf?` 22.8s, `liftRepOf?` 5.5s, `isObj` 4.5s), by trying to
+  elaborate a representation in `try`/`catch`, on every `let`, operand and
+  rule argument, for `State` (38 leaves) again and again. These answers are
+  now cached by type for the lift (`Ctx.typeCache`): `roundSpread` takes
+  8.7s, the whole lift about 25s. Heartbeats are counted per definition
+  (`withCurrHeartbeats` around each definition's `premise` in `trProgram`),
+  as Lean does per declaration. What is left is flat: `astOf` 3.0s,
+  `applyEntry` 2.7s, `builtinSucceeds` 2.1s, `applyRule` 2.0s, `matchDefEq`
+  1.7s, `discharge` 1.6s, `RuleInst.set` 1.5s, `findRep?` 1.1s (a linear
+  scan of `reps` with `isDefEq`), `withHeap` 0.9s. `compressSpread` still
+  needs between 200k and 300k heartbeats; not pinned down.
 - **Scale tests.** Pin elaboration time and proof size on large generated
   inputs: long definition lists, many call sites, deep binds, and long chains
   of sequential branches.

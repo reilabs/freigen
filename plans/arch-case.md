@@ -328,8 +328,11 @@ building. Step 2 renamed `Wire/` to `Circuit/`.
 ### 3. Port the F2Z circuits, delete the F2Z machinery
 
 - Port the implementations to `Circuit/Examples/`:
-  - **Sha256:** `F2Z/Examples/Sha256/Impl.lean`. `Word` xor/rotate/shift
-    become `WI 32` ops, and `U.fromWord`/`f2z` disappear.
+  - **Sha256:** done, as one circuit with three paths
+    (`Circuit/Examples/Sha256.lean`): bits (`hasBitCommitments`, the F2Z
+    one, with `2·ch`/`2·maj` through xors), spread (`primeGt 2^66`, mavros'
+    BN254 circuit on `WI` with unchecked additions), portable (otherwise).
+    The old `F2Z/Examples/Sha256/Impl.lean` goes with step 3's deletion.
   - **Modular, P256, EcdsaP256** (`…/Impl.lean`): plain `WI` versions for
     now, with modular arithmetic via checked ops and hints. The `NF`
     branches come in step 5.
@@ -387,8 +390,7 @@ building. Step 2 renamed `Wire/` to `Circuit/`.
   Sha256 (against `Spec`), Modular, P256 (against Mathlib's affine points),
   EcdsaP256.
 - **One implementation per algorithm:**
-  - **Sha256** (two copies today): `hasBitCommitments` picks the bit path
-    (`^^^` on `WI 32`), and otherwise the spread path.
+  - **Sha256:** one copy, three paths, done in step 3.
   - **Modular / P256 / ECDSA:** a `FieldOps` library with an `NF` instance
     (under `primeEq` of the curve's base or scalar field) and a `WIMod N`
     instance. Each algorithm is written once over `FieldOps`.
