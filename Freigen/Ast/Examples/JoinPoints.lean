@@ -293,11 +293,11 @@ info: (program
 
 example : Program.Wf liftedBranch.ast := by ast_wf [liftedBranch.ast]
 
-example : ProgramCert (Lift.id language model) (fun _ => .self _)
+example : ProgramCert (Lift.id language model) Eq (fun _ => Eq)
     (Program.joinPoints liftedBranch.ast) srcBranch :=
   .joinPoints (by ast_wf [liftedBranch.ast]) liftedBranch.cert
 
-example : ProgramCert (Lift.id language model) (fun _ => .self _)
+example : ProgramCert (Lift.id language model) Eq (fun _ => Eq)
     (Program.joinPoints liftedLog.ast) srcLog :=
   .joinPoints (by ast_wf [liftedLog.ast]) liftedLog.cert
 

@@ -26,6 +26,10 @@ instance : Eff.Spec Op where
 
 abbrev Stack := Eff.Fail ⊕ₑ Eff.Tau ⊕ₑ Op
 
+-- Several target results can satisfy the same source result.
+example : Corr .id (fun a b : Nat => b ≤ a)
+    (pure 3 : CompM Stack () Nat) (pure 2 : Free Op () Nat) := .pure (by decide)
+
 def read : CompM Stack () Nat := CompM.op (E := Stack) (.inr (.inr .read)) nofun
 
 def readFree : Free Op () Nat := Free.op Op.read nofun
@@ -40,11 +44,11 @@ def step₂ (m : Nat) : CompM Stack () Nat :=
   if m % 2 = 1 then CompM.tick >>= fun _ => pure (m / 2) else CompM.fail
 
 theorem step₁_corr :
-    Corr .id id step₁ (readFree >>= fun n => pure (2 * n + 1)) :=
-  .op (spec := .id) (.mk Op.read) nofun fun _ => .pure _
+    Corr .id Eq step₁ (readFree >>= fun n => pure (2 * n + 1)) :=
+  .op (spec := .id) (.mk Op.read) nofun fun _ => .pure rfl
 
 theorem program_corr :
-    Corr .id id (step₁ >>= step₂) readFree := by
+    Corr .id Eq (step₁ >>= step₂) readFree := by
   have hs : readFree = Free.op Op.read nofun >>= fun n => pure ((2 * n + 1) / 2) := by
     rw [readFree, ← bind_pure (Free.op Op.read nofun)]
     congr 1
@@ -55,6 +59,6 @@ theorem program_corr :
   refine .op (spec := .id) (.mk Op.read) nofun fun n => ?_
   simp only [pure_bind]
   rw [step₂, ite_eq_left (by omega)]
-  exact .tick (.pure _)
+  exact .tick (.pure rfl)
 
 end Freigen.CompM.Examples.Implements

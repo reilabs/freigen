@@ -23,7 +23,7 @@ def srcSum (n : BitVec 32) : Src .main (BitVec 32) := do
 
 lift_program liftedSum := srcSum
 
-example : ProgramCert (Lift.id language model) (fun _ => .self _) liftedSum.ast srcSum :=
+example : ProgramCert (Lift.id language model) Eq (fun _ => Eq) liftedSum.ast srcSum :=
   liftedSum.cert
 
 /--
@@ -297,7 +297,7 @@ def srcTwoVars (n : BitVec 32) : Src .main (BitVec 32) := do
 
 lift_program liftedTwoVars := srcTwoVars
 
-example : ProgramCert (Lift.id language model) (fun _ => .self _) liftedTwoVars.ast srcTwoVars :=
+example : ProgramCert (Lift.id language model) Eq (fun _ => Eq) liftedTwoVars.ast srcTwoVars :=
   liftedTwoVars.cert
 
 /--

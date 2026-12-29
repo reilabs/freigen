@@ -1092,15 +1092,14 @@ info: 'Freiwire.Circuit.Examples.Blake2s.liftedBlake2s32.cert' depends on axioms
 `srcBlake2s32`, given that the lifted program is well formed. That is not proved here:
 `ast_wf` reaches the maximum recursion depth on a program this size. -/
 theorem blake2s32_emit_correct (hwf : Program.Wf liftedBlake2s32.ast) :
-    ProgramCert lift (fun _ => .self _) (Program.joinPoints liftedBlake2s32.ast)
+    ProgramCert lift Eq (fun _ => Eq) (Program.joinPoints liftedBlake2s32.ast)
       srcBlake2s32 :=
   .joinPoints hwf liftedBlake2s32.cert
 
 /--
 info: @blake2s32_emit_correct : ∀ [ctx : Context],
   (Program.Wf fun {V} => liftedBlake2s32.ast) →
-    ProgramCert lift (fun x => Rep.self (DataTp.vec 32 (DataTp.base (Base.wit (Ty.wi 8)))))
-      (fun {V} => Program.joinPoints fun {V} => liftedBlake2s32.ast) srcBlake2s32
+    ProgramCert lift Eq (fun x => Eq) (fun {V} => Program.joinPoints fun {V} => liftedBlake2s32.ast) srcBlake2s32
 -/
 #guard_msgs in #check @blake2s32_emit_correct
 

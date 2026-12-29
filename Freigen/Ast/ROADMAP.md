@@ -17,7 +17,7 @@ must be made before work starts, where there is one.
   in `srcMore`), as for every language.
 - **Erased values in branches.** Branches (`ite`) reflect their result type,
   so they cannot return values represented by a relation (`Cert`,
-  `CertW`). Join points over such values are untested.
+  `CertW`). Local lambdas over such values are untested.
 - **Representatives.** A value without an AST type is represented by its
   erasure, which must be an atom in scope or a subterm of the source. A
   `Cert` built where no unit value is in scope cannot be represented.
@@ -117,14 +117,14 @@ The macro rejects constructs that ordinary source code produces:
 - **Destructuring / `match`**, at least on products (and on `Bool`/`Option`
   if F2Z sources need them). The AST has n-ary sums and `Expr.match`
   (#31), so this is lifter work only.
-- **Join points with several arguments**, which come from `let mut` before
+- **Local lambdas with several arguments** can arise from `let mut` before
   a branch. The `do` elaborator gives them as curried functions: a unit
   `__r`, then one argument per mutable variable (`fun __r a b => …`, called
   as `jp () a b`; pinned in `Examples/ElabShapes.lean`). They need either
-  tupling those arguments through `pair`/`fst`/`snd`, or join points with
+  tupling those arguments through `pair`/`fst`/`snd`, or closures with
   several parameters.
-- **Functions with several arguments.** Helpers and the entry point take
-  exactly one argument. Either curry through tuples automatically, or
+- **Functions with several arguments.** Helpers take zero or one argument.
+  The entry point takes exactly one. Either curry through tuples automatically, or
   extend definitions.
 - **More array forms.** `xs[i.toNat]'h` and `xs.set i.toNat v h` are
   supported, with `BitVec 32` indices and a bounds proof. Missing: `xs[i]!` and
@@ -143,7 +143,7 @@ The macro rejects constructs that ordinary source code produces:
   constants with `if … then pure … else pure …`).
 - **Bounds conditions on `toNat`.** `if h : i.toNat < n` fails with "no
   builtin decides the condition"; only `if h : i < n` on `BitVec`s lifts.
-- **Pure helpers with parameters.** `pureSourceFn` gives up on any implicit or
+- **Pure helpers with parameters.** `sourceFn` rejects pure helpers with any implicit or
   instance parameter (e.g. `[ctx : Context]`): a pure helper has no effects to
   unify with the language's, so nothing determines them ("cannot determine the
   parameters of the pure definition"). Fill them from the entry point's

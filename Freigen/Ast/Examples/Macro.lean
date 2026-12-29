@@ -23,7 +23,7 @@ lift_program liftedBranch := srcBranch ops [srcPrint]
 lift_program liftedHintSquare := srcHintSquare ops [srcHint]
 lift_program liftedDoubleTwice := srcDoubleTwice using [srcDouble]
 
-example : ProgramCert (Lift.id language model) (fun _ => .self _) liftedPoly.ast srcPoly := liftedPoly.cert
+example : ProgramCert (Lift.id language model) Eq (fun _ => Eq) liftedPoly.ast srcPoly := liftedPoly.cert
 
 example : @liftedPoly.ast = @poly := rfl
 example : @liftedBranch.ast = @branch := rfl
@@ -519,7 +519,7 @@ def srcBadMut (c : Bool) : Src .main (BitVec 32) := do
   pure (a + a)
 
 /--
-error: lift: join points with several arguments are not supported; they come from mutable variables
+error: lift: local lambdas with several arguments are not supported
   fun __r a => pure (a + a)
 -/
 #guard_msgs in lift_program badMut := srcBadMut

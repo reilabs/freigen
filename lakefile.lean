@@ -3,6 +3,7 @@ import Lake
 open Lake DSL
 
 package freigen
+require "leanprover-community" / "Qq" @ git "7a1919c71246628c549c802b971212a21af77eb3"
 
 @[default_target]
 lean_lib Freigen where

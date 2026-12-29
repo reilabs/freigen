@@ -198,19 +198,19 @@ variable {Γ' : Type c'} {F : Γ' → Type u'} [sF : Eff.Spec.{_, u', 0} F]
 /-- Certificates are invariant under equivalence: a computation equivalent to
 a correct one is correct. -/
 theorem Corr.of_eutt {E : Γ → Type u} [Eff.Spec.{_, u, 0} E]
-    {spec : Free.SimSpec E F} {γ : Γ} {γ' : Γ'} {α β : Type} {f : β → α}
+    {spec : Free.SimSpec E F} {γ : Γ} {γ' : Γ'} {α β : Type} {R : α → β → Prop}
     {x y : CompM (Fail ⊕ₑ Tau ⊕ₑ E) γ α} {s : Free F γ' β}
-    (hx : Corr spec f x s) (h : Eutt x y) : Corr spec f y s := by
+    (hx : Corr spec R x s) (h : Eutt x y) : Corr spec R y s := by
   induction hx with
-  | @pure γ γ' α β f b =>
+  | @pure γ γ' α β R a b hab =>
     have key : ∀ {X Y : CompM (Fail ⊕ₑ Tau ⊕ₑ E) γ α}, EuttF Eutt X Y →
-        X = Pure.pure (f b) → Corr spec f Y (Pure.pure b : Free F γ' β) := by
+        X = Pure.pure a → Corr spec R Y (Pure.pure b : Free F γ' β) := by
       intro X Y h
       induction h with
       | pure a =>
         intro hx
         cases pure_inj.mp hx
-        exact .pure b
+        exact .pure hab
       | op e _ _ =>
         intro hx
         exact absurd hx.symm pure_ne_op_bind
@@ -219,14 +219,14 @@ theorem Corr.of_eutt {E : Γ → Type u} [Eff.Spec.{_, u, 0} E]
         exact absurd hx.symm pure_ne_tick_bind
       | tauR _ ih => exact fun hx => .tick (ih hx)
     exact key h.unfold rfl
-  | @tick γ γ' α β f k s _ ih =>
+  | @tick γ γ' α β R k s _ ih =>
     have hk : (CompM.tick (E := Fail ⊕ₑ Tau ⊕ₑ E) (γ := γ) >>= k) =
         CompM.tick >>= fun _ => k () := rfl
     exact ih (Eutt.tick_left (hk ▸ h))
-  | @op γ γ' α β f o blocks blocks' k k' _ _ ihb ihk =>
+  | @op γ γ' α β R o blocks blocks' k k' _ _ ihb ihk =>
     have key : ∀ {X Y : CompM (Fail ⊕ₑ Tau ⊕ₑ E) γ α}, EuttF Eutt X Y →
         X = CompM.op (.inr (.inr (spec.src o))) blocks >>= k →
-        Corr spec f Y (Free.op (spec.tgt o) blocks' >>= k') := by
+        Corr spec R Y (Free.op (spec.tgt o) blocks' >>= k') := by
       intro X Y h
       induction h with
       | pure a =>
