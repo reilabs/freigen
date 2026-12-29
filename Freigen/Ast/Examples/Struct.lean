@@ -41,7 +41,7 @@ def srcPoints (c : BitVec 32) : Src .main (BitVec 32) := do
 lift_program liftedPoints := srcPoints using [srcScale, srcAddPoints]
 
 /-- The helpers' function certificates relate their arguments and results by the packing. -/
-example : ProgramCert (Lift.id language model) (fun _ => .self _) liftedPoints.ast srcPoints :=
+example : ProgramCert (Lift.id language model) Eq (fun _ => Eq) liftedPoints.ast srcPoints :=
   liftedPoints.cert
 
 /--
@@ -88,10 +88,9 @@ lift_program liftedFlip := srcFlip
 
 /-- The program is correct on every input that packs a source argument, and returns the
 packing of the source's result. -/
-example : ProgramCertRel (Lift.id language model)
-    (fun i (s : Segment) => i = ((s.a.x, s.a.y), ((s.b.x, s.b.y), s.tag))) (fun _ => .self _)
-    liftedFlip.ast
-    (fun s => (fun s : Segment => ((s.a.x, s.a.y), ((s.b.x, s.b.y), s.tag))) <$> srcFlip s) :=
+example : ProgramCert (Lift.id language model)
+    (fun i (s : Segment) => i = ((s.a.x, s.a.y), ((s.b.x, s.b.y), s.tag)))
+    (fun _ v (s : Segment) => v = ((s.a.x, s.a.y), ((s.b.x, s.b.y), s.tag))) liftedFlip.ast srcFlip :=
   liftedFlip.cert
 
 /--
@@ -124,7 +123,7 @@ def srcFib (n : BitVec 32) : Src .main (BitVec 32) := do
 
 lift_program liftedFib := srcFib
 
-example : ProgramCert (Lift.id language model) (fun _ => .self _) liftedFib.ast srcFib :=
+example : ProgramCert (Lift.id language model) Eq (fun _ => Eq) liftedFib.ast srcFib :=
   liftedFib.cert
 
 /--
@@ -181,7 +180,7 @@ def srcSumPoints (n : BitVec 32) : Src .main (BitVec 32) := do
 
 lift_program liftedSumPoints := srcSumPoints
 
-example : ProgramCert (Lift.id language model) (fun _ => .self _) liftedSumPoints.ast
+example : ProgramCert (Lift.id language model) Eq (fun _ => Eq) liftedSumPoints.ast
     srcSumPoints :=
   liftedSumPoints.cert
 
@@ -268,8 +267,8 @@ def srcWidth (o : Ordered) : Src .main (BitVec 32) := pure (o.hi - o.lo)
 
 lift_program liftedWidth := srcWidth
 
-example : ProgramCertRel (Lift.id language model) (fun i (o : Ordered) => i = (o.lo, o.hi))
-    (fun _ => .self _) liftedWidth.ast srcWidth :=
+example : ProgramCert (Lift.id language model) (fun i (o : Ordered) => i = (o.lo, o.hi))
+    (fun _ => Eq) liftedWidth.ast srcWidth :=
   liftedWidth.cert
 
 /-- An index with its bounds proof, as a structure. -/
@@ -288,7 +287,7 @@ def srcFirst (xs : Array (BitVec 32)) : Src .main (BitVec 32) :=
 
 lift_program liftedFirst := srcFirst using [srcRead]
 
-example : ProgramCert (Lift.id language model) (fun _ => .self _) liftedFirst.ast srcFirst :=
+example : ProgramCert (Lift.id language model) Eq (fun _ => Eq) liftedFirst.ast srcFirst :=
   liftedFirst.cert
 
 /--
@@ -320,8 +319,8 @@ def srcOrder (p : BitVec 32 × BitVec 32) : Src .main Ordered :=
 
 lift_program liftedOrder := srcOrder
 
-example : ProgramCert (Lift.id language model) (fun _ => .self _) liftedOrder.ast
-    (fun p => (fun o : Ordered => (o.lo, o.hi)) <$> srcOrder p) :=
+example : ProgramCert (Lift.id language model) Eq
+    (fun _ v (o : Ordered) => v = (o.lo, o.hi)) liftedOrder.ast srcOrder :=
   liftedOrder.cert
 
 /--
@@ -344,7 +343,7 @@ def srcMk (x : BitVec 32) : Src .main (BitVec 32) :=
 
 lift_program liftedMk := srcMk using [mk]
 
-example : ProgramCert (Lift.id language model) (fun _ => .self _) liftedMk.ast srcMk :=
+example : ProgramCert (Lift.id language model) Eq (fun _ => Eq) liftedMk.ast srcMk :=
   liftedMk.cert
 
 /--
@@ -374,7 +373,7 @@ def srcSwap (c : BitVec 32) : Src .main (BitVec 32) := do
 
 lift_program liftedSwap := srcSwap using [swapP, origin, srcScale]
 
-example : ProgramCert (Lift.id language model) (fun _ => .self _) liftedSwap.ast srcSwap :=
+example : ProgramCert (Lift.id language model) Eq (fun _ => Eq) liftedSwap.ast srcSwap :=
   liftedSwap.cert
 
 /--
@@ -467,8 +466,8 @@ def srcSumArr (xs : Array Point) : Src .main (BitVec 32) := do
 
 lift_program liftedSumArr := srcSumArr
 
-example : ProgramCertRel (Lift.id language model)
-    (fun v (a : Array Point) => v = a.map fun s => (s.x, s.y)) (fun _ => .self _)
+example : ProgramCert (Lift.id language model)
+    (fun v (a : Array Point) => v = a.map fun s => (s.x, s.y)) (fun _ => Eq)
     liftedSumArr.ast srcSumArr :=
   liftedSumArr.cert
 

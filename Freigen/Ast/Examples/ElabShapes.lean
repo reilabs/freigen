@@ -41,9 +41,8 @@ fun n =>
 -/
 #guard_msgs in #print loopState
 
-/-- After a branch, mutable variables reach the join point as separate curried arguments, after
-the unit `__r`. -/
-def joinPoint (x : BitVec 32) : Src .main (BitVec 32) := do
+/-- The local lambda takes the unit `__r`, then one argument per mutable variable. -/
+def localLambda (x : BitVec 32) : Src .main (BitVec 32) := do
   let mut a : BitVec 32 := 0
   let mut b : BitVec 32 := 1
   if decide (x < 5) then
@@ -54,7 +53,7 @@ def joinPoint (x : BitVec 32) : Src .main (BitVec 32) := do
   pure (a + b)
 
 /--
-info: def Freigen.Ast.Examples.ElabShapes.joinPoint : BitVec 32 → Src Scope.main (BitVec 32) :=
+info: def Freigen.Ast.Examples.ElabShapes.localLambda : BitVec 32 → Src Scope.main (BitVec 32) :=
 fun x =>
   have a := 0;
   have b := 1;
@@ -67,7 +66,7 @@ fun x =>
     have a := x + 2;
     __do_jp () a b
 -/
-#guard_msgs in #print joinPoint
+#guard_msgs in #print localLambda
 
 /-- `break` without `else`: the rest of the body is inlined into both branches. -/
 def breakNoElse (n : BitVec 32) : Src .main (BitVec 32) := do

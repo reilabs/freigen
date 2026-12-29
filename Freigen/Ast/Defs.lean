@@ -584,29 +584,13 @@ abbrev id (L : Language) (M : L.Model) : Lift L M where
 
 end Lift
 
-/-- The program is correct against `t` on every input (`CompM.Corr` by the
-lift's spec): wherever the source can take it, it terminates, never fails,
-and performs the source's operations on the erasures of their arguments, and
-its result is the erasure at `r i` of the source's. Where an operation
-returns a value that erases no source output (a certificate for a false
-assertion), it is unconstrained. The source's result type `α i`, and so its
-representation `r i`, may depend on the input. -/
+/-- On related inputs, the program simulates the source with results related by `Ro`.
+Inputs that represent no source value are unconstrained. -/
 def ProgramCert {L : Language} {M : L.Model} (ℓ : Lift.{u, w} L M)
-    {iTp oTp : L.DataTp} {γ : L.Ctx} {α : M.V iTp.val → Type}
-    (r : (i : M.V iTp.val) → ℓ.Rep oTp (α i))
-    (p : ∀{V}, Program L γ iTp oTp V)
-    (t : (i : M.V iTp.val) → Free ℓ.SrcOp γ (α i)) : Prop :=
-  ∀ i, CompM.Corr ℓ.simSpec (ℓ.erase (r i)) (p.denote i) (t i)
-
-/-- `ProgramCert` for a source whose argument is not an AST value (a structure):
-the program is correct against `t y` on every input `i` related to `y` by
-`Ri` (its packing). Inputs that represent no source argument (a packing that
-breaks the structure's invariants) are unconstrained. -/
-def ProgramCertRel {L : Language} {M : L.Model} (ℓ : Lift.{u, w} L M)
     {iTp oTp : L.DataTp} {γ : L.Ctx} {σ : Type} {α : σ → Type}
-    (Ri : M.V iTp.val → σ → Prop) (r : (y : σ) → ℓ.Rep oTp (α y))
+    (Ri : M.V iTp.val → σ → Prop) (Ro : (y : σ) → M.V oTp.val → α y → Prop)
     (p : ∀{V}, Program L γ iTp oTp V)
     (t : (y : σ) → Free ℓ.SrcOp γ (α y)) : Prop :=
-  ∀ i y, Ri i y → CompM.Corr ℓ.simSpec (ℓ.erase (r y)) (p.denote i) (t y)
+  ∀ i y, Ri i y → CompM.Corr ℓ.simSpec (Ro y) (p.denote i) (t y)
 
 end Freigen.Ast

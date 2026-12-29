@@ -38,7 +38,7 @@ lift_program liftedDiv := srcDiv via lift
 
 /--
 info: Freiwire.Circuit.Examples.Div.liftedDiv.cert [ctx : Context] [Prime] :
-  ProgramCert lift (fun xy => Rep.self (DataTp.base (Base.wit Ty.nf))) (fun {V} => liftedDiv.ast) srcDiv
+  ProgramCert lift Eq (fun xy => Eq) (fun {V} => liftedDiv.ast) srcDiv
 -/
 #guard_msgs in #check liftedDiv.cert
 
@@ -96,7 +96,7 @@ def divAst {V : language.Tp → Type} : Program language Scope.constraint (.prod
 /-- The macro's AST is the hand-written one. -/
 example : @liftedDiv.ast = @divAst := rfl
 
-theorem divCert : ProgramCert lift (fun _ => Rep.self nfTp) divAst srcDiv := by
+theorem divCert : ProgramCert lift Eq (fun _ => Eq) divAst srcDiv := by
   refine .of_progCert <| .main (fun xy _ hxy => ?_)
   subst hxy
   refine Rules.hint (sh := .ty .nf)
@@ -238,7 +238,8 @@ lift_program liftedBool := srcBool via lift
 
 /--
 info: Freiwire.Circuit.Examples.Div.liftedBool.cert [ctx : Context] [Prime] :
-  ProgramCert lift (fun x => Rep.certW Ty.nf fun b ρ => ρ.val b = ρ.val b * ρ.val b) (fun {V} => liftedBool.ast) srcBool
+  ProgramCert lift Eq (fun x v a => v = lift.erase (Rep.certW Ty.nf fun b ρ => ρ.val b = ρ.val b * ρ.val b) a)
+    (fun {V} => liftedBool.ast) srcBool
 -/
 #guard_msgs in #check liftedBool.cert
 
@@ -299,7 +300,7 @@ lift_program liftedRange := srcRange via lift
 
 /--
 info: Freiwire.Circuit.Examples.Div.liftedRange.cert [ctx : Context] [Prime] :
-  ProgramCert lift (fun x => Rep.certW (Ty.wi 8) (CheckedAssertion (PartialOp.toWI 8) h![x]))
+  ProgramCert lift Eq (fun x v a => v = lift.erase (Rep.certW (Ty.wi 8) (CheckedAssertion (PartialOp.toWI 8) h![x])) a)
     (fun {V} => liftedRange.ast) srcRange
 -/
 #guard_msgs in #check liftedRange.cert
@@ -368,8 +369,8 @@ lift_program liftedDependent := srcDependent via lift
 
 /--
 info: Freiwire.Circuit.Examples.Div.liftedDependent.cert [ctx : Context] [Prime] :
-  ProgramCert lift (fun x => Rep.certW Ty.nf fun r ρ => ρ.val (x * x) = ρ.val r) (fun {V} => liftedDependent.ast)
-    srcDependent
+  ProgramCert lift Eq (fun x v a => v = lift.erase (Rep.certW Ty.nf fun r ρ => ρ.val (x * x) = ρ.val r) a)
+    (fun {V} => liftedDependent.ast) srcDependent
 -/
 #guard_msgs in #check liftedDependent.cert
 

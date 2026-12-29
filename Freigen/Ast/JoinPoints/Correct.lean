@@ -27,10 +27,11 @@ theorem Program.joinPoints_eutt {M : L.Model}
 
 /-- Certificates survive join-point elimination. -/
 theorem ProgramCert.joinPoints {M : L.Model} {ℓ : Lift.{u, w} L M}
-    {α : M.V iT.val → Type} {r : (i : M.V iT.val) → ℓ.Rep oT (α i)}
-    {p : ∀ {V : L.Tp → Type}, Program L γ iT oT V} {t : (i : M.V iT.val) → Free ℓ.SrcOp γ (α i)}
-    (hp : Program.Wf p) (h : ProgramCert ℓ r p t) :
-    ProgramCert ℓ r (Program.joinPoints p) t :=
-  fun i => (h i).of_eutt (Program.joinPoints_eutt hp i)
+    {σ : Type} {α : σ → Type} {Ri : M.V iT.val → σ → Prop}
+    {Ro : (y : σ) → M.V oT.val → α y → Prop}
+    {p : ∀ {V : L.Tp → Type}, Program L γ iT oT V} {t : (y : σ) → Free ℓ.SrcOp γ (α y)}
+    (hp : Program.Wf p) (h : ProgramCert ℓ Ri Ro p t) :
+    ProgramCert ℓ Ri Ro (Program.joinPoints p) t :=
+  fun i y hiy => (h i y hiy).of_eutt (Program.joinPoints_eutt hp i)
 
 end Freigen.Ast

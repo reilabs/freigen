@@ -1,6 +1,16 @@
-{"version": "1.2.0",
+{"version": "1.3.0",
  "packagesDir": ".lake/packages",
- "packages": [],
+ "packages":
+ [{"url": "https://github.com/leanprover-community/quote4",
+   "type": "git",
+   "subDir": null,
+   "scope": "leanprover-community",
+   "rev": "7a1919c71246628c549c802b971212a21af77eb3",
+   "name": "Qq",
+   "manifestFile": "lake-manifest.json",
+   "inputRev": "7a1919c71246628c549c802b971212a21af77eb3",
+   "inherited": false,
+   "configFile": "lakefile.toml"}],
  "name": "freigen",
  "lakeDir": ".lake",
  "fixedToolchain": false}
