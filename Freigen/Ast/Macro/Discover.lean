@@ -1,6 +1,6 @@
 module
 
-public import Freigen.Ast.Macro.LiftEnv
+public import Freigen.Ast.Macro.Representation.Structures
 public import Freigen.Ast.Macro.Rules.Registration
 
 public meta section
@@ -44,12 +44,14 @@ def defKey? (app : Lean.Expr) : Option DefKey :=
 
 /-- A global definition or a local lambda in its defining scope. -/
 structure Source where
-  /-- Explicit argument type, absent for constants. -/
-  input : Option Q(Type)
+  /-- Number of explicit arguments before packing. -/
+  arity : Nat
+  /-- Unary input of the AST and certificate. Constants take a dummy unit. -/
+  inputType : Q(Type)
   /-- A term of type `L.Ctx`, absent for pure definitions. -/
   context : Option Lean.Expr
-  /-- Constants use a dummy unit argument. -/
-  resultFamily : Q($(input.getD q(Unit)) → Type)
+  /-- The result may depend on projections of the packed input. -/
+  resultFamily : Q($inputType → Type)
   /-- Declaration type after applying implicit parameters. -/
   type : Lean.Expr
   /-- Applied declaration or local variable used at call sites. -/
@@ -67,9 +69,6 @@ private def DefKey.name : DefKey → MetaM Name
 
 /-- Declaration or binder name for diagnostics. -/
 def Source.name (s : Source) : MetaM Name := s.key.name
-
-/-- The unary argument type used by the AST and `FnCert`. -/
-def Source.inputType (s : Source) : Q(Type) := s.input.getD q(Unit)
 
 /-- Definitions and lift parameters in scope for one command. -/
 structure Session where
@@ -111,20 +110,16 @@ private def readHeader (name : Name) : MetaM Header := do
     ty ← whnfR (b.instantiate1 m)
   return { decl, type := ty, params }
 
-/-- Open the explicit argument, using unit for a constant. -/
-private def withInput {α : Type} (type : Lean.Expr)
-    (k : Option Lean.Expr → Lean.Expr → Lean.Expr → MetaM α) : MetaM α := do
-  let (n, input, result) := match type with
-    | .forallE n τ body _ => (n, some τ, body)
-    | ty => (`u, none, ty)
-  withLocalDeclD n (input.getD (mkConst ``Unit)) fun x =>
-    k input x (result.instantiate1 x)
+private def checkIndependent (name : Name) (xs : Array Lean.Expr)
+    (effects context : Lean.Expr) : MetaM Unit := do
+  for x in xs do
+    if effects.containsFVar x.fvarId! || context.containsFVar x.fvarId! then
+      throwError "lift: the effects or context of `{privateToUserName name}` depend on its argument"
 
 private def Header.effects? (h : Header) : MetaM (Option Lean.Expr) :=
-  withInput h.type fun _ x ty => do
-    let some (effects, _, _) ← observing? (asFree ty) | return none
-    if effects.containsFVar x.fvarId! then
-      throwError "lift: the effects or context of `{h.decl.name}` depend on its argument"
+  forallTelescopeReducing h.type fun xs ty => do
+    let some (effects, context, _) ← observing? (asFree ty) | return none
+    checkIndependent h.decl.name xs effects context
     return some effects
 
 /-- Supply both arguments of the default lift from the entry's effects. -/
@@ -132,7 +127,7 @@ private def Header.defaultLift (h : Header) : MetaM Lean.Expr := do
   unless h.params.isEmpty do
     throwError "lift: `{h.decl.name}` takes parameters, which require an explicit lift"
   unless h.type.isForall do
-    throwError "lift: `{privateToUserName h.decl.name}` must take exactly one argument"
+    throwError "lift: `{privateToUserName h.decl.name}` must take at least one argument"
   let some effects ← h.effects? |
     throwError "lift: entry point `{h.decl.name}` must return a `Free` computation"
   let some (lang, m) := effects.app2? ``Language.denote |
@@ -199,23 +194,48 @@ private def Header.helperArgs (h : Header) (assumptions : Array Lean.Expr) :
     throwError "lift: cannot determine the parameters of `{h.decl.name}` from the language"
   return args
 
+/-- Use the same right nesting as structure fields, without flattening
+an argument that is itself a product. -/
+private def inputProduct : List Lean.Expr → Lean.Expr
+  | [] => mkConst ``Unit
+  | [t] => t
+  | t :: ts => mkApp2 (mkConst ``Prod [.zero, .zero]) t (inputProduct ts)
+
+/-- Apply a curried term to the fields of its single certificate input. -/
+def Source.unary (f : Source) (e : Lean.Expr) : MetaM Lean.Expr := do
+  if f.arity == 1 then return e
+  withLocalDeclD (if f.arity == 0 then `u else `args) f.inputType fun y => do
+    mkLambdaFVars #[y] (e.beta (← components y f.arity).toArray)
+
 /-- Read the argument and result from a callable term in the current scope. -/
 def Source.ofExpr (app body : Lean.Expr) : MetaM Source := do
   match h : defKey? app with
   | none => throwError "lift: expected a named function, got{indentExpr app}"
   | some key =>
     let type ← whnfR (← inferType app)
-    withInput type fun input x ty => do
+    forallTelescopeReducing type fun xs ty => do
+      let types ← xs.mapM fun x => do
+        let d ← x.fvarId!.getDecl
+        unless d.binderInfo.isExplicit do
+          throwError "lift: implicit parameter `{d.userName}` must precede explicit arguments"
+        if xs.any (fun y => d.type.containsFVar y.fvarId!) then
+          throwError "lift: type of argument `{d.userName}` depends on an earlier argument"
+        unless ← isDefEq (← inferType d.type) q(Type) do
+          throwError "lift: argument `{d.userName}` must be data in `Type`"
+        return d.type
       let (context, result) ← match ← observing? (asFree ty) with
-        | none => do
-          if ty.isForall then throwError "lift: `{← key.name}` must take at most one argument"
-          pure (none, ty)
+        | none => pure (none, ty)
         | some (effects, context, σ) => do
-          if effects.containsFVar x.fvarId! || context.containsFVar x.fvarId! then
-            throwError "lift: the effects or context of `{← key.name}` depend on its argument"
+          checkIndependent (← key.name) xs effects context
           pure (some context, σ)
-      return { type, app, input, body, context, named := by simp [h]
-               resultFamily := ← mkLambdaFVars #[x] result }
+      let τ := inputProduct types.toList
+      let n ← match xs with
+        | #[x] => x.fvarId!.getUserName
+        | _ => pure `args
+      withLocalDeclD n τ fun y => do
+        let result := result.replaceFVars xs (← components y xs.size).toArray
+        return { type, app, arity := xs.size, inputType := τ, body, context, named := by simp [h]
+                 resultFamily := ← mkLambdaFVars #[y] result }
 
 private def sourceFn (decl : ConstantInfo) (args : Array Lean.Expr) : MetaM Source := do
   let some value := decl.value? |

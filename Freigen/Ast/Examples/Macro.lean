@@ -453,6 +453,95 @@ info: (program
 -/
 #guard_msgs in #eval IO.println liftedLast.ast.pretty
 
+/-! ## Curried definitions and local continuations -/
+
+def combine (x y z : BitVec 32) : Src .main (BitVec 32) :=
+  pure ((x - y) + z)
+
+def combineArgs (a b : BitVec 32) : Src .main (BitVec 32) :=
+  combine a (b + 1) b
+
+lift_program liftedArgs := combineArgs using [combine]
+
+example : ProgramCert (Lift.id language model) Eq (fun _ => Eq)
+    liftedArgs.ast (fun p => combineArgs p.1 p.2) := liftedArgs.cert
+
+def combineTuple (p : BitVec 32 × BitVec 32 × BitVec 32) : Src .main (BitVec 32) :=
+  pure ((p.1 - p.2.1) + p.2.2)
+
+def combinePair (p : BitVec 32 × BitVec 32) : Src .main (BitVec 32) :=
+  combineTuple (p.1, p.2 + 1, p.2)
+
+lift_program liftedPair := combinePair using [combineTuple]
+example : @liftedArgs.ast = @liftedPair.ast := rfl
+
+def subTwo (a b : BitVec 32) := a - b
+
+-- A closed call in bind position, a capturing lambda and a pure helper.
+def callChain (a : BitVec 32) : Src .main (BitVec 32) := do
+  let v ← combine 1 2 3
+  let finish := fun (x y : BitVec 32) => (pure (subTwo x y + a) : Src .main (BitVec 32))
+  finish v v
+
+lift_program liftedCallChain := callChain using [combine, subTwo]
+
+def srcMut (c : Bool) : Src .main (BitVec 32) := do
+  let mut a : BitVec 32 := 0
+  if c then a := 1 else a := 3
+  pure (a + a)
+
+lift_program liftedMut := srcMut
+
+-- Lean elaborates this branch to a shared `fun __r a b => …`.
+def srcMutTwo (x : BitVec 32) : Src .main (BitVec 32) := do
+  let mut a : BitVec 32 := 0
+  let mut b : BitVec 32 := 1
+  if decide (x < 5) then
+    a := x
+    b := x + 1
+  else
+    a := x + 2
+  pure (a + b)
+
+lift_program liftedMutTwo := srcMutTwo
+
+/--
+info: (program
+  (main main (v0 (int 32)) (int 32)
+    (let v1 (int 32) (lit 0))
+    (let v2 (int 32) (lit 1))
+    (let f3 (fn (prod unit (prod (int 32) (int 32))) (int 32))
+      (fun (v4 (prod unit (prod (int 32) (int 32))))
+        (let v5 (prod (int 32) (int 32)) (snd v4))
+        (let v6 (int 32) (fst v5))
+        (let v7 (prod (int 32) (int 32)) (snd v4))
+        (let v8 (int 32) (snd v7))
+        (let v9 (int 32) (bvAdd v6 v8))
+        (ret v9)))
+    (let v10 (int 32) (lit 5))
+    (let v11 bool (bvULt v0 v10))
+    (let v12 (int 32)
+      (if v11
+        (do
+          (let v13 (int 32) (lit 1))
+          (let v14 (int 32) (bvAdd v0 v13))
+          (let v15 unit (lit ()))
+          (let v16 (prod (int 32) (int 32)) (pair v0 v14))
+          (let v17 (prod unit (prod (int 32) (int 32))) (pair v15 v16))
+          (let v18 (int 32) (app f3 v17))
+          (ret v18))
+        (do
+          (let v19 (int 32) (lit 2))
+          (let v20 (int 32) (bvAdd v0 v19))
+          (let v21 unit (lit ()))
+          (let v22 (prod (int 32) (int 32)) (pair v20 v2))
+          (let v23 (prod unit (prod (int 32) (int 32))) (pair v21 v22))
+          (let v24 (int 32) (app f3 v23))
+          (ret v24))))
+    (ret v12)))
+-/
+#guard_msgs in #eval IO.println liftedMutTwo.ast.pretty
+
 /-! ## Axioms -/
 
 /-- info: 'Freigen.Ast.Examples.liftedPoly.cert' depends on axioms: [propext, Classical.choice, Quot.sound] -/
@@ -512,17 +601,6 @@ error: lift: unsupported value
   myDouble x
 -/
 #guard_msgs in lift_program badUserDef := srcBadUserDef
-
-def srcBadMut (c : Bool) : Src .main (BitVec 32) := do
-  let mut a : BitVec 32 := 0
-  if c then a := 1 else a := 3
-  pure (a + a)
-
-/--
-error: lift: local lambdas with several arguments are not supported
-  fun __r a => pure (a + a)
--/
-#guard_msgs in lift_program badMut := srcBadMut
 
 /-- `UInt32` is not supported yet. -/
 def srcU32 (x : UInt32) : Src .main UInt32 := pure (x + 1)

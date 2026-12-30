@@ -117,15 +117,6 @@ The macro rejects constructs that ordinary source code produces:
 - **Destructuring / `match`**, at least on products (and on `Bool`/`Option`
   if F2Z sources need them). The AST has n-ary sums and `Expr.match`
   (#31), so this is lifter work only.
-- **Local lambdas with several arguments** can arise from `let mut` before
-  a branch. The `do` elaborator gives them as curried functions: a unit
-  `__r`, then one argument per mutable variable (`fun __r a b => …`, called
-  as `jp () a b`; pinned in `Examples/ElabShapes.lean`). They need either
-  tupling those arguments through `pair`/`fst`/`snd`, or closures with
-  several parameters.
-- **Functions with several arguments.** Helpers take zero or one argument.
-  The entry point takes exactly one. Either curry through tuples automatically, or
-  extend definitions.
 - **More array forms.** `xs[i.toNat]'h` and `xs.set i.toNat v h` are
   supported, with `BitVec 32` indices and a bounds proof. Missing: `xs[i]!` and
   `getD` (a builtin with a default, or a bounds check in the AST), indices
@@ -315,8 +306,7 @@ Join-point elimination (`Program.joinPoints`) is proved to preserve
   `Wf` established by the lift itself.
 - **Closures that stay.** A join point with an early-return path, or one
   called more than once outside tail position, stays a closure. Single-use
-  closures could be inlined; join points with several arguments (from
-  `let mut` before a branch) need the macro to support them first (item 3).
+  closures could be inlined.
 - **Shared infrastructure.** Further passes reuse `Eutt`, `Wf` and the
   reference-relating simulation of `Ast/JoinPoints/Rel.lean`, which is
   specific to this pass today.

@@ -68,6 +68,15 @@ info: 'Freiwire.Circuit.Examples.Struct.liftedBytes.cert' depends on axioms: [pr
 -/
 #guard_msgs in #print axioms liftedBytes.cert
 
+-- The first argument is packed as a structure, the second by the lift.
+def addByte (b : Bytes2) (x : WI 8) : Circuit (WI 8) := pure (b.lo + x)
+
+def srcAddByte (x y : WI 16) : Circuit (WI 8) := do
+  let b ← checkPair (x, y)
+  addByte b b.hi
+
+lift_program liftedAddByte := srcAddByte via lift using [checkPair, addByte]
+
 /-- A witness with a certificate about it, as two fields. -/
 structure Square [ctx : Context] where
   w : WI 8

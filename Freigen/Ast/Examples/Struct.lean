@@ -40,6 +40,18 @@ def srcPoints (c : BitVec 32) : Src .main (BitVec 32) := do
 
 lift_program liftedPoints := srcPoints using [srcScale, srcAddPoints]
 
+def addPoints (p q : Point) : Src .main Point :=
+  pure { x := p.x + q.x, y := p.y + q.y }
+
+def pointsCurried (c : BitVec 32) : Src .main (BitVec 32) := do
+  let p : Point := { x := c, y := c * c }
+  let q ← srcScale p
+  let r ← addPoints p q
+  pure (r.x + r.y)
+
+lift_program liftedCurried := pointsCurried using [srcScale, addPoints]
+example : @liftedCurried.ast = @liftedPoints.ast := rfl
+
 /-- The helpers' function certificates relate their arguments and results by the packing. -/
 example : ProgramCert (Lift.id language model) Eq (fun _ => Eq) liftedPoints.ast srcPoints :=
   liftedPoints.cert

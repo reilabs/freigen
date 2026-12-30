@@ -22,7 +22,12 @@ syntax liftOps := &" ops " "[" ident,* "]"
 /-- `lift_program foo := src [via ℓ] [using [helpers…]] [ops [wrappers…]]`
 produces `foo.ast` and its certificate `foo.cert`. Omitting `via` applies
 `Lift.id` to the language and model of `src`. An explicit lift quantifies over
-its parameters. List helpers in `using` with callees first. -/
+its parameters. List helpers in `using` with callees first.
+
+Entry points, helpers and local computations may take several independent
+explicit arguments. Calls stay curried in Lean. The AST and certificate
+use one right-nested product, so `f a b c` has certificate source
+`fun p => f p.1 p.2.1 p.2.2`. A constant helper takes unit in the AST. -/
 syntax (name := liftProgramCmd)
   "lift_program " ident " := " ident (liftVia)? (liftUsing)? (liftOps)? : command
 
