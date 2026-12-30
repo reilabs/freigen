@@ -48,6 +48,22 @@ example : ¬ Sound.wp (hint (pure (7 : BitVec 8))) (fun w => w = (7 : BitVec 8))
   intro h
   exact (by decide : (0 : BitVec 8) ≠ 7) (h (0 : BitVec 8))
 
+-- A failed hint stops evaluation but leaves the constraint system unchanged.
+example : ¬ Sound.wp (hint (fail "failed" : Hint (BitVec 8))) (fun _ => False) := by
+  rw [Sound.wp_hint]
+  exact fun h => h (0 : BitVec 8)
+
+-- In contrast, an impossible assertion or checked precondition rules out every result.
+example : Sound.wp (assertEq (0 : BitVec 8) 1) (fun _ => False) := by
+  rw [Sound.wp_assertEq]
+  exact fun h => (by decide : (0 : BitVec 8) ≠ 1) h
+
+example : Sound.wp (WI.narrow 8 (256 : BitVec 9)) (fun _ => False) := by
+  rw [WI.narrow, Sound.wp_checked]
+  intro r
+  have h : (256 : BitVec 9).toNat < 2 ^ 8 := r.cert.down.1
+  exact (by decide : ¬ (256 : BitVec 9).toNat < 2 ^ 8) h
+
 example (x y : ZMod 17) : Sound.wp (assertEqF x y) (fun _ => x = y) :=
   Sound.cert (assertEqF x y)
 

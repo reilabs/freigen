@@ -21,13 +21,14 @@ Sources of truth:
 
 ## The contract, in one paragraph
 
-Lean proves, for every backend, that the AST means the same as the source
-circuit. A backend is sound if the constraints it emits for an AST hold exactly
-when the AST's assertions hold, with every witness integer in range. So mavros
-must: keep every `(wint n)` in `[0, 2^n)`; constrain each pure operation's
-result to its exact value (wrapping included); emit constraints for
-`assertEq`/`assertEqF` and for checked operations; and answer the queries
-truthfully. It may compile unchecked operations assuming their precondition.
+A lift certificate relates the source to the lifted AST under the DSL's
+representations. The join-point pass used by `Lift.emit` additionally requires
+a well-formed AST. Mavros is responsible for preserving those semantics in
+the emitted constraints. It must keep every `(wint n)` in `[0, 2^n)`, constrain
+operation results to their exact values (including wrapping), enforce
+assertions and checked preconditions, and answer queries according to the
+configured capabilities. Unchecked operations carry precondition proofs in
+the source. See [the proof obligations](arch-case.md#what-the-proofs-establish).
 
 ## Types
 
@@ -143,8 +144,9 @@ These are the only assertions. `assertR1C`, `rangeCheck`, `assertSpread` and
 - The `field` operations (`fAdd fSub fMul fNeg fInv fEq (fLit n)`) are as
   before. `fDiv` is gone; use `fInv` and `fMul`.
 - **Range:** every `(wint n)` a hint returns must be range-checked by the
-  backend (`[0, 2^n)`). `fwire` results are unconstrained. Nothing else
-  constrains hint outputs.
+  backend (`[0, 2^n)`). Only explicit circuit constraints relate the
+  outputs to the captured inputs. A failed hint aborts witness
+  generation. Its body is ignored when checking soundness.
 
 ## Queries
 
@@ -158,8 +160,9 @@ returning `bool`, and mavros answers with a constant, then folds the branch:
 | `(primeGt k)` | `(int k)` value `x` | `x < p` |
 | `hasBitCommitments` | `unit` | `false` |
 
-The answers must be true. A `true` hands the branch a proof (for example
-`P = x`), so a wrong `true` is unsound. A wrong `false` only costs efficiency.
+Answers must match the same configuration throughout a run. Without native
+support, all three prime queries return `false`. A spurious `true` can supply
+invalid evidence. A spurious `false` can change the program's result.
 The field operations that constrain (`assertEqF`, `toWI`, hints returning
 `fwire`) only appear under a `hasPrime`-style branch, or in a program whose
 entry point assumes a prime (like `cube` or `div`). On a prime backend all

@@ -18,7 +18,14 @@ variable [cfg : Config]
 
 omit cfg in
 theorem setWidth_add (a b : BitVec 32) : (a.setWidth 33 + b.setWidth 33).setWidth 32 = a + b := by
-  bv_decide
+  rw [BitVec.setWidth_add _ _ (by decide), BitVec.setWidth_setWidth_of_le _ (by decide),
+    BitVec.setWidth_setWidth_of_le _ (by decide)]
+  rfl
+
+/--
+info: 'Freiwire.Circuit.Examples.Int.setWidth_add' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms setWidth_add
 
 theorem addXor_sound (x y : BitVec 32) :
     Sound.wp (srcAddXor (x, y)) fun r => r = x ^^^ (x + y) := by

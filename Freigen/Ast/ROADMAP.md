@@ -1,6 +1,6 @@
 # AST Roadmap (proposal)
 
-What is still missing between the current AST pipeline and F2Z circuits.
+Open work on the AST pipeline and portable circuit lift.
 This list covers only what remains. The code says how the parts that exist
 work. Items are roughly in priority order. Each one names a decision that
 must be made before work starts, where there is one.
@@ -11,7 +11,7 @@ must be made before work starts, where there is one.
 (`freiwire/Freiwire/Circuit/Examples/Div.lean`). Still missing or rough:
 
 - **Field literals** in the circuit language are `fLit n`, from numerals
-  (`0`, `1` and `n ≥ 2` have separate rules). Wires have no literals.
+  (`0`, `1` and `n ≥ 2` have separate rules). Witness literals use `const` and `constNF`.
 - **Vector literals** have one rule per size (up to 4).
 - **Repeated subterms** are translated at each occurrence (`ins[0]` three times
   in `srcMore`), as for every language.
@@ -26,8 +26,8 @@ must be made before work starts, where there is one.
   results at fixed representations. What a certificate means for running a circuit needs
   a theorem: interpreters of the AST and the DSL whose operations commute
   with the erasure (a hint returns fresh wires carrying its block's results, an assertion its
-  certificate) give results that agree up to erasure. It needs the DSL's
-  semantics as an interpreter first.
+  certificate) give results that agree up to erasure. The source interpreters are in
+  `freiwire/Freiwire/Circuit/Semantics.lean`.
 - **Binder names in errors.** Errors name a certificate by the rule's binder
   (`r`), not the source's (`c`): the source continuation is substituted
   before its binder name is read.
@@ -73,7 +73,7 @@ that calls itself cannot be certified.
 - Recursors written directly (`Nat.rec`, `List.rec`, `Nat.fold`,
   `List.foldr`, …) have no `f.induct`: `f` is not recursive to Lean. Certify
   them by shape lemmas, one per recursor and proved by its own induction, as
-  `forIn'` does for counted loops. Only the recursors F2Z sources use.
+  `forIn'` does for counted loops.
 - Out of scope: `partial def` (opaque, nothing to prove against) and
   `partial_fixpoint` (needs a `CCPO`, which `Free` cannot have without a
   divergence element; certificates would then only give partial
@@ -93,7 +93,7 @@ missing:
 
 - **`continue` without `else`**, untested. `break` without `else` inlines
   the rest of the body into the branches (`liftedEarly`).
-- **`Nat` ranges** (`[a:b]`), which all current F2Z sources use. Their
+- **`Nat` ranges** (`[a:b]`). Their
   counter has no injective `int 32` representation, so they need a bound
   `hi < 2^32` as a side condition.
 - **Other ranges**: closed and open bounds, steps other than 1, and
@@ -104,8 +104,7 @@ missing:
   monad, so supporting them means providing one for `Src`. Decide together
   with the general `Expr.loop` below.
 - **General `Expr.loop`**, certified against source functions defined by
-  well-founded recursion with an explicit measure. Decide together with
-  item 7 whether F2Z sources need it.
+  well-founded recursion with an explicit measure.
 
 ## 3. Source fragment gaps
 
@@ -114,8 +113,7 @@ The macro rejects constructs that ordinary source code produces:
 - **Non-dependent conditions on propositions** (`if x < y`, without `h :`).
   The dependent form is supported, so `ite` on a decidable proposition can
   be certified as `dite` with constant branches.
-- **Destructuring / `match`**, at least on products (and on `Bool`/`Option`
-  if F2Z sources need them). The AST has n-ary sums and `Expr.match`
+- **Destructuring / `match`**, at least on products. The AST has n-ary sums and `Expr.match`
   (#31), so this is lifter work only.
 - **More array forms.** `xs[i.toNat]'h` and `xs.set i.toNat v h` are
   supported, with `BitVec 32` indices and a bounds proof. Missing: `xs[i]!` and
@@ -256,22 +254,7 @@ First test case: `UInt32` sources lowered uniformly with `BitVec 32` (main's
 (definitional rewriting of the source to `BitVec 32`) was dropped: it does
 not extend to user types.
 
-## 7. F2Z
-
-The goal of the whole roadmap. It needs its own design pass, which items
-1–3 should not wait for.
-
-- An F2Z language, and a handler that encodes AST operations as
-  circuit gadgets.
-- **Decision:** how payloads that are not data today, such as linear
-  combinations, cross effect boundaries: an encoding as data, or new data
-  types.
-- **Decision:** the numeric types (field elements, bit-vectors of other
-  widths) and their builtins.
-- Macro support for the F2Z source language, including whatever iteration
-  form item 2 settles on.
-
-## 8. External format
+## 7. External format
 
 `Ast/Print.lean` prints programs as S-expressions with a documented grammar.
 Still needed:
@@ -293,7 +276,7 @@ Still needed:
   assertions checked, hints run. Test: each fixture's result agrees with
   Lean's. Mavros' tests can use it as the reference for witness generation.
 
-## 9. Passes
+## 8. Passes
 
 Join-point elimination (`Program.joinPoints`) is proved to preserve
 `CompM.Eutt`, and so certificates, for well-formed programs. Still missing:
