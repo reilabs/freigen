@@ -195,16 +195,24 @@ class Context extends Wires where
 attribute [instance_reducible] Context.certLogic
 attribute [instance] Context.certLogic Context.certSubsingleton
 
-variable [ctx : Context]
+section
+variable [w : Wires]
 
-abbrev WI (n : Nat) : Type := ctx.W (.wi n)
-abbrev NF : Type := ctx.W .nf
+/-! Witnesses need only the wires: so that circuits over contexts that differ
+only in their certificates (`Context.withCerts`) share them. -/
 
-abbrev Cert (A : Assertion) : Type := ctx.Cert A
+abbrev WI (n : Nat) : Type := w.W (.wi n)
+abbrev NF : Type := w.W .nf
 
 /-- The values of a list of witnesses. -/
-abbrev Valuation.vals' (ρ : Valuation) {as : List Ty} (xs : HList ctx.W as) : HList (Ty.Val ctx.P) as :=
+abbrev Valuation.vals' (ρ : Valuation) {as : List Ty} (xs : HList w.W as) : HList (Ty.Val w.P) as :=
   Wires.vals ρ.val xs
+
+end
+
+variable [ctx : Context]
+
+abbrev Cert (A : Assertion) : Type := ctx.Cert A
 
 namespace Cert
 
