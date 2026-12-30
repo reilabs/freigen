@@ -59,6 +59,12 @@ abbrev Shape.valTp : Shape → Ast.DataTp Base
 | .prod a b => .prod a.valTp b.valTp
 | .vec n a => .vec n a.valTp
 
+/-- The certificate a checked operation returns: its precondition held, and
+the result is its value. -/
+abbrev CheckedAssertion [w : Wires] {as : List Ty} {s : Ty} (o : PartialOp as s)
+    (xs : HList w.W as) (r : w.W s) : Assertion :=
+  fun ρ => o.pre w.P (ρ.vals' xs) ∧ ρ.val r = o.denote w.P (ρ.vals' xs)
+
 variable [ctx : Context]
 
 abbrev Shape.W (sh : Shape) : Type := Ast.Tp.denote Base.denote sh.tp.val
@@ -103,12 +109,6 @@ inductive HintEff (ctx : Context) : Type 1 where
 def Eff (ctx : Context) : Scope → Type 1
 | .constraint => ConstraintEff ctx
 | .hint => HintEff ctx
-
-/-- The certificate a checked operation returns: its precondition held, and
-the result is its value. -/
-abbrev CheckedAssertion {as : List Ty} {s : Ty} (o : PartialOp as s) (xs : HList ctx.W as)
-    (r : ctx.W s) : Assertion :=
-  fun ρ => o.pre ctx.P (ρ.vals' xs) ∧ ρ.val r = o.denote ctx.P (ρ.vals' xs)
 
 instance : Eff.Spec (Γ := Scope) (Eff ctx) where
   output := fun
@@ -180,6 +180,7 @@ def Circuit.Hint [ctx : Circuit.Context] : Type → Type 1 :=
 
 namespace Circuit
 
+section
 variable [ctx : Context]
 
 instance : Monad Circuit := inferInstanceAs (Monad (Free (Eff ctx) .constraint))
@@ -252,46 +253,68 @@ def primeGt {k : Nat} (x : BitVec k) : Circuit (Option (PLift (ctx.HasPrime ∧ 
 def hasBitCommitments : Circuit Bool :=
   Free.op (E := Eff ctx) (γ := .constraint) .hasBitCommitments nofun
 
+end
+
 /-! ## Pure operations as notation -/
 
 section
-variable {n m : Nat}
+variable [w : Wires] {n m : Nat}
 
-instance : Add (WI n) := ⟨fun a b => ctx.apply (.add n) h![a, b]⟩
-instance : Sub (WI n) := ⟨fun a b => ctx.apply (.sub n) h![a, b]⟩
-instance : Mul (WI n) := ⟨fun a b => ctx.apply (.mul n) h![a, b]⟩
-instance : Neg (WI n) := ⟨fun a => ctx.apply (.neg n) h![a]⟩
-instance : Div (WI n) := ⟨fun a b => ctx.apply (.udiv n) h![a, b]⟩
-instance : Mod (WI n) := ⟨fun a b => ctx.apply (.umod n) h![a, b]⟩
-instance : AndOp (WI n) := ⟨fun a b => ctx.apply (.and n) h![a, b]⟩
-instance : OrOp (WI n) := ⟨fun a b => ctx.apply (.or n) h![a, b]⟩
-instance : XorOp (WI n) := ⟨fun a b => ctx.apply (.xor n) h![a, b]⟩
-instance : Complement (WI n) := ⟨fun a => ctx.apply (.not n) h![a]⟩
-instance : HShiftLeft (WI n) Nat (WI n) := ⟨fun a k => ctx.apply (.shl n k) h![a]⟩
-instance : HShiftRight (WI n) Nat (WI n) := ⟨fun a k => ctx.apply (.lshr n k) h![a]⟩
-instance : HAppend (WI n) (WI m) (WI (n + m)) := ⟨fun a b => ctx.apply (.append n m) h![a, b]⟩
+instance : Add (WI n) := ⟨fun a b => w.apply (.add n) h![a, b]⟩
+instance : Sub (WI n) := ⟨fun a b => w.apply (.sub n) h![a, b]⟩
+instance : Mul (WI n) := ⟨fun a b => w.apply (.mul n) h![a, b]⟩
+instance : Neg (WI n) := ⟨fun a => w.apply (.neg n) h![a]⟩
+instance : Div (WI n) := ⟨fun a b => w.apply (.udiv n) h![a, b]⟩
+instance : Mod (WI n) := ⟨fun a b => w.apply (.umod n) h![a, b]⟩
+instance : AndOp (WI n) := ⟨fun a b => w.apply (.and n) h![a, b]⟩
+instance : OrOp (WI n) := ⟨fun a b => w.apply (.or n) h![a, b]⟩
+instance : XorOp (WI n) := ⟨fun a b => w.apply (.xor n) h![a, b]⟩
+instance : Complement (WI n) := ⟨fun a => w.apply (.not n) h![a]⟩
+instance : HShiftLeft (WI n) Nat (WI n) := ⟨fun a k => w.apply (.shl n k) h![a]⟩
+instance : HShiftRight (WI n) Nat (WI n) := ⟨fun a k => w.apply (.lshr n k) h![a]⟩
+instance : HAppend (WI n) (WI m) (WI (n + m)) := ⟨fun a b => w.apply (.append n m) h![a, b]⟩
 /-- A known integer as a witness integer. -/
-@[coe] def WI.ofBV (v : BitVec n) : WI n := ctx.apply (.const n v) h![]
+@[coe] def WI.ofBV (v : BitVec n) : WI n := w.apply (.const n v) h![]
 instance : Coe (BitVec n) (WI n) := ⟨WI.ofBV⟩
-instance {k : Nat} : OfNat (WI n) k := ⟨ctx.apply (.const n (BitVec.ofNat n k)) h![]⟩
+instance {k : Nat} : OfNat (WI n) k := ⟨w.apply (.const n (BitVec.ofNat n k)) h![]⟩
 
 namespace WI
 
-def rotateRight (a : WI n) (k : Nat) : WI n := ctx.apply (.rotr n k) h![a]
-def extractLsb' (i k : Nat) (a : WI n) : WI k := ctx.apply (.extract n i k) h![a]
-def setWidth (m : Nat) (a : WI n) : WI m := ctx.apply (.setWidth n m) h![a]
-def signExtend (m : Nat) (a : WI n) : WI m := ctx.apply (.signExtend n m) h![a]
+def rotateRight (a : WI n) (k : Nat) : WI n := w.apply (.rotr n k) h![a]
+def extractLsb' (i k : Nat) (a : WI n) : WI k := w.apply (.extract n i k) h![a]
+def setWidth (m : Nat) (a : WI n) : WI m := w.apply (.setWidth n m) h![a]
+def signExtend (m : Nat) (a : WI n) : WI m := w.apply (.signExtend n m) h![a]
 /-- `1` where `a = b`, `0` otherwise. -/
-def eqv (a b : WI n) : WI 1 := ctx.apply (.eq n) h![a, b]
-def ult (a b : WI n) : WI 1 := ctx.apply (.ult n) h![a, b]
-def ule (a b : WI n) : WI 1 := ctx.apply (.ule n) h![a, b]
+def eqv (a b : WI n) : WI 1 := w.apply (.eq n) h![a, b]
+def ult (a b : WI n) : WI 1 := w.apply (.ult n) h![a, b]
+def ule (a b : WI n) : WI 1 := w.apply (.ule n) h![a, b]
 /-- `a` where `c` is `1`, `b` otherwise. -/
-def select (c : WI 1) (a b : WI n) : WI n := ctx.apply (.select n) h![c, a, b]
-def spread (a : WI n) : WI (2 * n) := ctx.apply (.spread n) h![a]
-def evenBits (a : WI (2 * n)) : WI n := ctx.apply (.evenBits n) h![a]
-def oddBits (a : WI (2 * n)) : WI n := ctx.apply (.oddBits n) h![a]
+def select (c : WI 1) (a b : WI n) : WI n := w.apply (.select n) h![c, a, b]
+def spread (a : WI n) : WI (2 * n) := w.apply (.spread n) h![a]
+def evenBits (a : WI (2 * n)) : WI n := w.apply (.evenBits n) h![a]
+def oddBits (a : WI (2 * n)) : WI n := w.apply (.oddBits n) h![a]
 /-- The value as a field element. -/
-def toNF (a : WI n) : NF := ctx.apply (.toNF n) h![a]
+def toNF (a : WI n) : NF := w.apply (.toNF n) h![a]
+
+end WI
+
+instance : Add NF := ⟨fun a b => w.apply .nfAdd h![a, b]⟩
+instance : Sub NF := ⟨fun a b => w.apply .nfSub h![a, b]⟩
+instance : Mul NF := ⟨fun a b => w.apply .nfMul h![a, b]⟩
+instance : Neg NF := ⟨fun a => w.apply .nfNeg h![a]⟩
+instance : Inv NF := ⟨fun a => w.apply .nfInv h![a]⟩
+instance {k : Nat} : OfNat NF k := ⟨w.apply (.constNF k) h![]⟩
+instance : NatCast NF := ⟨fun k => w.apply (.constNF k) h![]⟩
+/-- A known field element as a native field element. -/
+@[coe] def NF.ofVal (x : ZMod w.P) : NF := w.apply (.constNF x.val) h![]
+instance : Coe (ZMod w.P) NF := ⟨NF.ofVal⟩
+
+end
+
+section
+variable [ctx : Context] {n m : Nat}
+
+namespace WI
 
 /-- `a + b`, given that it does not overflow. -/
 def addNoOvf (a b : WI n)
@@ -330,16 +353,6 @@ def narrow (k : Nat) (a : WI n) := checked (.narrow n k) h![a]
 
 end WI
 
-instance : Add NF := ⟨fun a b => ctx.apply .nfAdd h![a, b]⟩
-instance : Sub NF := ⟨fun a b => ctx.apply .nfSub h![a, b]⟩
-instance : Mul NF := ⟨fun a b => ctx.apply .nfMul h![a, b]⟩
-instance : Neg NF := ⟨fun a => ctx.apply .nfNeg h![a]⟩
-instance : Inv NF := ⟨fun a => ctx.apply .nfInv h![a]⟩
-instance {k : Nat} : OfNat NF k := ⟨ctx.apply (.constNF k) h![]⟩
-instance : NatCast NF := ⟨fun k => ctx.apply (.constNF k) h![]⟩
-/-- A known field element as a native field element. -/
-@[coe] def NF.ofVal (x : ZMod ctx.P) : NF := ctx.apply (.constNF x.val) h![]
-instance : Coe (ZMod ctx.P) NF := ⟨NF.ofVal⟩
 -- `p` is known from the source type when the coercion is used.
 set_option synthInstance.checkSynthOrder false in
 /-- Constants of the field `ZMod p`, on a system whose prime is `p`. -/
@@ -363,7 +376,7 @@ end
 
 namespace Valuation
 
-variable (ρ : Valuation) {n m : Nat}
+variable [w : Wires] (ρ : Valuation) {n m : Nat}
 
 @[simp] theorem val_add (a b : WI n) : ρ.val (a + b) = ρ.val a + ρ.val b := ρ.lawful (.add n) h![a, b]
 @[simp] theorem val_sub (a b : WI n) : ρ.val (a - b) = ρ.val a - ρ.val b := ρ.lawful (.sub n) h![a, b]
@@ -385,7 +398,7 @@ variable (ρ : Valuation) {n m : Nat}
 @[simp] theorem val_append (a : WI n) (b : WI m) : ρ.val (a ++ b) = ρ.val a ++ ρ.val b :=
   ρ.lawful (.append n m) h![a, b]
 @[simp] theorem val_ofBV (v : BitVec n) : ρ.val (WI.ofBV v) = v := ρ.lawful (.const n v) h![]
-@[simp] theorem val_ofNat (k : Nat) : ρ.val (OfNat.ofNat k : WI n) = BitVec.ofNat n k :=
+@[simp] theorem val_ofNat (k : Nat) : ρ.val (no_index (OfNat.ofNat k : WI n)) = BitVec.ofNat n k :=
   ρ.lawful (.const n _) h![]
 @[simp] theorem val_rotateRight (a : WI n) (k : Nat) :
     ρ.val (a.rotateRight k) = (ρ.val a).rotateRight k := ρ.lawful (.rotr n k) h![a]
@@ -410,8 +423,26 @@ variable (ρ : Valuation) {n m : Nat}
   ρ.lawful (.evenBits n) h![a]
 @[simp] theorem val_oddBits (a : WI (2 * n)) : ρ.val (WI.oddBits a) = Circuit.oddBits (ρ.val a) :=
   ρ.lawful (.oddBits n) h![a]
-@[simp] theorem val_toNF (a : WI n) : ρ.val a.toNF = ((ρ.val a).toNat : ZMod ctx.P) :=
+@[simp] theorem val_toNF (a : WI n) : ρ.val a.toNF = ((ρ.val a).toNat : ZMod w.P) :=
   ρ.lawful (.toNF n) h![a]
+
+@[simp] theorem val_nfAdd (a b : NF) : ρ.val (a + b) = ρ.val a + ρ.val b := ρ.lawful .nfAdd h![a, b]
+@[simp] theorem val_nfSub (a b : NF) : ρ.val (a - b) = ρ.val a - ρ.val b := ρ.lawful .nfSub h![a, b]
+@[simp] theorem val_nfMul (a b : NF) : ρ.val (a * b) = ρ.val a * ρ.val b := ρ.lawful .nfMul h![a, b]
+@[simp] theorem val_nfNeg (a : NF) : ρ.val (-a) = -ρ.val a := ρ.lawful .nfNeg h![a]
+@[simp] theorem val_nfInv (a : NF) : ρ.val a⁻¹ = (ρ.val a)⁻¹ := ρ.lawful .nfInv h![a]
+@[simp] theorem val_nfOfNat (k : Nat) : ρ.val (no_index (OfNat.ofNat k : NF)) = (k : ZMod w.P) :=
+  ρ.lawful (.constNF k) h![]
+@[simp] theorem val_nfNatCast (k : Nat) : ρ.val (k : NF) = (k : ZMod w.P) :=
+  ρ.lawful (.constNF k) h![]
+@[simp] theorem val_ofVal (x : ZMod w.P) : ρ.val (NF.ofVal x) = ((x.val : Nat) : ZMod w.P) :=
+  ρ.lawful (.constNF x.val) h![]
+
+end Valuation
+
+namespace Valuation
+
+variable [ctx : Context] (ρ : Valuation) {n : Nat}
 
 @[simp] theorem val_addFits (a b : WI n) (h) : ρ.val (WI.addFits a b h) = ρ.val a + ρ.val b :=
   ρ.lawfulU (.addNoOvf n) h![a, b] (h ρ)
@@ -419,18 +450,6 @@ variable (ρ : Valuation) {n m : Nat}
 @[simp] theorem toNat_val_addFits (a b : WI n) (h) :
     (ρ.val (WI.addFits a b h)).toNat = (ρ.val a).toNat + (ρ.val b).toNat := by
   rw [val_addFits, BitVec.toNat_add, Nat.mod_eq_of_lt (h ρ)]
-
-@[simp] theorem val_nfAdd (a b : NF) : ρ.val (a + b) = ρ.val a + ρ.val b := ρ.lawful .nfAdd h![a, b]
-@[simp] theorem val_nfSub (a b : NF) : ρ.val (a - b) = ρ.val a - ρ.val b := ρ.lawful .nfSub h![a, b]
-@[simp] theorem val_nfMul (a b : NF) : ρ.val (a * b) = ρ.val a * ρ.val b := ρ.lawful .nfMul h![a, b]
-@[simp] theorem val_nfNeg (a : NF) : ρ.val (-a) = -ρ.val a := ρ.lawful .nfNeg h![a]
-@[simp] theorem val_nfInv (a : NF) : ρ.val a⁻¹ = (ρ.val a)⁻¹ := ρ.lawful .nfInv h![a]
-@[simp] theorem val_nfOfNat (k : Nat) : ρ.val (OfNat.ofNat k : NF) = (k : ZMod ctx.P) :=
-  ρ.lawful (.constNF k) h![]
-@[simp] theorem val_nfNatCast (k : Nat) : ρ.val (k : NF) = (k : ZMod ctx.P) :=
-  ρ.lawful (.constNF k) h![]
-@[simp] theorem val_ofVal (x : ZMod ctx.P) : ρ.val (NF.ofVal x) = ((x.val : Nat) : ZMod ctx.P) :=
-  ρ.lawful (.constNF x.val) h![]
 
 end Valuation
 

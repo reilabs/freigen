@@ -1,6 +1,6 @@
 # Design: one portable circuit DSL
 
-Status: steps 1 and 2 done; step 3 next.
+Status: steps 1, 2 and 4 done; step 3 partly done (blocked on the macro rework).
 
 ## Goal
 
@@ -374,6 +374,36 @@ building. Step 2 renamed `Wire/` to `Circuit/`.
     spirit of `circuit_wf`.
 - **Done when** these are proved for the step 2 examples (`Int`, `Gadgets`,
   `Div`), sorry-free.
+
+**Done** (`Circuit/Semantics.lean`; specs in `Circuit/Examples/{Gadgets,Int,Div}Spec.lean`).
+Where it differs from the above:
+
+- One file, not three. Constraint scope interprets into predicate transformers
+  `PT`, hint scope into `Option`; `soundHandler ρ` (assertions assumed, results
+  universal) and `completeHandler ρ` (assertions proved, a checked op's result
+  and hint outputs chosen existentially, queries universal) are two handlers
+  of the same effects.
+- Completeness is stated at a fixed total valuation `ρ` (the one witgen is
+  meant to build), over the truth certificate system `ctx.truth ρ`
+  (`Cert A := PLift (A ρ)`): `Complete.wp ρ c Q` says the assertions hold at
+  `ρ`, every hint body runs at `ρ` to the values `ρ` gives its outputs, and
+  `Q` holds. Partial valuations and the order witgen assigns in are not
+  modelled.
+- WF is `∀ S₁ S₂, Rel R (c S₁) (c S₂)`; `WF.sound`, `WF.cert`, `WF.certW` read
+  returned certificates off at every satisfying valuation. Use `wf_eq` for
+  ordinary results and `wf_certified` for certified witnesses. The examples
+  use `circuit_wf [srcDiv]` and similar calls. A general `match` rule remains
+  open.
+- `complete_at` selects the truth system. `circuit_wp` simplifies the effects
+  in soundness and completeness proofs. `circuit_hint` checks a proposed hint
+  value. See the [review plan](circuit-semantics-review.md) for a walkthrough.
+- Witness notation (`WI`, `NF`, pure ops, their `Valuation` lemmas,
+  `CheckedAssertion`) now takes `[Wires]` rather than `[Context]`, so it is
+  shared by contexts that differ only in certificates; without that the
+  valuation lemmas don't fire over `ctx.truth ρ`.
+- `HasPrime` says the system has a native field, not that its modulus is
+  prime. Specs that divide assume `IsUnit` of the divisor (or
+  `Fact (Nat.Prime ctx.P)`).
 
 ### 5. Correctness, unification, optimization
 
