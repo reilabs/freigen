@@ -96,8 +96,8 @@ lift_program liftedBoth := both using [one, fromUnit]
 run_cmd liftTermElabM do
   let effects := mkApp2 (mkConst ``Language.denote) (mkConst ``language) (mkConst ``model)
   let sources ← discoverHelpers #[``one, ``fromUnit, ``readOne, ``inc] effects #[]
-  let shapes := sources.map fun f => (f.input.isSome, f.context.isSome)
-  unless shapes == #[(false, false), (true, false), (false, true), (true, true)] do
+  let shapes := sources.map fun f => (f.arity, f.context.isSome)
+  unless shapes == #[(0, false), (1, false), (0, true), (1, true)] do
     throwError "incorrect source classification"
   for f in sources do
     f.app.check
@@ -108,7 +108,7 @@ run_cmd liftTermElabM do
     unless τ == f.inputType && (← isDefEq result (← inferType (mkConst ``one))) do
       throwError "wrong result family for {← f.name}"
 
-/-- error: lift: `Freigen.Ast.Examples.MacroPhases.readOne` must take exactly one argument -/
+/-- error: lift: `Freigen.Ast.Examples.MacroPhases.readOne` must take at least one argument -/
 #guard_msgs in lift_program noArgument := readOne
 
 -- Naming the unspecialized lift leaves both L and M universally quantified.
@@ -171,6 +171,43 @@ info: (program
   (main main (v2 (int 32)) (int 32) (let v3 (int 32) (app f0 v2)) (ret v3)))
 -/
 #guard_msgs in #eval IO.println liftedEcho.ast.pretty
+
+-- Only explicit arguments become fields. The result can mention either field.
+def echoSum {_h : 7 = (7 : Nat)} (x y : BitVec 32) : Src .main (Echo (x + y)) :=
+  pure ⟨x + y, rfl⟩
+
+def sumViaHelper {_h : 7 = (7 : Nat)} (x y : BitVec 32) : Src .main (Echo (x + y)) :=
+  echoSum (_h := _h) x y
+
+lift_program liftedSum := sumViaHelper via testLift using [echoSum]
+
+run_cmd liftTermElabM do
+  let req : Request := ⟨`sum, ``sumViaHelper, some ``testLift, #[``echoSum], #[]⟩
+  withSession req fun session => do
+    for f in session.definitions.push session.main do
+      unless f.arity == 2 && f.app.getAppNumArgs == 1 do
+        throwError "expected one implicit parameter and two fields"
+      f.resultFamily.check
+      Meta.check (← f.unary f.app)
+      Meta.check (← f.unary f.body)
+
+-- An existing product stays one argument, even in a heterogeneous telescope.
+def chooseField (p : BitVec 32 × Bool) (_ : Unit) (x : BitVec 32) (_ : Bool) :
+    Src .main (BitVec 32) := pure (p.1 - x)
+
+def useFields (x : BitVec 32) : Src .main (BitVec 32) :=
+  chooseField (x, true) () 2 false
+
+lift_program liftedFields := useFields using [chooseField]
+
+def dependentInput (x : BitVec 32) (_y : BitVec x.toNat) : Src .main (BitVec 32) := pure x
+/-- error: lift: type of argument `_y` depends on an earlier argument -/
+#guard_msgs in lift_program badInput := dependentInput
+
+def varyingContext (x : BitVec 32) (c : Bool) :
+    Src (if c then .main else .hint) (BitVec 32) := pure x
+/-- error: lift: the effects or context of `Freigen.Ast.Examples.MacroPhases.varyingContext` depend on its argument -/
+#guard_msgs in lift_program badContext := varyingContext
 
 def variableWidth (x : BitVec 32) : BitVec x.toNat := 0
 

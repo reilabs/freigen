@@ -234,6 +234,12 @@ def matchPattern (e : Pattern) (x : Lean.Expr) (focus : Focus) (pos : RuleKind)
   unless ← matchDefEq src (rebuild x) do
     throwError "lift: `{rule}` does not match the source{indentExpr (rebuild x)}"
   setRels r
+  -- A saturated curried call needs one more atom for the tuple itself.
+  -- Keep the original application in the source while building the AST pairs.
+  if vals.size > 1 && (rule == ``ExprCert.app || rule == ``ExprCert.app_tail) then
+    match ← represent (← inferType (← r.arg `hxy)) with
+    | .ok proof => r.set `hxy proof
+    | .error t => return some (.bindFirst t (.packing (rebuild x)))
   -- A packed result is recorded for the source value, which stays in the source.
   if packedRes then
     return some (.bindLet r x (.packing (rebuild x)) (some (← instantiateMVars (← r.arg `r))))

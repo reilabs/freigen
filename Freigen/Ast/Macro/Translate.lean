@@ -41,13 +41,16 @@ def setProgBase (r : RuleInst) (p : Boundary l) : M l Unit := do
   r.set `resultRel p.fn.Ro
   r.set `t p.fn.src
 
-def binderName (f : Lean.Expr) : Name :=
-  if let .lam n .. := f then n else `x
+def Source.binderName (f : Source) : Name :=
+  match f.arity with
+  | 0 => `u
+  | 1 => if let .lam n .. := f.body then n else `x
+  | _ => `args
 
 /-- Name the function reference `self` and reuse the source argument's name. -/
-def defNames (val : Lean.Expr) : Name → Option Name
+def defNames (f : Source) : Name → Option Name
   | `r => some `self
-  | `x | `y | `i => some (binderName val)
+  | `x | `y | `i => some f.binderName
   | _ => none
 
 /-- Prove each helper body before making the helper available to later bodies. -/
@@ -57,8 +60,8 @@ def certifyDefinitions (p : Boundary l) : List (PreparedFunction l) → M l Lean
     setProgBase r p
     -- Give the AST input `i` the source name. The source input `y` may be
     -- eliminated when the input relation is equality.
-    r.set `hb (← premise certifyBody (← instantiateMVars (← inferType (← r.arg `hb))) (unfoldSrc p.fn.src p.fn.source.body)
-      (rename := fun n => if n == `i then some (binderName p.fn.source.body) else none))
+    r.set `hb (← premise certifyBody (← instantiateMVars (← inferType (← r.arg `hb))) p.fn.source.expand
+      (rename := fun n => if n == `i then some p.fn.source.binderName else none))
     r.finish
   | fn :: rest => do
     let f := fn.source
@@ -73,7 +76,7 @@ def certifyDefinitions (p : Boundary l) : List (PreparedFunction l) → M l Lean
     let bodyGoal ← instantiateMVars (← inferType (← r.arg `hb))
     let declName ← f.name
     withTraceNode `Freigen.lift (fun _ => return m!"helper {declName}") do
-      r.set `hb (← premise certifyBody bodyGoal f.expand (rename := defNames (f.unary f.body)))
+      r.set `hb (← premise certifyBody bodyGoal f.expand (rename := defNames f))
     let name := match declName with
       | .str _ s => Name.mkSimple s
       | .num _ n => Name.mkSimple (toString n)

@@ -22,17 +22,18 @@ def callEntry (fn : PreparedFunction l) : MetaM Pattern := do
       (common : RuleArgs) : Pattern :=
     let form := if f.context.isNone then Form.pureCall else .action tail (some common)
     { pattern, rule, form, args := (`out, out) :: common }
-  let common : RuleArgs := [(`src, fn.src), (`αo, f.resultFamily), (`Ro, fn.Ro)]
-  let some τ := f.input | do
+  let common : RuleArgs := [(`src, fn.src), (`αo, f.resultFamily), (`Ri, fn.Ri), (`Ro, fn.Ro)]
+  if f.arity == 0 then
     let tp : l.DataTp := q(DataTp.unit)
     let unit := q(Unit.unit)
     return patternFor f.app ``ExprCert.appLit ``ExprCert.appLit_tail fn.out
       ((`tp, tp) :: (`c, unit) :: (`y, unit) :: common)
-  withLocalDeclD `x τ fun x => do
-    let const (v : Lean.Expr) := argFn l #[x] fun _ _ => return v
-    let y ← argFn l #[x] fun ys _ => return ys[0]!
+  forallBoundedTelescope f.type (some f.arity) fun xs _ => do
+    let const (v : Lean.Expr) := argFn l xs fun _ _ => return v
+    let y ← argFn l xs fun ys _ => mkTuple ys.toList
     let args ← common.mapM fun (n, v) => return (n, ← const v)
-    return patternFor (← mkLambdaFVars #[x] (mkApp f.app x)) ``ExprCert.app ``ExprCert.app_tail
+    let pattern ← mkLambdaFVars xs (mkAppN f.app xs)
+    return patternFor pattern ``ExprCert.app ``ExprCert.app_tail
       (← const fn.out) ((`inp, ← const fn.inp) :: (`y, y) :: args)
 
 def PreparedFunction.matches (fn : PreparedFunction l) (app : Lean.Expr) : Bool :=

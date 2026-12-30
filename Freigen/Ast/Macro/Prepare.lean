@@ -83,25 +83,19 @@ structure CertifiedProgram (l : LiftEnv) where
   /-- Proof of `ProgCert` containing the AST. -/
   proof : Lean.Expr
 
-/-- Replace a source definition applied to an argument by its body. -/
-def unfoldSrc (src val : Lean.Expr) (t : Lean.Expr) : Lean.Expr :=
-  if t.isApp && t.appFn! == src then val.beta #[t.appArg!] else t
-
-/-- The AST takes one argument. Give nullary helpers a unit binder. -/
-def Source.unary (f : Source) (e : Lean.Expr) : Lean.Expr :=
-  if f.input.isSome then e else .lam `u (mkConst ``Unit) e .default
-
-/-- Match calls inside the added `pure` as well as direct calls. -/
+/-- Expand a saturated call, including inside the wrapper for a pure helper. -/
 def Source.expand (f : Source) (t : Lean.Expr) : Lean.Expr :=
-  t.replace fun e =>
-    if f.input.isNone then if e == f.app then some f.body else none
-    else if e.isApp && e.appFn! == f.app then some (f.body.beta #[e.appArg!]) else none
+  let offset := f.app.getAppNumArgs
+  t.headBeta.replace fun e =>
+    if e.getAppNumArgs == offset + f.arity && e.getBoundedAppFn f.arity == f.app then
+      some (f.body.beta (e.getAppArgs.extract offset))
+    else none
 
 /-- Prepare a helper or local lambda. Pure definitions use the enclosing context. -/
 def prepareFunction (l : LiftEnv) (F : l.Effects) (ambient : l.Ctx) (f : Source) :
     MetaM (PreparedFunction l) := do
   let τ := f.inputType
-  let src := f.unary f.app
+  let src ← f.unary f.app
   let (inp, Ri) ← relFor l τ
   let (out, Ro) ← relForDep l τ f.resultFamily
   trace[Freigen.lift] "{← f.name} : {inp} → {out}"
@@ -122,8 +116,8 @@ def prepareFunction (l : LiftEnv) (F : l.Effects) (ambient : l.Ctx) (f : Source)
 def prepareBoundary (l : LiftEnv) (F : l.Effects) (main : Source) : MetaM (Boundary l) := do
   let some context := main.context |
     throwError "lift: entry point `{← main.name}` must return a `Free` computation"
-  unless main.input.isSome do
-    throwError "lift: `{privateToUserName (← main.name)}` must take exactly one argument"
+  if main.arity == 0 then
+    throwError "lift: `{privateToUserName (← main.name)}` must take at least one argument"
   let fn ← prepareFunction l F context main
   return { fn, inputData := ← fnFree l fn.inp, outputData := ← fnFree l fn.out }
 

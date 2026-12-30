@@ -84,9 +84,6 @@ def setFunctionRelations (r : RuleInst) (fn : PreparedFunction l) : MetaM Unit :
 /-- Prepare the lambda where its captures are in scope. Only the rest of the
 `let` can call it, so prove its body before entering `withFunction`. -/
 def certifyLocalLambda (visit : Visit l) (goal : Goal l) (n : Name) (ty v b : Lean.Expr) : M l Lean.Expr := do
-  let .lam _ _ body _ := v | unsupported "local lambda" v
-  if body.isLambda then
-    throwError "lift: local lambdas with several arguments are not supported{indentExpr v}"
   withLocalDeclD n ty fun localFn => do
     let source ← Source.ofExpr localFn v
     let ctx ← read
@@ -94,7 +91,7 @@ def certifyLocalLambda (visit : Visit l) (goal : Goal l) (n : Name) (ty v b : Le
     let r ← RuleInst.new ``ExprCert.lam
     setBase r goal
     setFunctionRelations r fn
-    r.set `src source.body
+    r.set `src (← source.unary source.body)
     concludeIn r goal
     r.set `t goal.source
     r.set `hb (← premise visit (← instantiateMVars (← inferType (← r.arg `hb))))
